@@ -376,7 +376,49 @@ recorded Maps notification removals.
 
 When the replay seeded the San Francisco starting fix again, Maps displayed a
 0.9-mile route from 40th Avenue via Lawton Street and 47th Avenue. The bundled
-trace follows that corridor.
+trace follows that corridor. The app's fixes advanced about 180 m over
+18 seconds with the emulator display asleep. Maps continued to show
+**Searching for GPS** on that version during the framework mock run. Keep
+Android playback results and Maps turn-by-turn results separate when recording
+the test.
+
+#### Emulator GPS input
+
+If Maps holds the initial instruction while the in-app replay moves, play the
+same trace from the emulator. End the app replay first so its test providers
+have been removed. Open the emulator's **Extended controls → Location →
+Load GPX/KML** and select the [direct trace](test-routes/sf-sunset-direct.gpx)
+or the [44th Avenue detour](test-routes/sf-sunset-reroute.gpx). Set the
+emulated position to the start point, open Maps navigation to the destination
+listed above, and start the Maps probe in the debug app. Play the track at
+1× and compare the Maps banner and probe snapshots at each turn. The GPX
+timestamps provide a 15-second starting hold, a 149-second drive, and a
+10-second arrival hold. The emulator can run as a standalone SDK tool.
+[Android Emulator location controls](https://developer.android.com/studio/run/emulator-extended-controls#location)
+
+The Android 15 emulator's console GPS input advanced turn-by-turn guidance
+on Maps `11.129.0103`. The live notification and Maps banner agreed at both
+turn checkpoints.
+
+| Maps banner | Probe bitmap and step distance | Trip-distance subtext |
+| --- | --- | --- |
+| Right in 100 ft | Right, 30 m | 1,448 m |
+| Left in 0.3 mi | Left, 483 m | 1,287 m |
+
+Along the first turn and westbound leg, the display was asleep for 24.5 seconds
+of replay. The listener retained same-key navigation updates marked
+`screen off`, including a change from a 644 m step distance to 483 m.
+The snapshots exposed both arrows as 126 × 126 bitmaps. At the end of the
+direct trace, Maps showed the final arrival screen and the active snapshot
+found no Maps notification. The last recorded navigation post had an empty
+title and a 46 m trip distance in subtext.
+
+On the second trip, Maps initially showed a left turn at 47th Avenue in
+0.2 mi. The detour down 44th Avenue changed the next instruction to a right
+at Ortega Street. After the replay turned onto Moraga Street, Maps offered a
+left turn at 45th Avenue in 200 ft. The probe matched the left arrow and
+read 61 m in the title, with 805 m in the trip summary. Cancelling the
+second trip left no active Maps notification.
 
 ## Input boundaries
 

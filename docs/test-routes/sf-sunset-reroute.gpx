@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gpx xmlns="http://www.topografix.com/GPX/1/1" version="1.1" creator="Better Tripper Pod">
+  <metadata>
+    <name>Sunset District via Lawton Street with 44th Avenue detour</name>
+    <desc>Public debug GPS trace with synthetic times at approximately 10 m/s, a 15-second origin hold, and a 10-second destination hold.</desc>
+    <copyright author="OpenStreetMap contributors">
+      <license>https://opendatacommons.org/licenses/odbl/1-0/</license>
+    </copyright>
+    <link href="https://www.openstreetmap.org/copyright">
+      <text>OpenStreetMap road data attribution</text>
+    </link>
+  </metadata>
+  <trk>
+    <name>Sunset District via Lawton Street with 44th Avenue detour</name>
+    <trkseg>
+      <trkpt lat="37.757907" lon="-122.499320"><time>2000-01-01T12:00:00Z</time></trkpt>
+      <trkpt lat="37.757907" lon="-122.499320"><time>2000-01-01T12:00:15Z</time></trkpt>
+      <trkpt lat="37.757077" lon="-122.499262"><time>2000-01-01T12:00:24Z</time></trkpt>
+      <trkpt lat="37.756983" lon="-122.499256"><time>2000-01-01T12:00:25Z</time></trkpt>
+      <trkpt lat="37.756978" lon="-122.499360"><time>2000-01-01T12:00:26Z</time></trkpt>
+      <trkpt lat="37.756939" lon="-122.500241"><time>2000-01-01T12:00:34Z</time></trkpt>
+      <trkpt lat="37.756935" lon="-122.500325"><time>2000-01-01T12:00:35Z</time></trkpt>
+      <trkpt lat="37.756931" lon="-122.500430"><time>2000-01-01T12:00:36Z</time></trkpt>
+      <trkpt lat="37.756892" lon="-122.501306"><time>2000-01-01T12:00:43Z</time></trkpt>
+      <trkpt lat="37.756888" lon="-122.501398"><time>2000-01-01T12:00:44Z</time></trkpt>
+      <trkpt lat="37.756883" lon="-122.501502"><time>2000-01-01T12:00:45Z</time></trkpt>
+      <trkpt lat="37.756879" lon="-122.501606"><time>2000-01-01T12:00:46Z</time></trkpt>
+      <trkpt lat="37.756871" lon="-122.501783"><time>2000-01-01T12:00:48Z</time></trkpt>
+      <trkpt lat="37.756845" lon="-122.502375"><time>2000-01-01T12:00:53Z</time></trkpt>
+      <trkpt lat="37.756841" lon="-122.502470"><time>2000-01-01T12:00:54Z</time></trkpt>
+      <trkpt lat="37.756836" lon="-122.502574"><time>2000-01-01T12:00:55Z</time></trkpt>
+      <trkpt lat="37.756793" lon="-122.503542"><time>2000-01-01T12:01:03Z</time></trkpt>
+      <trkpt lat="37.756671" lon="-122.503533"><time>2000-01-01T12:01:04Z</time></trkpt>
+      <trkpt lat="37.755854" lon="-122.503476"><time>2000-01-01T12:01:13Z</time></trkpt>
+      <trkpt lat="37.754929" lon="-122.503411"><time>2000-01-01T12:01:24Z</time></trkpt>
+      <trkpt lat="37.754882" lon="-122.504483"><time>2000-01-01T12:01:33Z</time></trkpt>
+      <trkpt lat="37.754835" lon="-122.505553"><time>2000-01-01T12:01:43Z</time></trkpt>
+      <trkpt lat="37.754820" lon="-122.505900"><time>2000-01-01T12:01:46Z</time></trkpt>
+      <trkpt lat="37.754788" lon="-122.506625"><time>2000-01-01T12:01:52Z</time></trkpt>
+      <trkpt lat="37.753058" lon="-122.506503"><time>2000-01-01T12:02:11Z</time></trkpt>
+      <trkpt lat="37.753043" lon="-122.506502"><time>2000-01-01T12:02:12Z</time></trkpt>
+      <trkpt lat="37.752922" lon="-122.506494"><time>2000-01-01T12:02:13Z</time></trkpt>
+      <trkpt lat="37.752814" lon="-122.506486"><time>2000-01-01T12:02:14Z</time></trkpt>
+      <trkpt lat="37.752786" lon="-122.506484"><time>2000-01-01T12:02:15Z</time></trkpt>
+      <trkpt lat="37.751165" lon="-122.506371"><time>2000-01-01T12:02:32Z</time></trkpt>
+      <trkpt lat="37.751055" lon="-122.506363"><time>2000-01-01T12:02:34Z</time></trkpt>
+      <trkpt lat="37.750941" lon="-122.506355"><time>2000-01-01T12:02:35Z</time></trkpt>
+      <trkpt lat="37.750119" lon="-122.506297"><time>2000-01-01T12:02:44Z</time></trkpt>
+      <trkpt lat="37.750119" lon="-122.506297"><time>2000-01-01T12:02:54Z</time></trkpt>
+    </trkseg>
+  </trk>
+</gpx>
