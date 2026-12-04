@@ -31,7 +31,7 @@ jobs:
           echo '81a82aaea5abcc8ff68b3dfcb58b3c3c429378efd98e7433460610fecd7ae45f  gradle/wrapper/gradle-wrapper.jar' | sha256sum -c -
           test -s gradle/verification-metadata.xml
       - name: Install Android build packages
-        run: sdkmanager 'platforms;android-36' 'build-tools;35.0.0'
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;35.0.0"'
       - name: Run checks and assemble APKs
         run: |
           bash ./gradlew --no-daemon --dependency-verification strict -PreleaseVersionCode="$GITHUB_RUN_NUMBER" \
@@ -40,9 +40,10 @@ jobs:
       - name: Verify release manifest
         run: |
           apk=app/build/outputs/apk/release/app-release-unsigned.apk
-          test "$(apkanalyzer manifest application-id "$apk")" = dev.bettertripperpod
-          test "$(apkanalyzer manifest debuggable "$apk")" = false
-          apkanalyzer manifest print "$apk" > "$RUNNER_TEMP/release-manifest.xml"
+          apkanalyzer="$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
+          test "$("$apkanalyzer" manifest application-id "$apk")" = dev.bettertripperpod
+          test "$("$apkanalyzer" manifest debuggable "$apk")" = false
+          "$apkanalyzer" manifest print "$apk" > "$RUNNER_TEMP/release-manifest.xml"
           python3 - "$RUNNER_TEMP/release-manifest.xml" "$apk" <<'PY'
           import sys
           import xml.etree.ElementTree as ET
@@ -100,7 +101,7 @@ jobs:
           name: unsigned-release-apk
           path: unsigned
       - name: Install APK signing tools
-        run: sdkmanager 'build-tools;35.0.0'
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;35.0.0"'
       - name: Sign and verify APK
         env:
           ANDROID_RELEASE_KEYSTORE_BASE64: ${{ secrets.ANDROID_RELEASE_KEYSTORE_BASE64 }}
