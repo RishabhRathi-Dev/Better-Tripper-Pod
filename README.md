@@ -20,9 +20,11 @@ On Linux or macOS, run the same tasks with `bash ./gradlew`. For the device prob
 - **Google Maps probe.** Grant Notification access, start the probe, then launch a trip in Maps. Compare the reported hints and callback timing with the next step in Maps, including while the phone is locked. For attachment validation, return to the probe while Maps is navigating and tap **Inspect active Maps notifications**. The dialog shows the available bitmap thumbnail and where distance tokens were found. The probe keeps observations in memory for up to 15 minutes and omits street and destination text.
 - **Tripper Pod bench.** While parked, grant Nearby devices access, start the scan before switching on the ignition, and select your physical Pod. Compare the Pod’s screen with the bench instructions and record the phone and Pod versions. Pairing stays provisional until a bench-established physical cue is confirmed. The test display uses a fixed left turn at 167 m.
 
+The [automated emulator driving test](docs/maps-adapter.md#automated-emulator-test) steps through all 21 in-app checkpoints and can verify live Maps notifications on the recorded emulator profile.
+
 ### GitHub APK releases
 
-The [Android workflow](.github/workflows/android.yml) builds both variants and checks the release manifest. After a successful `main` build, it signs and verifies the `release` variant and attaches `Better-Tripper-Pod-release.apk` to a GitHub prerelease for that commit. Pull requests run the build checks. The release preview opens Google Maps and leaves live Pod mirroring for the device-validated milestone.
+The [Android workflow](.github/workflows/android.yml) checks the route fixtures, builds both app variants and the debug instrumentation APK, and verifies the release manifest. After a successful `main` build, it signs and verifies the `release` variant and attaches `Better-Tripper-Pod-release.apk` to a GitHub prerelease for that commit. Pull requests run the build checks. The release preview opens Google Maps and leaves live Pod mirroring for the device-validated milestone.
 
 Configure these repository Actions secrets before the first release. Use a dedicated signing key and retain a secure backup of the same key for updates. [Android app signing](https://developer.android.com/studio/publish/app-signing)
 

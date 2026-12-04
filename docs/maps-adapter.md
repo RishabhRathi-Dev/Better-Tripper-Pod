@@ -420,6 +420,43 @@ left turn at 45th Avenue in 200 ft. The probe matched the left arrow and
 read 61 m in the title, with 805 m in the trip summary. Cancelling the
 second trip left no active Maps notification.
 
+#### Automated emulator test
+
+Use a dedicated Android Emulator and Python 3.10 or newer. Turn the display
+on, unlock it, and use `adb devices` to find its serial. Build both APKs from
+the repository root.
+
+```powershell
+.\gradlew.bat --dependency-verification strict :app:assembleDebug :app:assembleDebugAndroidTest
+python -B tools/driving_test.py --serial emulator-5556 --simulation-only
+```
+
+On Linux or macOS, invoke the wrapper with `bash ./gradlew`. Replace
+`emulator-5556` with your emulator's serial. The harness installs the debug
+app and its instrumentation APK. The simulation-only run steps through the
+21 checkpoints in the app without changing location or notification access.
+
+The live test uses an Android 15 Google Play AVD with Google Maps
+`11.129.0103`, the `en-US` locale, and 420 dpi density. The notification arrow
+assertions use the bitmaps captured on that profile. Complete Maps first-run
+setup, allow location and navigation notifications, and end any active
+navigation. Stop the app's **GPS replay** if it is active.
+
+```powershell
+python -B tools/driving_test.py --serial emulator-5556
+```
+
+The runner uses emulator GPS input for the public direct route and detour. It
+checks the notification arrow and compares the notification distance with the
+visible banner. It verifies screen-off updates, arrival, notification removal
+after **Done**, rerouting, and cancellation. It restores the original emulator
+GPS position and removes any
+notification access it granted. If Android has no original GPS fix, set one
+in Extended controls or pass `--restore-position LATITUDE LONGITUDE ALTITUDE`
+with the position to restore. Use `--verbose` to print the ADB commands.
+Run the live test locally where Maps can calculate routes. GitHub CI checks the
+route fixtures and builds the instrumentation APK.
+
 ## Input boundaries
 
 Package and profile checks establish the notification's origin. Validate the

@@ -19,6 +19,7 @@ android {
         targetSdk = 36
         versionCode = providers.gradleProperty("releaseVersionCode").map(String::toInt).getOrElse(1)
         versionName = "0.1.0"
+        testInstrumentationRunner = "dev.bettertripperpod.testing.DrivingTestInstrumentation"
     }
 
     buildTypes {

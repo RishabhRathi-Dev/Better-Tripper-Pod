@@ -32,11 +32,13 @@ jobs:
           test -s gradle/verification-metadata.xml
       - name: Install Android build packages
         run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;35.0.0"'
+      - name: Verify driving replay fixtures
+        run: python3 -B -m unittest discover -s tools -p 'test_*.py'
       - name: Run checks and assemble APKs
         run: |
           bash ./gradlew --no-daemon --dependency-verification strict -PreleaseVersionCode="$GITHUB_RUN_NUMBER" \
             :core:test :app:testDebugUnitTest :app:testReleaseUnitTest \
-            :app:lintDebug :app:lintRelease :app:assembleDebug :app:assembleRelease
+            :app:lintDebug :app:lintRelease :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease
       - name: Verify release manifest
         run: |
           apk=app/build/outputs/apk/release/app-release-unsigned.apk
