@@ -1,0 +1,79 @@
+package dev.bettertripperpod.core.protocol
+
+import dev.bettertripperpod.core.model.Guidance
+import dev.bettertripperpod.core.model.Maneuver
+
+object PodCodec {
+    const val FRAME_SIZE = 20
+    private const val PAYLOAD_SIZE = FRAME_SIZE - 2
+    private const val BLANK: Byte = -1
+
+    fun encode(command: PodCommand, profile: PodProfile = PodProfile.INITIAL): ByteArray {
+        val frame = ByteArray(FRAME_SIZE)
+        when (command) {
+            PodCommand.ShowPin -> {
+                frame[0] = 0x21
+                frame[1] = 0x01
+            }
+            is PodCommand.SubmitPin -> {
+                require(command.digits.length == profile.pinLength)
+                require(command.digits.all { it in '0'..'9' })
+                frame[0] = 0x20
+                command.digits.forEachIndexed { index, char -> frame[index + 1] = char.code.toByte() }
+            }
+            PodCommand.Resume -> frame[0] = 0x21
+            is PodCommand.Clock -> {
+                require(command.hour in 0..23 && command.minute in 0..59)
+                frame[0] = 0x50
+                frame[1] = command.hour.toByte()
+                frame[2] = command.minute.toByte()
+            }
+            PodCommand.KeepAlive -> frame[0] = 0x03
+            is PodCommand.Navigation -> encodeNavigation(frame, command.guidance)
+        }
+
+        val crc = crc16CcittFalse(frame, PAYLOAD_SIZE)
+        frame[18] = (crc ushr 8).toByte()
+        frame[19] = crc.toByte()
+        return frame
+    }
+
+    fun hasValidChecksum(frame: ByteArray): Boolean {
+        if (frame.size != FRAME_SIZE) return false
+        val crc = crc16CcittFalse(frame, PAYLOAD_SIZE)
+        return frame[18] == (crc ushr 8).toByte() && frame[19] == crc.toByte()
+    }
+
+    fun crc16CcittFalse(bytes: ByteArray, length: Int = bytes.size): Int {
+        require(length in 0..bytes.size)
+        var crc = 0xFFFF
+        for (index in 0 until length) {
+            crc = crc xor ((bytes[index].toInt() and 0xFF) shl 8)
+            repeat(8) {
+                val polynomial = if (crc and 0x8000 != 0) 0x1021 else 0
+                crc = ((crc shl 1) xor polynomial) and 0xFFFF
+            }
+        }
+        return crc
+    }
+
+    private fun encodeNavigation(frame: ByteArray, guidance: Guidance) {
+        frame[0] = 0x10
+        frame[1] = 0x11
+        frame[2] = when (guidance.maneuver) {
+            Maneuver.STRAIGHT -> 0x09
+            Maneuver.LEFT -> 0x14
+            Maneuver.RIGHT -> 0x15
+            Maneuver.DESTINATION -> 0x00
+        }
+        val meters = guidance.distanceMeters
+        val useKilometers = meters >= 1000
+        val distance = if (useKilometers) meters / 100 else meters
+        frame[3] = (distance ushr 8).toByte()
+        frame[4] = distance.toByte()
+        frame[5] = if (useKilometers) 0x02 else 0x01
+        frame.fill(BLANK, fromIndex = 7, toIndex = 10)
+        frame[10] = 0x41
+        frame.fill(BLANK, fromIndex = 11, toIndex = 14)
+    }
+}

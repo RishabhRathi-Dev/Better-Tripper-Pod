@@ -1,0 +1,184 @@
+package dev.bettertripperpod
+
+import android.os.Bundle
+import android.view.View
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import dev.bettertripperpod.maps.MapsLaunchResult
+import dev.bettertripperpod.maps.MapsLauncher
+import dev.bettertripperpod.maps.MapsTravelMode
+import dev.bettertripperpod.ui.AppScreen
+import dev.bettertripperpod.ui.AppTheme
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+
+class MainActivity : ComponentActivity() {
+    private val model: DestinationViewModel by viewModels {
+        viewModelFactory { initializer { DestinationViewModel() } }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        window.decorView.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+        window.decorView.importantForContentCapture = View.IMPORTANT_FOR_CONTENT_CAPTURE_NO_EXCLUDE_DESCENDANTS
+        setContent {
+            val state by model.state.collectAsStateWithLifecycle()
+            AppTheme {
+                AppScreen(title = stringResource(R.string.app_name)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                        DestinationActions(
+                            state = state,
+                            onQueryChange = model::setQuery,
+                            onModeChange = model::setMode,
+                            onSearch = ::openSearch,
+                            onStart = ::startNavigation,
+                        )
+                        HorizontalDivider()
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            SectionTitle(stringResource(R.string.pod_status_heading))
+                            Text(stringResource(R.string.pod_status_description))
+                        }
+                        VariantTools(this@MainActivity)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun openSearch() {
+        val result = MapsLauncher.search(this, model.state.value.query)
+        model.setLaunchResult(result, R.string.invalid_search_query)
+    }
+
+    private fun startNavigation() {
+        val (query, mode) = model.state.value
+        val result = MapsLauncher.launch(this, query, mode)
+        model.setLaunchResult(result, R.string.invalid_destination)
+    }
+}
+
+internal data class DestinationUiState(
+    val query: String = "",
+    val mode: MapsTravelMode = MapsTravelMode.Driving,
+    val errorMessage: Int? = null,
+)
+
+internal class DestinationViewModel : ViewModel() {
+    private val mutableState = MutableStateFlow(DestinationUiState())
+    val state = mutableState.asStateFlow()
+
+    fun setQuery(query: String) = mutableState.update { it.copy(query = query, errorMessage = null) }
+
+    fun setMode(mode: MapsTravelMode) = mutableState.update { it.copy(mode = mode) }
+
+    fun setLaunchResult(result: MapsLaunchResult, invalidMessage: Int) {
+        val message = when (result) {
+            MapsLaunchResult.Opened -> null
+            MapsLaunchResult.InvalidDestination -> invalidMessage
+            MapsLaunchResult.Unavailable -> R.string.maps_unavailable
+        }
+        mutableState.update { it.copy(errorMessage = message) }
+    }
+}
+
+@Composable
+private fun DestinationActions(
+    state: DestinationUiState,
+    onQueryChange: (String) -> Unit,
+    onModeChange: (MapsTravelMode) -> Unit,
+    onSearch: () -> Unit,
+    onStart: () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(
+            text = stringResource(R.string.navigation_heading),
+            style = MaterialTheme.typography.headlineSmall,
+            modifier = Modifier.semantics { heading() },
+        )
+        Text(stringResource(R.string.navigation_description))
+        val error = state.errorMessage
+        OutlinedTextField(
+            value = state.query,
+            onValueChange = onQueryChange,
+            label = { Text(stringResource(R.string.destination_label)) },
+            isError = error != null,
+            supportingText = if (error != null) ({ Text(stringResource(error)) }) else null,
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { onSearch() }),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Button(onClick = onSearch, modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.search_maps))
+        }
+        HorizontalDivider()
+        SectionTitle(stringResource(R.string.direct_navigation_heading))
+        Text(stringResource(R.string.direct_navigation_description))
+        Column(Modifier.selectableGroup()) {
+            TravelModeOption(stringResource(R.string.driving), state.mode == MapsTravelMode.Driving) {
+                onModeChange(MapsTravelMode.Driving)
+            }
+            TravelModeOption(stringResource(R.string.two_wheeler), state.mode == MapsTravelMode.TwoWheeler) {
+                onModeChange(MapsTravelMode.TwoWheeler)
+            }
+        }
+        OutlinedButton(onClick = onStart, modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.launch_maps))
+        }
+    }
+}
+
+@Composable
+private fun TravelModeOption(label: String, selected: Boolean, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(
+            selected = selected,
+            onClick = onClick,
+            role = Role.RadioButton,
+        ),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RadioButton(selected = selected, onClick = null)
+        Text(label)
+    }
+}
+
+@Composable
+internal fun SectionTitle(title: String) {
+    Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
+}

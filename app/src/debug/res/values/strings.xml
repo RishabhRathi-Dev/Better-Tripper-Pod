@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="probe_heading">Device probes</string>
+    <string name="maps_probe_title">Google Maps probe</string>
+    <string name="pod_probe_title">Tripper Pod bench</string>
+    <string name="maps_listener_label">Better Tripper Pod Maps probe</string>
+    <string name="maps_probe_description">Grant notification access, start the probe, then start navigation in Maps. Return here to compare the redacted observations with the next step shown in Maps.</string>
+    <string name="maps_notification_access">Open notification access settings</string>
+    <string name="maps_probe_start">Start probe</string>
+    <string name="maps_probe_inspect_active">Inspect active Maps notifications</string>
+    <string name="maps_probe_snapshot_title">Active Maps snapshot</string>
+    <string name="maps_probe_snapshot_bitmap">Large icon from the Maps navigation notification</string>
+    <string name="maps_probe_snapshot_close">Close</string>
+    <string name="maps_probe_snapshot_unavailable">Start the probe with Notification access to inspect active Maps notifications.</string>
+    <string name="maps_probe_stop">Stop and clear probe</string>
+    <string name="maps_probe_wait">Grant notification access and wait for Android to connect the listener.</string>
+    <string name="maps_settings_unavailable">Notification access settings are unavailable on this device.</string>
+</resources>

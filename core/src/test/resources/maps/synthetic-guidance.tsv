@@ -1,0 +1,8 @@
+# Synthetic inputs to the typed parser boundary. No observed Maps version or notification profile.
+# id	locale	known_maneuver	step_distance	trip_distance	expected_meters_or_reason
+left-metric	en-IN	LEFT	180 m	-	180
+right-decimal-comma	de-DE	RIGHT	1,2 km	-	1200
+right-imperial	en-US	RIGHT	350 ft	-	107
+left-only-trip-distance	en-IN	LEFT	-	2.1 km	MISSING_DISTANCE
+unknown-maneuver	en-IN	-	40 m	-	UNKNOWN_MANEUVER
+right-malformed-distance	en-US	RIGHT	20 m to go	-	INVALID_DISTANCE
