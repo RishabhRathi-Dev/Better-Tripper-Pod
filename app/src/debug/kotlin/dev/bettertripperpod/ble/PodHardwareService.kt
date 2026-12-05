@@ -87,6 +87,10 @@ internal class PodHardwareService : Service() {
 
     private fun startConnection(intent: Intent) {
         if (running || closing) return
+        if (PodBenchSession.inUse) {
+            finishSession(R.string.pod_hardware_bench_in_use)
+            return
+        }
         val verifiedPeer = PodHardwareEvidence.verifiedPeer(this)
         if (!nearbyGranted(this) || verifiedPeer == null) {
             finishSession(R.string.pod_hardware_setup_needed)
@@ -147,7 +151,7 @@ internal class PodHardwareService : Service() {
                 while (true) {
                     delay(1_000)
                     if (!MapsProbe.hasNotificationAccess(this@PodHardwareService)) {
-                        finishSession(R.string.pod_hardware_access_lost, userStop = true)
+                        onNotificationAccessLost()
                         break
                     }
                 }
@@ -158,7 +162,7 @@ internal class PodHardwareService : Service() {
 
     private fun updateGuidance(maps: MapsTripState) {
         val generation = attachedTrip ?: return
-        if (!MapsProbe.hasNotificationAccess(this)) return finishSession(R.string.pod_hardware_access_lost, userStop = true)
+        if (!MapsProbe.hasNotificationAccess(this)) return onNotificationAccessLost()
         if (maps.generation != generation) return clearTrip(stopAttachment = false)
         transport.setMirrorGuidance(connection, maps.guidance, maps.deadlineMillis)
     }
@@ -173,13 +177,18 @@ internal class PodHardwareService : Service() {
         if (wasArmed && stopAttachment) MapsAttachment.stop()
     }
 
+    private fun onNotificationAccessLost() {
+        clearTrip(stopAttachment = true)
+        updates.value = updates.value.copy(status = R.string.pod_hardware_access_lost)
+    }
+
     private fun onLinkState(link: PodBenchTransport.State) {
         if (closing) return
         updates.value = updates.value.copy(link = link)
         if (running) {
             when (link.phase) {
                 PodBenchTransport.Phase.IDLE -> finishSession(preserveLink = true)
-                PodBenchTransport.Phase.ERROR -> finishSession(userStop = true, preserveLink = true)
+                PodBenchTransport.Phase.ERROR -> finishSession(preserveLink = true)
                 else -> Unit
             }
         }
@@ -261,13 +270,13 @@ internal class PodHardwareService : Service() {
         fun start(context: Context) = requestStart(context, Intent(context, PodHardwareService::class.java).setAction(START))
 
         fun foreground(context: Context) {
-            if (!state.value.active && nearbyGranted(context) && PodHardwareEvidence.foregroundEnabled(context)) {
+            if (!state.value.active && !PodBenchSession.inUse && nearbyGranted(context) && PodHardwareEvidence.foregroundEnabled(context)) {
                 requestStart(context, Intent(context, PodHardwareService::class.java).setAction(FOREGROUND))
             }
         }
 
         fun presence(context: Context, event: PodCompanionPresenceEvent) {
-            if (!event.present || state.value.active || PodHardwareEvidence.presence(context) != event.association ||
+            if (!event.present || state.value.active || PodBenchSession.inUse || PodHardwareEvidence.presence(context) != event.association ||
                 event.observationEpoch != PodCompanionPresence.observationEpoch
             ) return
             requestStart(context, Intent(context, PodHardwareService::class.java).setAction(PRESENCE)

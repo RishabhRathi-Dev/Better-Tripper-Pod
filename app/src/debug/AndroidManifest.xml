@@ -44,6 +44,10 @@
             </intent-filter>
         </service>
         <service
+            android:name=".ble.PodBenchConnectionService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice" />
+        <service
             android:name=".ble.PodHardwareService"
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />

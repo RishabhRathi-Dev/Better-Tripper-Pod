@@ -1,16 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="pod_bench_instructions">Pair your Pod and test sample displays while parked. Scan before switching ignition on.</string>
-    <string name="pod_bench_limits">A sample refreshes for up to %1$d seconds. Each bench connection is limited to %2$d seconds. The Pod may disconnect when a sample ends.</string>
+    <string name="pod_bench_sample_behavior">The bench stays active until you stop it. Samples refresh while this screen is visible. Choose another symbol or clear the sample at any time.</string>
     <plurals name="pod_bench_receiver_writes">
         <item quantity="one">%1$d reverse GATT write observed</item>
         <item quantity="other">%1$d reverse GATT writes observed</item>
     </plurals>
     <string name="pod_bench_sample_active">Check the selected symbol and 167 m on the Pod.</string>
+    <string name="pod_bench_basic_symbols">Verify basic Maps symbols</string>
+    <string name="pod_bench_library_open">Browse symbol library</string>
+    <string name="pod_bench_library_instructions">Tap a symbol and check how it looks on your parked Pod.</string>
+    <string name="pod_bench_library_displaying">Current sample · %1$s</string>
+    <string name="pod_bench_library_unavailable">Wait until the Pod is ready, then try again.</string>
+    <string name="pod_bench_library_done">Done</string>
+    <string name="pod_bench_clear_sample">Clear sample</string>
     <string name="pod_bench_grant_nearby">Grant Nearby devices access</string>
     <string name="pod_bench_bluetooth_settings">Open Bluetooth settings</string>
     <string name="pod_bluetooth_settings_unavailable">Bluetooth settings are unavailable on this device.</string>
     <string name="pod_bench_scan">Scan for Pod</string>
+    <string name="pod_bench_reconnect_remembered">Reconnect remembered Pod</string>
     <string name="pod_bench_pin">Six-digit Pod PIN</string>
     <string name="pod_bench_submit">Submit displayed PIN</string>
     <string name="pod_bench_confirm">Confirm physical pairing cue</string>

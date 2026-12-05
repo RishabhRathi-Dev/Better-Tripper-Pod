@@ -69,7 +69,7 @@ jobs:
               raise SystemExit('Only the launcher may be exported in the release preview.')
           probes = {'MapsNotificationListener', 'MapsProbeActivity', 'PodBenchActivity',
                     'PodDisplayPreviewActivity', 'PodSessionPreviewActivity', 'PodHardwareActivity',
-                    'PodConnectionLogActivity', 'PodHardwareService', 'PodHardwarePresenceService',
+                    'PodConnectionLogActivity', 'PodBenchConnectionService', 'PodHardwareService', 'PodHardwarePresenceService',
                     'RouteTestActivity', 'MockRouteReplayService'}
           if any(node.get(name, '').rsplit('.', 1)[-1] in probes for node in components):
               raise SystemExit('The release preview includes a debug probe.')

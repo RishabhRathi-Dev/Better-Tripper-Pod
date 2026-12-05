@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="pod_hardware_bench_in_use">The bench is using the Pod. Open the bench to continue testing or stop its connection before starting Maps guidance.</string>
     <string name="pod_hardware_title">Tripper Pod controls</string>
     <string name="pod_hardware_open">Open Pod controls</string>
     <string name="pod_hardware_connection_heading">Pod connection</string>
@@ -17,7 +18,7 @@
     <string name="pod_hardware_guidance_on">Pod guidance enabled</string>
     <string name="pod_hardware_auto_heading">Connection preferences</string>
     <string name="pod_hardware_show_status">Allow silent status notification</string>
-    <string name="pod_hardware_access_lost">Notification access was lost. The Pod connection stopped.</string>
+    <string name="pod_hardware_access_lost">Notification access was lost. Maps guidance stopped.</string>
     <string name="pod_hardware_start_failed">Android could not start the Pod connection.</string>
     <string name="pod_hardware_turn_needed">Review this Maps turn and confirm the matching arrow on your Pod first.</string>
     <string name="pod_hardware_foreground_on">Connect when the app opens</string>

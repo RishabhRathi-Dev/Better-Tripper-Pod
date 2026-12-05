@@ -23,6 +23,11 @@ sealed interface PodCommand {
         override val appearance: PodAppearance = PodAppearance.DAY,
     ) : Display
 
+    /** Fixed parked reference showing a small lane cue alongside straight guidance. */
+    data class LanePreview(val cue: PodLaneCue) : Display {
+        override val appearance: PodAppearance = PodAppearance.DAY
+    }
+
     data class ExpandedNavigation(
         val maneuver: ExpandedManeuver,
         val distanceMeters: Int,

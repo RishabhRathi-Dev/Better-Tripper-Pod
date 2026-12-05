@@ -11,11 +11,56 @@ import dev.bettertripperpod.core.protocol.PodCommand
 import dev.bettertripperpod.core.protocol.PodProfile
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PodBenchReferenceScreensTest {
+    @Test
+    fun documentedCatalogUsesTheIntendedFieldsAndStaysOutsideLiveWrites() {
+        val entries = PodBenchSymbols.entries
+        assertEquals(entries.size, entries.map { it.label }.toSet().size)
+        assertEquals(entries.size, entries.map { it.command }.toSet().size)
+        val large = mutableSetOf<Int>()
+        val following = mutableSetOf<Int>()
+        val sectors = mutableSetOf<Int>()
+        for (symbol in entries) {
+            val command = symbol.command
+            val frame = PodCodec.encodeDisplayPreview(command)
+            assertTrue(symbol.label, PodBenchReferenceScreens.allows(command, frame))
+            assertTrue(symbol.label, PodCodec.hasValidChecksum(frame))
+            assertEquals(0.toByte(), frame[6])
+            assertArrayEquals(byteArrayOf(-1, -1, -1), frame.copyOfRange(11, 14))
+            val scope = PodBenchWriteScope<PodCommand>(PodProfile.INITIAL)
+            assertEquals(Submission.INVALID_FRAME, scope.submit(command, command, frame, 1_200, 1_000) {
+                error("A catalog frame reached a normal write")
+            })
+            when (command) {
+                is PodCommand.ExpandedNavigation -> {
+                    large += frame[2].toInt() and 0xFF
+                    assertArrayEquals(byteArrayOf(0, 0xA7.toByte(), 1), frame.copyOfRange(3, 6))
+                    assertEquals((-1).toByte(), frame[7])
+                }
+                is PodCommand.LanePreview -> {
+                    following += frame[7].toInt() and 0xFF
+                    assertArrayEquals(byteArrayOf(0x09, 0, 75, 1), frame.copyOfRange(2, 6))
+                }
+                is PodCommand.Compass -> {
+                    sectors += frame[14].toInt() and 0xFF
+                    assertEquals(0x41.toByte(), frame[2])
+                    assertEquals((-1).toByte(), frame[7])
+                }
+                is PodCommand.Navigation -> error("The catalog cannot replace the bench's evidence samples")
+            }
+        }
+        val expectedLarge = (0x01..0x13).toSet() - 0x09 + (0x16..0x1B) + (0x1D..0x22) +
+            (0x27..0x28) + (0x2D..0x3A) + (0x3C..0x3F)
+        assertEquals(expectedLarge, large)
+        assertEquals(setOf(0x2B, 0x2C), following)
+        assertEquals((1..8).map { it * 0x10 }.toSet(), sectors)
+    }
+
     @Test
     fun onlyExplicitBenchSubmissionAcceptsTheTwoReferenceFrames() {
         for (command in listOf(PodBenchReferenceScreens.SOUTHEAST_NIGHT, PodBenchReferenceScreens.LEFT_167_NIGHT)) {

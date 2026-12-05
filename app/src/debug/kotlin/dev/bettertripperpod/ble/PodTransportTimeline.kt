@@ -8,7 +8,8 @@ import kotlinx.coroutines.flow.asStateFlow
 internal enum class PodTransportEvent(val label: String) {
     STARTED("Session started"),
     PHASE("Phase changed"),
-    BENCH_LINK("Bench link started with a time limit"),
+    BENCH_LINK("Bench setup started with a time limit"),
+    BENCH_RECONNECT_REQUESTED("Remembered bench reconnection requested"),
     CONNECTED("Android reported the link connected"),
     DISCONNECTED("Android reported the link disconnected"),
     LINK_ERROR("Android reported a connection error"),
@@ -23,7 +24,7 @@ internal enum class PodTransportEvent(val label: String) {
     PHASE_TIMEOUT("Setup phase reached its time limit"),
     BENCH_LIMIT("Bench closed after its planned time limit"),
     BENCH_PAUSED("Bench setup closed when the screen was left"),
-    SAMPLE_STARTED("Timed display sample started"),
+    SAMPLE_STARTED("Display sample selected"),
     SAMPLE_ENDED("Sample ended. Display refresh stopped"),
     SAMPLE_PAUSED("Leaving the bench stopped sample refresh"),
     MAPS_DISPLAY_WITHDRAWN("Maps display guidance withdrawn"),

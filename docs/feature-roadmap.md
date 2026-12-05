@@ -14,7 +14,7 @@ The Kotlin app is designed to mirror Google Maps guidance to a Royal Enfield Tri
 | 5 | Compose stop editor for building multi-stop trips from the companion | The emulator ran both reordered editor waypoints in driving mode. Verify stop retention for other supported route modes and follow the verified continuation gate in 1c. |
 | 6 | Dark mode and selectable themes | App appearance settings persist independently. The bench can compare a day sample with a fixed night navigation reference. Both modes on each supported screen require bench evidence. |
 | Throughout | Battery profiling and accuracy regression checks | Measure the companion's additional power cost while preserving correct symbols, timely updates, audio, and reliable reconnection. |
-| After the current roadmap | Rider corrections for maneuver symbols and directions | While parked, the rider can correct a misread symbol or direction, review or remove saved corrections, and verify that a matching cue uses the correction on a later trip. |
+| After the current roadmap | Custom notification symbols in Settings | Select an observed notification cue, preview and assign a supported Pod symbol, then review, disable, or remove the mapping. Verify that it applies only to matching cues and valid guidance. |
 
 ## Application UI in Jetpack Compose
 
@@ -133,7 +133,7 @@ Treat a theme as an app color palette independent of Light or Dark. Proposed fir
 Verify text and icon contrast across every palette, sunlight and night readability, large text, and status indicators that remain clear without color. Palette selection changes app visuals only. It must leave navigation symbols, units, audio, Pod packets, and connection behavior intact. The Pod day/night flag is controlled independently in its display setting. The [Pod display catalog](pod-resources.md#colors-backgrounds-and-intensity) distinguishes the firmware's visual resources from app theme colors.
 ## After the current roadmap
 
-Add a parked-only correction flow for misread Maps symbols and directions after the existing milestones are complete. Show the recognized cue, the current interpretation, and the supported replacement maneuvers. Require explicit confirmation before applying a correction.
+Add **Settings → Custom notification symbols** after the existing milestones are complete. While parked, let the rider select an observed cue from a supported notification, see its current interpretation, choose a supported Pod symbol, and preview it before saving. Let the rider review, disable, or remove a mapping. Require explicit confirmation before applying a correction.
 
 Maintain an app-local hash map keyed by the Maps profile and a normalized cue identifier, such as a verified arrow fingerprint. Map each key to a typed maneuver. Persist the rider's confirmed corrections privately and allow review, removal, and reset. Keep route text, addresses, and destination history out of the mapping. Treat a changed Maps profile as a separate set of cues.
 

@@ -31,7 +31,31 @@ sealed interface ExpandedManeuver {
         COUNTERCLOCKWISE_U_TURN(0x3D),
     }
 
-    enum class RoundaboutDirection(internal val baseSelector: Int) {
+    /** Documented current-slot candidates exposed for parked symbol inspection. */
+    enum class CatalogIcon(internal val selector: Byte) : ExpandedManeuver {
+        DESTINATION_ON_LEFT(0x01),
+        DESTINATION_ON_RIGHT(0x02),
+        RIGHT_SIDE_MERGE(0x03),
+        LEFT_SIDE_MERGE(0x04),
+        FORK_RIGHT(0x05),
+        FORK_LEFT(0x06),
+        OFF_RAMP_RIGHT(0x07),
+        OFF_RAMP_LEFT(0x08),
+        MERGE(0x1B),
+        ON_RAMP_RIGHT(0x1D),
+        REFERENCE_1E(0x1E),
+        REFERENCE_1F(0x1F),
+        SLIGHT_LEFT_ON_RAMP(0x20),
+        SHARP_RIGHT_ON_RAMP(0x21),
+        SHARP_LEFT_ON_RAMP(0x22),
+        KEEP_RIGHT_OFF_RAMP(0x2F),
+        KEEP_LEFT_OFF_RAMP(0x30),
+        DEPART_MARKER(0x3C),
+        BOAT_FERRY(0x3E),
+        RAIL_FERRY(0x3F),
+    }
+
+    enum class RoundaboutDirection(internal val baseSelector: Int) : ExpandedManeuver {
         CLOCKWISE(0x0A),
         COUNTERCLOCKWISE(0x31),
     }
@@ -41,4 +65,9 @@ sealed interface ExpandedManeuver {
             require(exit in 1..9)
         }
     }
+}
+
+enum class PodLaneCue(internal val selector: Byte) {
+    LEFT(0x2B),
+    RIGHT(0x2C),
 }

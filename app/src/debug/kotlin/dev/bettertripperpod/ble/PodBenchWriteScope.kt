@@ -3,9 +3,11 @@ package dev.bettertripperpod.ble
 import dev.bettertripperpod.core.model.Guidance
 import dev.bettertripperpod.core.model.Maneuver
 import dev.bettertripperpod.core.protocol.CompassSector
+import dev.bettertripperpod.core.protocol.ExpandedManeuver
 import dev.bettertripperpod.core.protocol.PodAppearance
 import dev.bettertripperpod.core.protocol.PodCodec
 import dev.bettertripperpod.core.protocol.PodCommand
+import dev.bettertripperpod.core.protocol.PodLaneCue
 import dev.bettertripperpod.core.protocol.PodProfile
 import dev.bettertripperpod.core.protocol.PodWriteGuard
 
@@ -118,12 +120,48 @@ internal class PodBenchWriteScope<Operation : Any>(private val profile: PodProfi
     }
 }
 
-/** Two fixed reference fixtures for an explicit parked bench test. */
+internal data class PodBenchSymbol(val label: String, val category: String, val command: PodCommand.Display)
+
+/** Named candidates for an explicit parked test, with fixed distance, layout and appearance. */
+internal object PodBenchSymbols {
+    val entries: List<PodBenchSymbol> = buildList {
+        for (arrow in ExpandedManeuver.Arrow.entries) {
+            add(PodBenchSymbol(arrow.name.symbolLabel(), "Maneuvers", PodCommand.ExpandedNavigation(arrow, 167)))
+        }
+        for (icon in ExpandedManeuver.CatalogIcon.entries) {
+            val label = when (icon) {
+                ExpandedManeuver.CatalogIcon.REFERENCE_1E -> "Reference maneuver (1E)"
+                ExpandedManeuver.CatalogIcon.REFERENCE_1F -> "Reference maneuver (1F)"
+                else -> icon.name.symbolLabel()
+            }
+            add(PodBenchSymbol(label, "Maneuvers", PodCommand.ExpandedNavigation(icon, 167)))
+        }
+        for (direction in ExpandedManeuver.RoundaboutDirection.entries) {
+            val name = direction.name.symbolLabel()
+            add(PodBenchSymbol("$name roundabout", "Roundabouts", PodCommand.ExpandedNavigation(direction, 167)))
+            for (exit in 1..9) {
+                val maneuver = ExpandedManeuver.NumberedRoundabout(direction, exit)
+                add(PodBenchSymbol("$name roundabout, exit $exit", "Roundabouts", PodCommand.ExpandedNavigation(maneuver, 167)))
+            }
+        }
+        for (cue in PodLaneCue.entries) {
+            add(PodBenchSymbol("${cue.name.symbolLabel()} lane emphasis", "Lane cues", PodCommand.LanePreview(cue)))
+        }
+        for (sector in CompassSector.entries) {
+            add(PodBenchSymbol("Compass ${sector.name.lowercase()}", "Compass", PodCommand.Compass(sector)))
+        }
+    }
+
+    private fun String.symbolLabel() = lowercase().replace("u_turn", "U-turn")
+        .replace('_', ' ').replaceFirstChar { it.uppercaseChar() }
+}
+
+/** Fixed reference frames for the visible bench. Live navigation uses the separate profile guard. */
 internal object PodBenchReferenceScreens {
     val SOUTHEAST_NIGHT = PodCommand.Compass(CompassSector.SOUTHEAST, PodAppearance.NIGHT)
     val LEFT_167_NIGHT = PodCommand.Navigation(Guidance(Maneuver.LEFT, 167), PodAppearance.NIGHT)
 
-    private val frames = mapOf<PodCommand.Display, ByteArray>(
+    private val frames = PodBenchSymbols.entries.associate { it.command to PodCodec.encodeDisplayPreview(it.command) } + mapOf(
         SOUTHEAST_NIGHT to "10114100000001ff000000ffffff70000000ced1".hexToByteArray(),
         LEFT_167_NIGHT to "10111400a70101ffffff41ffffff00000000a49e".hexToByteArray(),
     )

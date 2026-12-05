@@ -96,9 +96,11 @@ Start a deadline for accepted submissions and clear it on the matching callback.
 | Idle session | Upstream checks every 1 s and sends `03 00` after about 2 s without writes. | Base keepalive timing on a monotonic clock. Track accepted writes and completions separately for diagnosis. |
 | Active screen | Upstream resends the current screen about every 2 s. A screen can expire despite generic pings. | Send a changed frame promptly within the pacing limit, then refresh about every 2 s. Recheck the active display and the validity of its input before every send. Coalesce updates if the stack is busy. |
 | Route ends or guidance invalidates | Upstream observed Pod disconnect about 4–5 s after stopping screen frames, even with pings. The Pod then resumed advertising, and upstream scheduled reconnection about 1 s after a disconnect it classified as Pod-initiated. | Drop the pending screen and stop refreshing. If the Pod closes the link, reconnect within the user's active connection session and use clock mode until fresh guidance exists. Treat disconnect status `19` as a diagnostic signal seen in the reference, never as a requirement for recovery. |
-| Connection fault | Upstream reported that phone-initiated disconnect did not reliably restart advertising on the tested Pod. | Bound each registration, connect, discovery, and scan attempt. Back off and stop after a bounded retry window. Suspend the bridge on abnormal status or repeated timeouts, disconnects, or unexpected Pod behavior. Clear affected writes and require an explicit restart while parked. If the Pod stops advertising, show an ignition-cycle suggestion for use when parked. |
+| Connection fault | Upstream reported that phone-initiated disconnect did not reliably restart advertising on the tested Pod. | Bound each registration, connect, discovery, and scan attempt. Back off between recovery attempts for an established peer. Stop on guard or profile failure. If the Pod stops advertising, an ignition cycle while parked can make it discoverable again. |
 
-Keep screen-refresh and firmware-keepalive schedules separate. A keepalive leaves the screen's refresh deadline unchanged. When an active screen must return to the native clock, clear the pending display frame, stop the screen refresh, and let the observed watchdog path run if required by the target profile. Return to clock readiness after the bounded reconnect by completing initialization without a screen frame. A user Stop cancels this recovery. Actual Notification access revocation during mirroring disarms the mirror, closes the link, and cancels pending retries. A transient listener disconnect with permission still granted invalidates guidance and allows reconciliation in the same armed session. Nearby permission loss or Bluetooth off cancels transport attempts and closes the link. [Upstream watchdog observations](https://github.com/jnsdias/wazetripper/blob/7c4235d5c4de5a1a60aa74ea6ece0c06e9ffab07/docs/PROTOCOL.md#41-other-screens-and-commands)
+Both inspirations resend active navigation and Compass screens about every two seconds and check once a second for a two-second gap before sending a firmware ping. When a screen ends, both let the Pod's display watchdog close the link and reconnect to the clock. Both schedule the first reconnect after about one second for status `19` and five seconds for other drops, with a search window of up to 30 minutes. The India fork also times out missing Android GATT write callbacks after 2.5 seconds. [Original bridge](https://github.com/jnsdias/wazetripper/blob/7c4235d5c4de5a1a60aa74ea6ece0c06e9ffab07/src/com/waze/wazetripper/TripperBridge.java#L75-L84) · [India fork bridge](https://github.com/Fahrudeen/wazetripper-india/blob/0f07c323ee434e4c74e1fee374e1baa117783a0b/src/com/waze/wazetripper/TripperBridge.java#L712-L823)
+
+Keep screen-refresh and firmware-keepalive schedules separate. A keepalive leaves the screen's refresh deadline unchanged. When an active screen must return to the native clock, clear the pending display frame, stop the screen refresh, and let the observed watchdog path run if required by the target profile. After a connection has reached ready, recover the same Pod with bounded scans and increasing delays up to 60 seconds. Each new GATT connection verifies the profile and returns to clock readiness until fresh eligible guidance or a new sample is available. A user Stop cancels this recovery. Revoking Notification access disarms Maps guidance and leaves the Pod connection in clock mode. A transient listener disconnect with permission still granted invalidates guidance and allows reconciliation in the same armed session. Nearby permission loss or Bluetooth off cancels transport attempts and closes the link. [Upstream watchdog observations](https://github.com/jnsdias/wazetripper/blob/7c4235d5c4de5a1a60aa74ea6ece0c06e9ffab07/docs/PROTOCOL.md#41-other-screens-and-commands)
 
 ### Display, clock, and appearance stages
 
@@ -130,7 +132,7 @@ When backed by profile tests, **Follow app**, **Day**, and **Night** pick byte `
    activity or silent session notification.
 5. Check the two optional connection triggers separately. The foreground path
    starts a bounded lookup. Ignition auto-connect uses Android's explicit
-   association picker and one direct attempt on each matching arrival. Both start in native
+   association picker and starts with one direct attempt on a matching arrival. Both start in native
    clock mode, and require a separate visible action to arm mirroring.
    **Stop Pod connection** disarms both automatic triggers. **Forget Pod** also
    drops rendering evidence and removes the saved association when available.
@@ -138,8 +140,12 @@ When backed by profile tests, **Follow app**, **Day**, and **Night** pick byte `
 The separate **Pod display preview** can use Android GPS to verify a reliable
 moving bearing and a cleared display after the sample expires. Compass, night
 mode, and expanded glyphs remain outside the live navigation write allowlist.
-A parked reference-screen test may send only its exact typed candidate through
-the same selected link, visible bench action, pacing, and callback guard.
+The parked symbol library uses fixed typed reference frames for documented
+maneuvers, roundabout exits, lane cues, and Compass headings. The bench checks
+the exact frame on the selected link and uses the same pacing and callback
+guard. The four daytime rendering confirmations remain separate from the
+library. Undefined selectors and indicators without a verified frame layout
+stay outside the library.
 On a fresh remembered bench connection, **Sync native clock once** can test one
 manual 24-hour update while the Pod displays its native clock. Run this before
 any display sample on that connection. Phone time-change handling remains disabled
@@ -147,9 +153,19 @@ on the physical path until that extra clock phase is verified on the Pod.
 
 ### Diagnose a dropped connection
 
-The bench refreshes a sample for up to eight seconds and limits a connection
-to 90 seconds from the start of setup. Some Pod firmware closes the link a few
-seconds after display refresh stops. The live Pod controls have no bench timer.
+The bench refreshes the selected sample while the bench is visible. Choose
+another sample to replace it or tap **Clear sample** to return to clock mode.
+Setup is limited to 90 seconds. Ready bench and live connections have no
+session timer. Both hold the selected Pod in an Android foreground session.
+The Pod may close its Bluetooth link a few seconds after display refresh stops.
+The app keeps trying the same Pod, with pauses between scan windows. **Stop
+bench** and **Stop Pod connection** cancel the applicable session. Stop the
+bench before starting a separate Maps connection.
+
+After a bench drop, **Reconnect remembered Pod** starts one bounded scan for
+the saved Pod and runs the remembered setup on a fresh connection. Start the
+next sample explicitly after the bench is ready. If the Pod has stopped
+advertising, try an ignition cycle while parked.
 
 After a drop, open **Pod connection log** from Pod controls, the stopped bench,
 or the **Tests and diagnostics** tab. Copy the log before restarting the app.

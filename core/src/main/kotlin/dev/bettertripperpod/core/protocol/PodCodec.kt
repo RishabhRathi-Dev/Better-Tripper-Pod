@@ -74,6 +74,10 @@ object PodCodec {
             is PodCommand.Navigation ->
                 encodeNavigation(frame, icon(command.guidance.maneuver), command.guidance.distanceMeters)
             is PodCommand.ExpandedNavigation -> encodeNavigation(frame, icon(command.maneuver), command.distanceMeters)
+            is PodCommand.LanePreview -> {
+                encodeNavigation(frame, icon(Maneuver.STRAIGHT), meters = 75)
+                frame[7] = command.cue.selector
+            }
             is PodCommand.Compass -> {
                 frame[2] = 0x41
                 frame[14] = command.sector.selector
@@ -90,6 +94,8 @@ object PodCodec {
 
     private fun icon(maneuver: ExpandedManeuver): Byte = when (maneuver) {
         is ExpandedManeuver.Arrow -> maneuver.selector
+        is ExpandedManeuver.CatalogIcon -> maneuver.selector
+        is ExpandedManeuver.RoundaboutDirection -> maneuver.baseSelector.toByte()
         is ExpandedManeuver.NumberedRoundabout -> (maneuver.direction.baseSelector + maneuver.exit).toByte()
     }
 

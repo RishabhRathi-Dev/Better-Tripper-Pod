@@ -197,7 +197,7 @@ private fun DisplayStatePreview(appearance: PodAppearance) {
             val title = when (val command = state.command) {
                 is PodCommand.Navigation -> stringResource(R.string.guidance_current, stringResource(R.string.guidance_left), command.guidance.distanceMeters)
                 is PodCommand.Compass -> stringResource(R.string.pod_preview_compass_value, sectors[command.sector.ordinal])
-                is PodCommand.ExpandedNavigation -> stringResource(R.string.pod_preview_symbols)
+                is PodCommand.ExpandedNavigation, is PodCommand.LanePreview -> stringResource(R.string.pod_preview_symbols)
             }
             PreviewFrame(title, state.command)
         }

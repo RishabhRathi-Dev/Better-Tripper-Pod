@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pod_bench_service_title">Tripper Pod bench connection</string>
+    <string name="pod_bench_service_running">Open the bench to check the Pod or stop the connection.</string>
+    <string name="pod_bench_service_start_failed">Android could not start the bench connection.</string>
+</resources>
