@@ -64,6 +64,14 @@ snapshot from the visible probe. The result opens in a dialog. Compare it with t
 shown in Maps at capture time. The probe reports snapshots separately from
 live post counts and marks notifications that changed during inspection.
 
+For the parked hardware build, **Review supported turn** checks a fresh phone
+notification against the existing reference arrow fixtures and the supported
+step-distance field. Compare the offered arrow and distance with the Maps
+banner before confirming. Approval applies to that arrow on the same Maps
+installation, Android build, density, and locale. An unmatched cue still
+needs a redacted capture before adding a reference fixture. The review cannot
+assign a custom maneuver or establish continuity across trip replacements.
+
 For the later physical mirror, use these additional gates.
 
 1. On the rider's explicit attach action in the visible companion, check
@@ -211,6 +219,17 @@ bounded recovery while evaluating a reproducible same-trip signal on the target
 phone and Maps configuration. The Kotlin and fake display checks exercise one
 attachment across both stops given verified continuity. Skip and edit checks,
 and all physical display and audio checks, remain open.
+
+The Kotlin lifecycle input is intended for a notification profile that
+exposes a verified opaque trip token at attachment and in later events. A
+profile can classify an intermediate stop, final arrival, or cancellation
+only when the event identifies that attached trip. A replacement still
+needs a readable and fresh step. Record a distinct token for a separate
+run of the same itinerary before enabling a profile. The recorded emulator
+profile supplies neither a verified token nor those lifecycle events.
+After a verified pause, readable guidance under the old source key without
+that token starts bounded recovery. Guidance resumes only if the profile
+establishes continuity within the recovery window.
 
 The Compose editor's driving handoff also reached both intermediate stops in
 the order set by its reorder control. The second stop offered **Continue** to
@@ -420,6 +439,11 @@ Verify the source format across additional turns and lifecycle changes before
 enabling live mirroring. The straight-looking icon and the `0 m` sample still
 need their own comparisons.
 
+The debug review can recognize the exact 90 × 90 left-turn fingerprint and
+whole-title distance for parked comparison on an `en-US` phone. Recognition
+alone supplies a candidate. Confirm the arrow and distance against Maps on the
+current phone configuration before that arrow is eligible for the fake display.
+
 ### Simulated driving check
 
 The scripted route runs the same `MapsTripSession` reducer as attachment.
@@ -531,6 +555,12 @@ The snapshots exposed both arrows as 126 × 126 bitmaps. At the end of the
 direct trace, Maps showed the final arrival screen and the active snapshot
 found no Maps notification. The last recorded navigation post had an empty
 title and a 46 m trip distance in subtext.
+
+The corresponding Kotlin profile checks the recorded emulator configuration,
+navigation category, and the exact left or right bitmap fingerprint. It
+reads only the whole notification title for step distance. Missing or zero
+step distances, additional arrow shapes, and target-phone layouts stay
+unavailable until independently verified.
 
 On the second trip, Maps initially showed a left turn at 47th Avenue in
 0.2 mi. The detour down 44th Avenue changed the next instruction to a right

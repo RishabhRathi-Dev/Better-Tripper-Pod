@@ -1,10 +1,13 @@
 package dev.bettertripperpod
 
+import android.Manifest
 import android.os.Bundle
 import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,10 +34,13 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.bettertripperpod.core.display.DisplayRoute
 import dev.bettertripperpod.core.display.MovingBearing
 import dev.bettertripperpod.core.display.PodAppearancePreference
@@ -46,6 +52,8 @@ import dev.bettertripperpod.core.protocol.ExpandedManeuver
 import dev.bettertripperpod.core.protocol.PodAppearance
 import dev.bettertripperpod.core.protocol.PodCodec
 import dev.bettertripperpod.core.protocol.PodCommand
+import dev.bettertripperpod.maps.MapsAttachment
+import dev.bettertripperpod.route.ForegroundCourse
 import dev.bettertripperpod.ui.AppScreen
 import dev.bettertripperpod.ui.AppTheme
 import kotlin.math.roundToInt
@@ -110,24 +118,44 @@ private fun DisplayStatePreview(appearance: PodAppearance) {
     var degrees by rememberSaveable { mutableIntStateOf(135) }
     var compassEnabled by rememberSaveable { mutableStateOf(false) }
     var locationAuthorized by rememberSaveable { mutableStateOf(false) }
+    var usePhoneGps by remember { mutableStateOf(false) }
+    var gpsActive by remember { mutableStateOf(false) }
+    var sample by remember { mutableStateOf<MovingBearing?>(null) }
+    val context = LocalContext.current
+    val course = remember(context) { ForegroundCourse(context) }
+    val maps by MapsAttachment.state.collectAsStateWithLifecycle()
+    val eligible = usePhoneGps && compassEnabled && scenario == Scenario.MOVING && maps.generation == null
+    val requestGps = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        usePhoneGps = course.authorized()
+    }
     val policy = remember { PodDisplayPolicy() }
     var display by remember { mutableStateOf<PodDisplayState>(PodDisplayState.NativeClock) }
 
-    LaunchedEffect(scenario, degrees, compassEnabled, locationAuthorized, appearance) {
+    LifecycleResumeEffect(eligible) {
+        gpsActive = eligible && course.start { sample = it }
+        onPauseOrDispose {
+            course.stop()
+            gpsActive = false
+            sample = null
+        }
+    }
+
+    LaunchedEffect(scenario, degrees, compassEnabled, locationAuthorized, appearance, usePhoneGps, gpsActive, sample) {
         val now = SystemClock.elapsedRealtime()
         val route = when (scenario) {
             Scenario.TURN -> DisplayRoute.Navigating(Guidance(Maneuver.LEFT, 167), now)
             Scenario.STOPOVER -> DisplayRoute.Pending
             else -> DisplayRoute.Idle
         }
-        val bearing = when (scenario) {
+        val bearing = if (usePhoneGps) sample else when (scenario) {
             Scenario.MISSING -> null
             Scenario.STATIONARY -> MovingBearing(degrees.toDouble(), 0.0, 5.0, now)
             Scenario.INACCURATE -> MovingBearing(degrees.toDouble(), 8.0, 35.0, now)
             Scenario.STALE -> MovingBearing(degrees.toDouble(), 8.0, 5.0, now - 3_000)
             else -> MovingBearing(degrees.toDouble(), 8.0, 5.0, now)
         }
-        display = policy.select(scenario != Scenario.DISCONNECTED, route, compassEnabled, locationAuthorized, bearing, appearance, now)
+        val authorized = if (usePhoneGps) gpsActive else locationAuthorized
+        display = policy.select(scenario != Scenario.DISCONNECTED, route, compassEnabled, authorized, bearing, appearance, now)
     }
 
     PreviewMenu(
@@ -140,12 +168,27 @@ private fun DisplayStatePreview(appearance: PodAppearance) {
         label = { Text(stringResource(R.string.pod_preview_enable_compass)) },
     )
     FilterChip(
-        selected = locationAuthorized,
-        onClick = { locationAuthorized = !locationAuthorized },
-        label = { Text(stringResource(R.string.pod_preview_simulate_access)) },
+        selected = usePhoneGps,
+        onClick = {
+            when {
+                usePhoneGps -> usePhoneGps = false
+                course.authorized() -> usePhoneGps = true
+                else -> requestGps.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+            }
+        },
+        label = { Text(stringResource(R.string.pod_preview_use_gps)) },
     )
-    Text(stringResource(R.string.pod_preview_bearing, degrees))
-    Slider(value = degrees.toFloat(), onValueChange = { degrees = it.roundToInt() }, valueRange = 0f..359f)
+    if (usePhoneGps) {
+        Text(stringResource(if (gpsActive) R.string.pod_preview_gps_on else R.string.pod_preview_gps_idle))
+    } else {
+        FilterChip(
+            selected = locationAuthorized,
+            onClick = { locationAuthorized = !locationAuthorized },
+            label = { Text(stringResource(R.string.pod_preview_simulate_access)) },
+        )
+        Text(stringResource(R.string.pod_preview_bearing, degrees))
+        Slider(value = degrees.toFloat(), onValueChange = { degrees = it.roundToInt() }, valueRange = 0f..359f)
+    }
     val sectors = stringArrayResource(R.array.pod_preview_sectors)
     when (val state = display) {
         PodDisplayState.Disconnected -> PreviewFrame(stringResource(R.string.pod_preview_disconnected))

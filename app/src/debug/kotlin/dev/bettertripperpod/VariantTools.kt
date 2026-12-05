@@ -37,6 +37,12 @@ internal fun VariantTools(activity: Activity) {
             Text(stringResource(R.string.pod_probe_title))
         }
         OutlinedButton(
+            onClick = { activity.startActivity(Intent(activity, PodHardwareActivity::class.java)) },
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(stringResource(R.string.pod_hardware_title))
+        }
+        OutlinedButton(
             onClick = { activity.startActivity(Intent(activity, PodDisplayPreviewActivity::class.java)) },
             modifier = Modifier.fillMaxWidth(),
         ) {

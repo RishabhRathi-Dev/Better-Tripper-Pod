@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pod_hardware_title">Parked Pod test</string>
+    <string name="pod_hardware_description">Pair the Pod and confirm a displayed sample at the bench. Start the connection and arm live guidance only after reviewing the matching Maps turn while parked.</string>
+    <string name="pod_hardware_setup_needed">Confirm a sample on a remembered Pod in the Tripper Pod bench first.</string>
+    <string name="pod_hardware_connect">Connect remembered Pod</string>
+    <string name="pod_hardware_arm">Use current attachment on Pod</string>
+    <string name="pod_hardware_pause">Stop live guidance</string>
+    <string name="pod_hardware_stop">Stop Pod connection</string>
+    <string name="pod_hardware_running">Parked device session active.</string>
+    <string name="pod_hardware_show_status">Allow silent status notification</string>
+    <string name="pod_hardware_access_lost">Notification access was lost. The Pod connection stopped.</string>
+    <string name="pod_hardware_start_failed">Android could not start the Pod connection.</string>
+    <string name="pod_hardware_turn_needed">Review this Maps turn and confirm the matching arrow on your Pod first.</string>
+    <string name="pod_hardware_foreground_on">Connect when the app opens</string>
+    <string name="pod_hardware_foreground_off">Turn off connection on app open</string>
+    <string name="pod_hardware_presence_on">Set up ignition auto-connect</string>
+    <string name="pod_hardware_presence_off">Turn off ignition auto-connect</string>
+    <string name="pod_hardware_association_failed">Android could not observe the selected Pod association.</string>
+    <string name="pod_hardware_preference_failed">The connection preference could not be saved.</string>
+    <string name="pod_hardware_sample_run">Show %1$s sample</string>
+    <string name="pod_hardware_sample_confirm">Confirm %1$s at 167 m on Pod</string>
+    <string name="pod_hardware_reference_heading">Parked reference tests</string>
+    <string name="pod_hardware_reference_clock">Sync native clock once</string>
+    <string name="pod_hardware_reference_night">Show left at 167 m in night mode</string>
+    <string name="pod_hardware_reference_compass">Show southeast Compass in night mode</string>
+    <string name="pod_hardware_reference_active">Reference display test active</string>
+</resources>

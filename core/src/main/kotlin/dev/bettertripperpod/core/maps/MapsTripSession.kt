@@ -9,7 +9,30 @@ data class MapsTripCandidate(
     val reading: GuidanceReading,
     /** Monotonic receipt time, or null when the active notification's age is uncertain. */
     val receivedAtMillis: Long?,
+    val tripToken: MapsTripToken? = null,
 )
+
+/** An opaque trip identifier from a verified profile. A notification key is a source identifier. */
+@JvmInline
+value class MapsTripToken(private val value: String) {
+    init {
+        require(value.length in 1..128 && value.isNotBlank() && value.none(Char::isISOControl))
+    }
+
+    override fun toString(): String = "MapsTripToken"
+}
+
+sealed interface MapsTripObservation {
+    data class Step(val reading: GuidanceReading, val tripToken: MapsTripToken? = null) : MapsTripObservation
+
+    data class Lifecycle(val kind: MapsTripLifecycle, val tripToken: MapsTripToken) : MapsTripObservation
+}
+
+enum class MapsTripLifecycle {
+    INTERMEDIATE_STOP,
+    FINAL_ARRIVAL,
+    CANCELLED,
+}
 
 enum class MapsTripPhase {
     IDLE,
@@ -73,7 +96,7 @@ class MapsTripSession(
         }
 
         val generation = ++nextGeneration
-        source = ArmedSource(candidate.sourceKey, nowMillis)
+        source = ArmedSource(candidate.sourceKey, nowMillis, candidate.tripToken)
         val receivedAtMillis = candidate.receivedAtMillis
         state = if (receivedAtMillis != null && isFresh(receivedAtMillis, nowMillis)) {
             guiding(generation, guidance, receivedAtMillis)
@@ -85,6 +108,63 @@ class MapsTripSession(
             )
         }
         return generation
+    }
+
+    /**
+     * Accepts classified input from a notification profile. A lifecycle event must carry the token
+     * recorded at attach. A matching token also permits a fresh step from a replacement source.
+     */
+    fun observe(
+        generation: Long,
+        captureOrder: Long,
+        sourceKey: String,
+        observation: MapsTripObservation,
+        receivedAtMillis: Long,
+        nowMillis: Long,
+        observedAtMillis: Long = receivedAtMillis,
+    ) {
+        advanceTime(nowMillis)
+        val armed = source ?: return
+        if (generation != state.generation || captureOrder <= armed.lastCaptureOrder) return
+        val earliestObservation = maxOf(armed.lastObservedAtMillis, armed.continuationAfterMillis ?: armed.attachedAtMillis)
+        if (receivedAtMillis !in armed.attachedAtMillis..nowMillis ||
+            observedAtMillis !in earliestObservation..receivedAtMillis
+        ) return
+
+        when (observation) {
+            is MapsTripObservation.Step -> {
+                val sameTrip = armed.tripToken != null && armed.tripToken == observation.tripToken
+                val freshFromTrackedSource = sourceKey == armed.key && isFresh(observedAtMillis, nowMillis)
+                if (armed.tripToken != null && observation.tripToken != null && !sameTrip) {
+                    if (freshFromTrackedSource) {
+                        clear(MapsTripPhase.REATTACH_REQUIRED, GuidanceUnavailableReason.SOURCE_LOST)
+                    }
+                    return
+                }
+                if (state.phase == MapsTripPhase.PAUSED_AT_STOP && !sameTrip &&
+                    freshFromTrackedSource && observation.reading is GuidanceReading.Available
+                ) {
+                    armed.lastCaptureOrder = captureOrder
+                    armed.lastObservedAtMillis = observedAtMillis
+                    recover(generation, GuidanceUnavailableReason.SOURCE_LOST, receivedAtMillis)
+                    advanceTime(nowMillis)
+                    return
+                }
+                update(
+                    generation, captureOrder, sourceKey, observation.reading,
+                    receivedAtMillis, nowMillis, sameTrip, observedAtMillis,
+                )
+            }
+            is MapsTripObservation.Lifecycle -> {
+                if (armed.tripToken != observation.tripToken || !isFresh(observedAtMillis, nowMillis)) return
+                armed.lastCaptureOrder = captureOrder
+                armed.lastObservedAtMillis = observedAtMillis
+                when (observation.kind) {
+                    MapsTripLifecycle.INTERMEDIATE_STOP -> pause(armed, generation, receivedAtMillis)
+                    MapsTripLifecycle.FINAL_ARRIVAL, MapsTripLifecycle.CANCELLED -> clear(MapsTripPhase.TRIP_ENDED)
+                }
+            }
+        }
     }
 
     /**
@@ -110,12 +190,13 @@ class MapsTripSession(
         val fresh = isFresh(observedAtMillis, nowMillis)
         val continuationAfter = armed.continuationAfterMillis
         if ((!matchesSource || continuationAfter != null) &&
-            (!sameTripVerified || !fresh || observedAtMillis < (continuationAfter ?: armed.attachedAtMillis))
+            (!sameTripVerified || reading !is GuidanceReading.Available ||
+                !fresh || observedAtMillis < (continuationAfter ?: armed.attachedAtMillis))
         ) return
-        if (state.phase == MapsTripPhase.PAUSED_AT_STOP && reading !is GuidanceReading.Available) return
 
         armed.key = sourceKey
         armed.continuationAfterMillis = null
+        armed.lastObservedAtMillis = maxOf(armed.lastObservedAtMillis, observedAtMillis)
         when (reading) {
             is GuidanceReading.Unavailable -> recover(generation, reading.reason, receivedAtMillis)
             is GuidanceReading.Available -> {
@@ -154,8 +235,7 @@ class MapsTripSession(
         val armed = source ?: return
         if (armed.key != sourceKey || !acceptOrder(armed, generation, captureOrder)) return
         if (armed.continuationAfterMillis != null && state.phase != MapsTripPhase.PAUSED_AT_STOP) return
-        armed.continuationAfterMillis = nowMillis
-        state = MapsTripState(phase = MapsTripPhase.PAUSED_AT_STOP, generation = generation)
+        pause(armed, generation, nowMillis)
     }
 
     /** This event requires a verified end for the tracked trip. Removal has its own event. */
@@ -182,6 +262,11 @@ class MapsTripSession(
     private fun clear(phase: MapsTripPhase, reason: GuidanceUnavailableReason? = null) {
         source = null
         state = MapsTripState(phase = phase, unavailableReason = reason)
+    }
+
+    private fun pause(armed: ArmedSource, generation: Long, receivedAtMillis: Long) {
+        armed.continuationAfterMillis = receivedAtMillis
+        state = MapsTripState(phase = MapsTripPhase.PAUSED_AT_STOP, generation = generation)
     }
 
     private fun acceptOrder(armed: ArmedSource, generation: Long, captureOrder: Long): Boolean {
@@ -215,8 +300,9 @@ class MapsTripSession(
     private fun deadlineAfter(startMillis: Long, durationMillis: Long): Long =
         startMillis.coerceAtMost(Long.MAX_VALUE - durationMillis) + durationMillis
 
-    private class ArmedSource(var key: String, val attachedAtMillis: Long) {
+    private class ArmedSource(var key: String, val attachedAtMillis: Long, val tripToken: MapsTripToken?) {
         var lastCaptureOrder = Long.MIN_VALUE
+        var lastObservedAtMillis = attachedAtMillis
         var continuationAfterMillis: Long? = null
     }
 }

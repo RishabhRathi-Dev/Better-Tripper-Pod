@@ -48,7 +48,7 @@ internal object MapsAttachment {
             snapshot.size > MAX_SNAPSHOT_NOTIFICATIONS -> snapshot.take(2).map(::unreadableCandidate)
             else -> snapshot.filter { EmulatorMapsProfile.isNavigation(it.notification) }
                 .let { navigation ->
-                    if (navigation.size != 1 || !EmulatorMapsProfile.matchesDevice(app)) {
+                    if (navigation.size != 1 || !hasRecognizedProfile(app)) {
                         navigation.map(::unreadableCandidate)
                     } else {
                         navigation.map { notification -> readCandidate(app, notification, now) }
@@ -68,6 +68,20 @@ internal object MapsAttachment {
     fun stop() {
         session.stop()
         publish()
+    }
+
+    fun currentTurnForReview(context: Context): TargetMapsApproval.Review? {
+        val service = listener ?: return null
+        if (!MapsProbe.hasNotificationAccess(context)) return null
+        val candidates = service.activeMapsNotifications(MAX_SNAPSHOT_NOTIFICATIONS + 1) ?: return null
+        if (candidates.size > MAX_SNAPSHOT_NOTIFICATIONS) return null
+        val navigation = candidates.singleOrNull { EmulatorMapsProfile.isNavigation(it.notification) } ?: return null
+        return TargetMapsApproval.review(context, navigation)
+    }
+
+    fun confirmPhoneTurn(context: Context, offered: TargetMapsApproval.Review): Boolean {
+        val current = currentTurnForReview(context) ?: return false
+        return TargetMapsApproval.confirm(context, current, offered)
     }
 
     fun refresh() {
@@ -128,9 +142,7 @@ internal object MapsAttachment {
         val reading = when {
             observedAt == null ->
                 GuidanceReading.Unavailable(GuidanceUnavailableReason.STALE)
-            !EmulatorMapsProfile.matchesDevice(app) ->
-                GuidanceReading.Unavailable(GuidanceUnavailableReason.UNSUPPORTED_LAYOUT)
-            else -> EmulatorMapsProfile.read(app, post.notification.notification)
+            else -> read(app, post.notification)
         }
         session.update(
             generation = post.generation,
@@ -170,9 +182,23 @@ internal object MapsAttachment {
         val receivedAt = (now - age).takeIf { age in 0 until GUIDANCE_AGE_MILLIS && it >= 0 }
         return MapsTripCandidate(
             notification.key,
-            EmulatorMapsProfile.read(context, notification.notification),
+            read(context, notification),
             receivedAt,
         )
+    }
+
+    private fun hasRecognizedProfile(context: Context): Boolean = EmulatorMapsProfile.matchesDevice(context) ||
+        TargetMapsApproval.hasAnyApproval(context)
+
+    private fun read(context: Context, notification: StatusBarNotification): GuidanceReading {
+        if (EmulatorMapsProfile.matchesDevice(context)) return EmulatorMapsProfile.read(context, notification.notification)
+        if (TargetMapsApproval.hasAnyApproval(context)) {
+            val reading = EmulatorMapsProfile.read(context, notification.notification, phoneCandidate = true)
+            if (reading is GuidanceReading.Available && TargetMapsApproval.allows(context, reading.guidance.maneuver)) {
+                return reading
+            }
+        }
+        return GuidanceReading.Unavailable(GuidanceUnavailableReason.UNSUPPORTED_LAYOUT)
     }
 
     private fun unreadableCandidate(notification: StatusBarNotification): MapsTripCandidate =

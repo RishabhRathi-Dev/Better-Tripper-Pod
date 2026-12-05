@@ -1,0 +1,181 @@
+package dev.bettertripperpod
+
+import android.Manifest
+import android.app.Activity
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.bettertripperpod.ble.PodAssociationResult
+import dev.bettertripperpod.ble.PodBenchTransport
+import dev.bettertripperpod.ble.PodCompanionPresence
+import dev.bettertripperpod.ble.PodHardwareEvidence
+import dev.bettertripperpod.ble.PodHardwareService
+import dev.bettertripperpod.maps.MapsAttachment
+import dev.bettertripperpod.ui.AppScreen
+import dev.bettertripperpod.ui.AppTheme
+
+class PodHardwareActivity : ComponentActivity() {
+    private var nearby by mutableStateOf(false)
+    private var verified by mutableStateOf(false)
+    private var notifications by mutableStateOf(false)
+    private var foreground by mutableStateOf(false)
+    private var presence by mutableStateOf(false)
+    private var result by mutableStateOf<Int?>(null)
+    private var completePicker: ((Boolean) -> Unit)? = null
+    private var ownsAssociationRequest = false
+
+    private val nearbyPermission = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { refresh() }
+    private val statusPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { refresh() }
+    private val picker = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { outcome ->
+        val complete = completePicker
+        completePicker = null
+        complete?.invoke(outcome.resultCode == Activity.RESULT_OK)
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent {
+            val hardware by PodHardwareService.state.collectAsStateWithLifecycle()
+            val maps by MapsAttachment.state.collectAsStateWithLifecycle()
+            AppTheme {
+                AppScreen(title = stringResource(R.string.pod_hardware_title), onBack = ::finish) {
+                    Text(stringResource(R.string.pod_hardware_description))
+                    result?.let { Text(stringResource(it)) }
+                    hardware.status?.let { Text(stringResource(it)) }
+                    hardware.link?.let { Text(it.message) }
+                    if (!verified) Text(stringResource(R.string.pod_hardware_setup_needed))
+                    if (!nearby) {
+                        HardwareButton(R.string.pod_bench_grant_nearby) {
+                            nearbyPermission.launch(PodBenchTransport.BLE_PERMISSIONS)
+                        }
+                    }
+                    if (Build.VERSION.SDK_INT >= 33 && !notifications) {
+                        HardwareButton(R.string.pod_hardware_show_status) {
+                            statusPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        }
+                    }
+                    if (!hardware.active) {
+                        HardwareButton(R.string.pod_probe_title) {
+                            startActivity(Intent(this@PodHardwareActivity, PodBenchActivity::class.java))
+                        }
+                        HardwareButton(R.string.pod_hardware_connect, nearby && verified) {
+                            PodHardwareService.start(this@PodHardwareActivity)
+                        }
+                    } else {
+                        if (hardware.mirrorArmed) {
+                            HardwareButton(R.string.pod_hardware_pause) { PodHardwareService.pause(this@PodHardwareActivity) }
+                        } else {
+                            HardwareButton(R.string.pod_hardware_arm, maps.guidance != null) {
+                                PodHardwareService.arm(this@PodHardwareActivity)
+                            }
+                        }
+                        HardwareButton(R.string.pod_hardware_stop) {
+                            PodHardwareService.stop(this@PodHardwareActivity)
+                            refresh()
+                        }
+                    }
+                    if (verified) {
+                        HorizontalDivider()
+                        HardwareButton(
+                            if (foreground) R.string.pod_hardware_foreground_off else R.string.pod_hardware_foreground_on,
+                            nearby,
+                        ) { changeForeground() }
+                        HardwareButton(
+                            if (presence) R.string.pod_hardware_presence_off else R.string.pod_hardware_presence_on,
+                            nearby,
+                        ) {
+                            if (presence) disablePresence() else requestPresence()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refresh()
+    }
+
+    override fun onDestroy() {
+        if (ownsAssociationRequest) PodCompanionPresence.cancelAssociationRequest()
+        completePicker = null
+        super.onDestroy()
+    }
+
+    private fun refresh() {
+        nearby = PodHardwareService.nearbyGranted(this)
+        notifications = Build.VERSION.SDK_INT < 33 ||
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        verified = PodHardwareEvidence.verifiedPeer(this) != null
+        foreground = PodHardwareEvidence.foregroundEnabled(this)
+        presence = PodHardwareEvidence.presence(this) != null
+    }
+
+    private fun changeForeground() {
+        val enable = !foreground
+        if (!PodHardwareEvidence.setForeground(this, enable)) {
+            result = R.string.pod_hardware_preference_failed
+        } else {
+            result = null
+            if (enable) PodHardwareService.foreground(this) else PodHardwareService.stopForegroundConnection(this)
+        }
+        refresh()
+    }
+
+    private fun disablePresence() {
+        val selection = PodHardwareEvidence.disarmPresence(this)
+        if (selection != null) PodCompanionPresence.stop(this, selection)
+        PodHardwareService.stopPresenceConnection(this)
+        refresh()
+    }
+
+    private fun requestPresence() {
+        val address = PodHardwareEvidence.verifiedPeer(this) ?: return
+        if (ownsAssociationRequest) return
+        ownsAssociationRequest = true
+        PodCompanionPresence.requestAssociation(this, address, onConsent = { sender, complete ->
+            completePicker = complete
+            picker.launch(IntentSenderRequest.Builder(sender).build())
+        }, onResult = { outcome ->
+            ownsAssociationRequest = false
+            val association = (outcome as? PodAssociationResult.Associated)?.association
+            result = if (association != null && PodHardwareEvidence.armPresence(this, association)) {
+                if (PodCompanionPresence.start(this, association)) {
+                    null
+                } else {
+                    PodHardwareEvidence.disarmPresence(this)
+                    R.string.pod_hardware_association_failed
+                }
+            } else {
+                R.string.pod_hardware_association_failed
+            }
+            refresh()
+        })
+    }
+}
+
+@Composable
+private fun HardwareButton(label: Int, enabled: Boolean = true, action: () -> Unit) {
+    OutlinedButton(onClick = action, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
+        Text(stringResource(label))
+    }
+}

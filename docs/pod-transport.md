@@ -39,6 +39,15 @@ The first usable build uses manual connection and bounded recovery during the ac
 
 Closed-app ignition detection is a later opt-in experiment using Android Companion Device Manager association presence, with one direct connection attempt per eligible event. Require a reliable identity match, an approved Android service start path, and the same GATT discovery and resume checks. Presence alone starts neither Maps nor location. Use native clock readiness as the unattended default. Compass requires separate eligibility and a supported Android location start path. Fall back to foreground connection if presence detection misses the ignition window. [Auto-connect stage and tests](feature-roadmap.md#4-auto-connect-on-ignition-and-recover-a-dropped-link)
 
+The debug adapter scopes the system association picker to the confirmed Pod's
+Bluetooth address. The controller must end any active scan before opening the
+picker and enable observation only after explicit opt-in. Check for exactly
+one matching system association before observing or forwarding an event. Android
+12 uses address callbacks, Android 13 through 15 uses association callbacks,
+and Android 16 uses association-ID events. Ignore unrelated, duplicate, and
+post-Stop events. The adapter emits a typed presence event to the connection
+owner and performs no connection itself. [Companion association](https://developer.android.com/develop/connectivity/bluetooth/companion-device-pairing) · [Presence service](https://developer.android.com/reference/android/companion/CompanionDeviceService)
+
 The fake session models foreground opt-in and association-matched presence
 separately. Foreground connection scans for one remembered peer and recovers
 with 1 s, 3 s, and 8 s backoff. Presence allows one direct attempt per arrival
@@ -95,11 +104,46 @@ Keep screen-refresh and firmware-keepalive schedules separate. A keepalive leave
 
 The initial bridge sends only allowlisted navigation and uses native clock readiness when no screen is eligible. A later Compass operation needs a separately tested profile and the exact [Compass template](pod-resources.md#compass-symbols). Prioritize valid navigation over Compass. Permit Compass only in confirmed idle mode with a trustworthy heading. A pending route, reroute, unreadable notification, or stopover does not enable it. Clear the previous display snapshot when the mode or input eligibility changes so queued navigation cannot replace Compass and queued Compass cannot replace navigation. Refresh either eligible screen on the same schedule. Clock mode issues no display frames.
 
-The existing `50` setup write sets the clock time. Native clock entry uses the idle path above. An explicit **Sync clock** action and a coalesced sync after a phone time or timezone change need separate phase validation before enabling them. During navigation or Compass, defer an extra sync to clock mode or the next setup.
+The existing `50` setup write sets the clock time. Native clock entry uses the idle path above. The parked bench can exercise one explicit sync on a remembered link before a screen sample. Live clock syncing and coalesced syncing after a phone time or timezone change need separate phase validation. During navigation or Compass, defer an extra sync to clock mode or the next setup.
 
 When backed by profile tests, **Follow app**, **Day**, and **Night** pick byte `6 = 00` or `01` in the next eligible navigation or Compass frame. Recompute its CRC and submit through normal pacing. If the Pod is disconnected or showing its clock, store the preference and wait until the next eligible display frame. Clock appearance is controlled by the Pod. Phone palette selection stays independent of this byte.
 
 ## Validation
+
+### Parked device test build
+
+1. Open **Device probes → Tripper Pod bench**. Grant Nearby devices, start the
+   bounded scan, and select the parked Pod. Enter only the PIN visible on the
+   physical display and confirm the observed pairing cue.
+2. Run a sample and confirm the matching glyph and 167 m on the Pod. The app
+   binds that evidence to the remembered device and Android build. Only those
+   day-mode baseline glyphs can be mirrored by the parked test build. Tap
+   **Stop bench** before leaving the bench to release its connection.
+3. Open **Device probes → Google Maps probe**, grant Notification access, and
+   start the probe before Maps begins guidance. While parked, compare a fresh
+   **Review supported turn** result with Maps. Confirm only matching arrow and
+   step distance. Repeat each supported glyph on the current Maps setup.
+4. From the launcher, attach to the current Maps trip. Open **Device probes →
+   Parked Pod test**, connect the remembered Pod, then tap **Use current
+   attachment on Pod**. Check the initial display, callback gaps, link loss,
+   stopovers, screen lock, the native clock, and Maps audio. Stop from the
+   activity or silent session notification.
+5. Check the two optional connection triggers separately. The foreground path
+   starts a bounded lookup. Ignition auto-connect uses Android's explicit
+   association picker and one direct attempt on each matching arrival. Both start in native
+   clock mode, and require a separate visible action to arm mirroring.
+   **Stop Pod connection** disarms both automatic triggers. **Forget Pod** also
+   drops rendering evidence and removes the saved association when available.
+
+The separate **Pod display preview** can use Android GPS to verify a reliable
+moving bearing and a cleared display after the sample expires. Compass, night
+mode, and expanded glyphs remain outside the live navigation write allowlist.
+A parked reference-screen test may send only its exact typed candidate through
+the same selected link, visible bench action, pacing, and callback guard.
+On a fresh remembered bench connection, **Sync native clock once** can test one
+manual 24-hour update while the Pod displays its native clock. Run this before
+any display sample on that connection. Phone time-change handling remains disabled
+on the physical path until that extra clock phase is verified on the Pod.
 
 Build byte fixtures in `:core` and use a fake transport, monotonic clock, and scripted callbacks to exercise the controller. Keep upstream hardware captures, external CRC checks, and locally derived regression fixtures labeled separately. The examples below test bytes. They do not expand the allowlist or authorize replay. The PIN fixture is synthetic, and the hardware navigation capture uses a populated bottom line outside the initial live layout.
 

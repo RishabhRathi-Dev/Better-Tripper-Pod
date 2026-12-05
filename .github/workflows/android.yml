@@ -68,7 +68,8 @@ jobs:
           if exported != {'dev.bettertripperpod.MainActivity'}:
               raise SystemExit('Only the launcher may be exported in the release preview.')
           probes = {'MapsNotificationListener', 'MapsProbeActivity', 'PodBenchActivity',
-                    'PodDisplayPreviewActivity', 'PodSessionPreviewActivity',
+                    'PodDisplayPreviewActivity', 'PodSessionPreviewActivity', 'PodHardwareActivity',
+                    'PodHardwareService', 'PodHardwarePresenceService',
                     'RouteTestActivity', 'MockRouteReplayService'}
           if any(node.get(name, '').rsplit('.', 1)[-1] in probes for node in components):
               raise SystemExit('The release preview includes a debug probe.')

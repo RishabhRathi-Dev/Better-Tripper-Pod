@@ -1,0 +1,6 @@
+# Emulator: Android 15 / Maps 11.129.0103 / en-US / 420 dpi. Titles use the recorded banner distances.
+# Phone: CPH2401 / Android 14 / Maps 26.48.00.1027729593 / en-US. Title recorded from the active card.
+# Capture, whole title token, square bitmap size, SHA-256, accepted maneuver, metres.
+first-right	100 ft	126	039e11988b45ebb8b9bbb605997fedf4ceaa455d0c91a086d51623e6df8e4e4b	RIGHT	30
+screen-off-left	0.3 mi	126	c8df6b7b1c832b58abb6e18409614b1937cd147d7c509c76208803311db59eb2	LEFT	483
+parked-phone-left	3.1 km	90	087647aa5beb0f7f6a84a147174c6305a99444e235de7a28d08991985fdd7ad5	LEFT	3100

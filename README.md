@@ -22,6 +22,10 @@ On Linux or macOS, run the same tasks with `bash ./gradlew`. For the device prob
 
 The [automated emulator driving test](docs/maps-adapter.md#automated-emulator-test) steps through all 23 in-app checkpoints. Its live mode compares the Maps banner and notifications with the fake display and exercises the debug attach and Stop actions.
 
+The debug **Parked Pod test** uses the real remembered-device connection for
+qualified day-mode guidance. Start with the bench and verify the current phone
+turn before arming the physical mirror. [Parked device test instructions](docs/pod-transport.md#parked-device-test-build)
+
 ### GitHub Actions APKs
 
 The Android workflow checks the route fixtures, builds both app variants and the debug instrumentation APK, and verifies the release manifest. A successful `main` run uploads `debug-apk` for device testing and `unsigned-release-apk` for local signing. Find both under **Artifacts** on the workflow run. Pull requests run the build checks. [Android workflow](.github/workflows/android.yml)

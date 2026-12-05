@@ -102,6 +102,14 @@ one-attachment rule for verified continuation and offer a new attach when the
 only Android evidence is a replaced notification with a reused key. Keep road
 and bench acceptance results in the relevant guide.
 
+Prepare the Android hardware path in debug for parked device validation. Reuse
+the bench GATT transport for selection and explicit PIN confirmation. Give the
+user-started, private connected-device service one transport owner and a
+silent Stop action. Keep candidate screen tests visible and restrict live Maps
+frames to separately verified phone observations and a verified screen for the
+remembered Pod. The release preview permissions remain scoped to Maps launch
+and app appearance until those checks pass.
+
 Run these checks from the repository root in PowerShell.
 
 ```powershell

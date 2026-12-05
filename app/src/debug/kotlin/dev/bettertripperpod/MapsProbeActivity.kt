@@ -39,9 +39,11 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.bettertripperpod.maps.MapsAttachment
 import dev.bettertripperpod.maps.MapsProbe
 import dev.bettertripperpod.maps.MapsProbeSnapshot
 import dev.bettertripperpod.maps.MapsProbeTimeline
+import dev.bettertripperpod.maps.TargetMapsApproval
 import dev.bettertripperpod.ui.AppScreen
 import dev.bettertripperpod.ui.AppTheme
 
@@ -54,7 +56,11 @@ class MapsProbeActivity : ComponentActivity() {
                 val status by MapsProbe.state.collectAsStateWithLifecycle()
                 var showSnapshot by remember { mutableStateOf(false) }
                 var timeline by remember(status.running) { mutableStateOf<MapsProbeTimeline?>(null) }
-                LifecycleEventEffect(Lifecycle.Event.ON_STOP) { timeline = null }
+                var review by remember { mutableStateOf<TargetMapsApproval.Review?>(null) }
+                LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+                    timeline = null
+                    review = null
+                }
                 AppScreen(title = stringResource(R.string.maps_probe_title), onBack = ::finish) {
                     Text(stringResource(R.string.maps_probe_description))
                     OutlinedButton(onClick = ::openNotificationAccess, modifier = Modifier.fillMaxWidth()) {
@@ -73,6 +79,16 @@ class MapsProbeActivity : ComponentActivity() {
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text(stringResource(R.string.maps_probe_inspect_active))
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            review = MapsAttachment.currentTurnForReview(this@MapsProbeActivity)
+                            if (review == null) showMessage(R.string.maps_phone_review_unavailable)
+                        },
+                        enabled = status.running,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(stringResource(R.string.maps_phone_review))
                     }
                     OutlinedButton(
                         onClick = {
@@ -106,6 +122,13 @@ class MapsProbeActivity : ComponentActivity() {
                     }
                 }
                 timeline?.let { TimelineDialog(it) { timeline = null } }
+                review?.let { offered ->
+                    PhoneTurnDialog(offered, onClose = { review = null }) {
+                        val accepted = MapsAttachment.confirmPhoneTurn(this@MapsProbeActivity, offered)
+                        showMessage(if (accepted) R.string.maps_phone_review_confirmed else R.string.maps_phone_review_changed)
+                        review = null
+                    }
+                }
             }
         }
     }
@@ -129,6 +152,10 @@ class MapsProbeActivity : ComponentActivity() {
         }
     }
 
+    private fun showMessage(message: Int) {
+        Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+    }
+
     private fun inspectActiveNotifications(): Boolean {
         val started = MapsProbe.inspectActiveNotifications(this)
         if (!started) {
@@ -136,6 +163,23 @@ class MapsProbeActivity : ComponentActivity() {
         }
         return started
     }
+}
+
+@Composable
+private fun PhoneTurnDialog(review: TargetMapsApproval.Review, onClose: () -> Unit, onConfirm: () -> Unit) {
+    val guidance = review.guidance
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(stringResource(R.string.maps_phone_review)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(R.string.guidance_current, maneuverLabel(guidance.maneuver), guidance.distanceMeters))
+                Text(stringResource(R.string.maps_phone_review_instructions))
+            }
+        },
+        confirmButton = { TextButton(onClick = onConfirm) { Text(stringResource(R.string.maps_phone_review_match)) } },
+        dismissButton = { TextButton(onClick = onClose) { Text(stringResource(R.string.maps_probe_snapshot_close)) } },
+    )
 }
 
 @Composable

@@ -17,6 +17,9 @@
     <string name="pod_preview_native_clock">Native clock</string>
     <string name="pod_preview_enable_compass">Enable idle Compass</string>
     <string name="pod_preview_simulate_access">Simulate location access</string>
+    <string name="pod_preview_use_gps">Use phone GPS</string>
+    <string name="pod_preview_gps_on">Phone GPS active</string>
+    <string name="pod_preview_gps_idle">Phone GPS is off until idle Compass is eligible.</string>
     <string name="pod_preview_bearing">Bearing %1$d°</string>
     <string name="pod_preview_compass_value">Compass %1$s</string>
     <string name="pod_preview_reference_symbols">Preview reference icon candidates at 167 m.</string>

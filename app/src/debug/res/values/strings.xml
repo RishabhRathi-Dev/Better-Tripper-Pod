@@ -13,6 +13,12 @@
     <string name="maps_probe_snapshot_close">Close</string>
     <string name="maps_probe_snapshot_unavailable">Start the probe with Notification access to inspect active Maps notifications.</string>
     <string name="maps_probe_view_timeline">View callback timeline</string>
+    <string name="maps_phone_review">Review supported turn</string>
+    <string name="maps_phone_review_unavailable">No fresh Maps turn matched a reference arrow. Inspect the active notification.</string>
+    <string name="maps_phone_review_instructions">Confirm only after comparing both the arrow and step distance with the current Maps banner while parked.</string>
+    <string name="maps_phone_review_match">Arrow and distance match</string>
+    <string name="maps_phone_review_confirmed">Approved this arrow for the current Maps setup.</string>
+    <string name="maps_phone_review_changed">The turn changed. Review the current Maps notification again.</string>
     <string name="maps_probe_timeline_title">Maps callback timeline</string>
     <string name="maps_probe_timeline_unavailable">Start the probe with Notification access to view the callback timeline.</string>
     <string name="maps_probe_timeline_summary">Captured at %1$d ms · %2$d earlier callbacks dropped</string>

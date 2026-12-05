@@ -1,5 +1,10 @@
 package dev.bettertripperpod.ble
 
+import dev.bettertripperpod.core.model.Guidance
+import dev.bettertripperpod.core.model.Maneuver
+import dev.bettertripperpod.core.protocol.CompassSector
+import dev.bettertripperpod.core.protocol.PodAppearance
+import dev.bettertripperpod.core.protocol.PodCodec
 import dev.bettertripperpod.core.protocol.PodCommand
 import dev.bettertripperpod.core.protocol.PodProfile
 import dev.bettertripperpod.core.protocol.PodWriteGuard
@@ -8,7 +13,7 @@ import dev.bettertripperpod.core.protocol.PodWriteGuard
 internal class PodBenchWriteScope<Operation : Any>(private val profile: PodProfile) {
     data class Pending<Operation>(val operation: Operation, val expiresAt: Long)
 
-    enum class Submission { ACCEPTED, BLOCKED, INVALID_FRAME, PLATFORM_REJECTED }
+    enum class Submission { ACCEPTED, BLOCKED, INVALID_FRAME, DISPLAY_WITHDRAWN, PLATFORM_REJECTED }
 
     sealed interface Completion<out Operation> {
         data class Succeeded<Operation>(val operation: Operation) : Completion<Operation>
@@ -37,16 +42,38 @@ internal class PodBenchWriteScope<Operation : Any>(private val profile: PodProfi
         frame: ByteArray,
         now: Long,
         dueAt: Long,
+        stillEligible: () -> Boolean = { true },
+        dispatch: (ByteArray) -> Boolean,
+    ): Submission = submitChecked(operation, frame, now, dueAt, { PodWriteGuard.allows(command, frame, profile) }, stillEligible, dispatch)
+
+    fun submitReferenceScreen(
+        operation: Operation,
+        command: PodCommand.Display,
+        frame: ByteArray,
+        now: Long,
+        dueAt: Long,
+        stillEligible: () -> Boolean,
+        dispatch: (ByteArray) -> Boolean,
+    ): Submission = submitChecked(operation, frame, now, dueAt, { PodBenchReferenceScreens.allows(command, frame) }, stillEligible, dispatch)
+
+    private fun submitChecked(
+        operation: Operation,
+        frame: ByteArray,
+        now: Long,
+        dueAt: Long,
+        frameAllowed: () -> Boolean,
+        stillEligible: () -> Boolean,
         dispatch: (ByteArray) -> Boolean,
     ): Submission {
         if (stopped || pending != null || now < permittedAt(dueAt)) {
             stop()
             return Submission.BLOCKED
         }
-        if (!PodWriteGuard.allows(command, frame, profile)) {
+        if (!frameAllowed()) {
             stop()
             return Submission.INVALID_FRAME
         }
+        if (!stillEligible()) return Submission.DISPLAY_WITHDRAWN
         pending = Pending(operation, now + WRITE_TIMEOUT_MS)
         nextWriteAt = now + WRITE_GAP_MS
         var accepted = false
@@ -88,5 +115,87 @@ internal class PodBenchWriteScope<Operation : Any>(private val profile: PodProfi
     private companion object {
         const val WRITE_GAP_MS = 200L
         const val WRITE_TIMEOUT_MS = 2_500L
+    }
+}
+
+/** Two fixed reference fixtures for an explicit parked bench test. */
+internal object PodBenchReferenceScreens {
+    val SOUTHEAST_NIGHT = PodCommand.Compass(CompassSector.SOUTHEAST, PodAppearance.NIGHT)
+    val LEFT_167_NIGHT = PodCommand.Navigation(Guidance(Maneuver.LEFT, 167), PodAppearance.NIGHT)
+
+    private val frames = mapOf<PodCommand.Display, ByteArray>(
+        SOUTHEAST_NIGHT to "10114100000001ff000000ffffff70000000ced1".hexToByteArray(),
+        LEFT_167_NIGHT to "10111400a70101ffffff41ffffff00000000a49e".hexToByteArray(),
+    )
+
+    fun supports(command: PodCommand.Display): Boolean = frames.containsKey(command)
+
+    fun allows(command: PodCommand.Display, frame: ByteArray): Boolean =
+        frames[command]?.contentEquals(frame) == true && PodCodec.hasValidChecksum(frame)
+}
+
+/** One manual clock write can be consumed before any display frame on this link. */
+internal class PodBenchReferenceClock {
+    private enum class State { AVAILABLE, REQUESTED, UNAVAILABLE }
+
+    private var state = State.AVAILABLE
+    val available: Boolean get() = state == State.AVAILABLE
+    val requested: Boolean get() = state == State.REQUESTED
+
+    fun request(): Boolean {
+        if (!available) return false
+        state = State.REQUESTED
+        return true
+    }
+
+    fun cancelRequest() {
+        if (requested) state = State.AVAILABLE
+    }
+
+    fun consume() {
+        state = State.UNAVAILABLE
+    }
+}
+
+/** Mirrors one authorized trip across fresh, individually verified GATT connections. */
+internal class PodMirrorWriteState(
+    val generation: Long,
+    val peer: String,
+    val allowScanRetry: Boolean = true,
+    private val mayMirror: (String, Maneuver) -> Boolean,
+) {
+    private data class Display(val guidance: Guidance, val validUntil: Long)
+
+    private var display: Display? = null
+    private var retries = 0
+
+    val displayDeadline: Long? get() = display?.validUntil
+
+    fun replace(generation: Long, guidance: Guidance?, validUntil: Long?, now: Long): Boolean {
+        if (generation != this.generation) return false
+        val previous = display?.guidance
+        display = if (guidance != null && validUntil != null && validUntil > now &&
+            validUntil - now <= MAX_GUIDANCE_AGE_MS && approved(guidance)
+        ) Display(guidance, validUntil) else null
+        return previous != display?.guidance
+    }
+
+    fun navigationAt(now: Long): Guidance? {
+        val current = display ?: return null
+        if (now < current.validUntil && approved(current.guidance)) return current.guidance
+        display = null
+        return null
+    }
+
+    fun nextRetryDelay(): Long? {
+        if (!allowScanRetry) return null
+        return RETRY_DELAYS_MS.getOrNull(retries)?.also { retries++ }
+    }
+
+    private fun approved(guidance: Guidance): Boolean = runCatching { mayMirror(peer, guidance.maneuver) }.getOrDefault(false)
+
+    private companion object {
+        const val MAX_GUIDANCE_AGE_MS = 30_000L
+        val RETRY_DELAYS_MS = listOf(1_000L, 3_000L, 8_000L)
     }
 }

@@ -21,6 +21,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.bettertripperpod.ble.PodHardwareService
 import dev.bettertripperpod.core.maps.MapsTripPhase
 import dev.bettertripperpod.core.maps.MapsTripState
 import dev.bettertripperpod.core.model.GuidanceUnavailableReason
@@ -36,6 +37,7 @@ internal fun VariantGuidance(activity: Activity) {
     LifecycleResumeEffect(activity) {
         MapsAttachment.refresh()
         hasAccess = MapsProbe.hasNotificationAccess(activity)
+        PodHardwareService.foreground(activity)
         onPauseOrDispose {}
     }
 
@@ -82,13 +84,7 @@ internal fun stopVariantGuidance() = MapsAttachment.stop()
 private fun guidanceStatus(state: MapsTripState): String {
     val guidance = state.guidance
     if (guidance != null) {
-        val maneuver = stringResource(when (guidance.maneuver) {
-            Maneuver.STRAIGHT -> R.string.guidance_straight
-            Maneuver.LEFT -> R.string.guidance_left
-            Maneuver.RIGHT -> R.string.guidance_right
-            Maneuver.DESTINATION -> R.string.guidance_destination
-        })
-        return stringResource(R.string.guidance_current, maneuver, guidance.distanceMeters)
+        return stringResource(R.string.guidance_current, maneuverLabel(guidance.maneuver), guidance.distanceMeters)
     }
     return stringResource(when (state.phase) {
         MapsTripPhase.IDLE -> R.string.guidance_idle
@@ -108,3 +104,11 @@ private fun guidanceStatus(state: MapsTripState): String {
         MapsTripPhase.REATTACH_REQUIRED -> R.string.guidance_reattach
     })
 }
+
+@Composable
+internal fun maneuverLabel(maneuver: Maneuver): String = stringResource(when (maneuver) {
+    Maneuver.STRAIGHT -> R.string.guidance_straight
+    Maneuver.LEFT -> R.string.guidance_left
+    Maneuver.RIGHT -> R.string.guidance_right
+    Maneuver.DESTINATION -> R.string.guidance_destination
+})

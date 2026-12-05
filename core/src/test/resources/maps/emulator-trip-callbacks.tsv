@@ -1,0 +1,12 @@
+# Redacted Android 15 / Maps 11.129.0103 emulator capture.
+# Checkpoint, callback order, elapsed milliseconds, event, session-local notification source.
+continue-first	24	72752	remove	resume
+continue-first	25	72753	remove	navigation
+continue-first	26	73042	post	navigation
+continue-second	61	168123	remove	navigation
+continue-second	62	168134	remove	resume
+continue-second	63	168407	post	navigation
+done-and-new-trip	82	248666	remove	navigation
+done-and-new-trip	83	258937	post	navigation
+cancel-at-stop	104	320821	remove	navigation
+cancel-at-stop	105	320823	remove	resume

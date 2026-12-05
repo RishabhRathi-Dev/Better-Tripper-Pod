@@ -45,6 +45,10 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import dev.bettertripperpod.ble.PodBenchTransport
 import dev.bettertripperpod.ble.PodBenchTransport.Phase
+import dev.bettertripperpod.ble.PodBenchReferenceScreens
+import dev.bettertripperpod.ble.PodHardwareEvidence
+import dev.bettertripperpod.ble.PodHardwareService
+import dev.bettertripperpod.core.model.Maneuver
 import dev.bettertripperpod.ui.AppScreen
 import dev.bettertripperpod.ui.AppTheme
 
@@ -68,7 +72,14 @@ class PodBenchActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        transport = PodBenchTransport(this, ::showTransportState)
+        transport = PodBenchTransport(
+            this, ::showTransportState,
+            recordSample = { peer, maneuver -> PodHardwareEvidence.recordSample(this, peer, maneuver) },
+            onPodRemembered = { peer ->
+                val previous = PodHardwareEvidence.verifiedPeer(this)
+                if (previous != null && previous != peer) PodHardwareService.forgetEvidence(this)
+            },
+        )
         val filter = IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             registerReceiver(bluetoothReceiver, filter, Context.RECEIVER_EXPORTED)
@@ -149,7 +160,9 @@ class PodBenchActivity : ComponentActivity() {
                         state.receiverWrites,
                     ))
                 }
-                if (state.sampleActive) Text(stringResource(R.string.pod_bench_sample_active))
+                if (state.sampleActive) Text(stringResource(
+                    if (state.referenceSampleActive) R.string.pod_hardware_reference_active else R.string.pod_bench_sample_active,
+                ))
             }
         }
 
@@ -176,9 +189,37 @@ class PodBenchActivity : ComponentActivity() {
             }
         }
         if (state.phase == Phase.READY) {
-            Button(onClick = transport::runSample, enabled = !state.sampleActive, modifier = Modifier.fillMaxWidth()) {
-                Text(stringResource(R.string.pod_bench_sample))
+            for (maneuver in Maneuver.entries) {
+                OutlinedButton(
+                    onClick = { transport.runSample(maneuver) },
+                    enabled = !state.sampleActive,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(stringResource(R.string.pod_hardware_sample_run, maneuverLabel(maneuver)))
+                }
             }
+            state.sampleConfirmable?.let { maneuver ->
+                Button(onClick = {
+                    if (!transport.confirmSampleRendering()) {
+                        Toast.makeText(this, R.string.pod_hardware_preference_failed, Toast.LENGTH_SHORT).show()
+                    }
+                }, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.pod_hardware_sample_confirm, maneuverLabel(maneuver)))
+                }
+            }
+            SectionTitle(stringResource(R.string.pod_hardware_reference_heading))
+            OutlinedButton(
+                onClick = { transport.requestReferenceClockSync() },
+                enabled = state.referenceClockAvailable, modifier = Modifier.fillMaxWidth(),
+            ) { Text(stringResource(R.string.pod_hardware_reference_clock)) }
+            OutlinedButton(
+                onClick = { transport.runReferenceScreen(PodBenchReferenceScreens.LEFT_167_NIGHT) },
+                enabled = !state.sampleActive, modifier = Modifier.fillMaxWidth(),
+            ) { Text(stringResource(R.string.pod_hardware_reference_night)) }
+            OutlinedButton(
+                onClick = { transport.runReferenceScreen(PodBenchReferenceScreens.SOUTHEAST_NIGHT) },
+                enabled = !state.sampleActive, modifier = Modifier.fillMaxWidth(),
+            ) { Text(stringResource(R.string.pod_hardware_reference_compass)) }
         }
         if (hasNearbyAccess && stopped) {
             OutlinedButton(onClick = ::openBluetoothSettings, modifier = Modifier.fillMaxWidth()) {
@@ -191,7 +232,10 @@ class PodBenchActivity : ComponentActivity() {
             }
         }
         if (state.hasRememberedPod) {
-            TextButton(onClick = transport::forget, modifier = Modifier.fillMaxWidth()) {
+            TextButton(onClick = {
+                PodHardwareService.forgetEvidence(this)
+                transport.forget()
+            }, modifier = Modifier.fillMaxWidth()) {
                 Text(stringResource(R.string.pod_bench_forget))
             }
         }
