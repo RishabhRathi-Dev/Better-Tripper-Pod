@@ -40,7 +40,6 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import dev.bettertripperpod.maps.MapsLaunchResult
 import dev.bettertripperpod.maps.MapsLauncher
 import dev.bettertripperpod.maps.MapsTravelMode
-import dev.bettertripperpod.ui.AppScreen
 import dev.bettertripperpod.ui.AppTheme
 import dev.bettertripperpod.ui.RouteEditorScreen
 import dev.bettertripperpod.ui.RouteEditorViewModel
@@ -70,7 +69,7 @@ class MainActivity : ComponentActivity() {
                         onOpenRoute = ::openDirections,
                     )
                 } else {
-                    AppScreen(title = stringResource(R.string.app_name)) {
+                    VariantHome(this@MainActivity) {
                         Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                             VariantGuidance(this@MainActivity)
                             DestinationActions(
@@ -82,12 +81,8 @@ class MainActivity : ComponentActivity() {
                                 onPlanRoute = { model.setEditingRoute(true) },
                             )
                             HorizontalDivider()
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                SectionTitle(stringResource(R.string.pod_status_heading))
-                                Text(stringResource(R.string.pod_status_description))
-                            }
+                            VariantPodStatus()
                             AppearanceButton()
-                            VariantTools(this@MainActivity)
                         }
                     }
                 }

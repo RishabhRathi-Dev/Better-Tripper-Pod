@@ -102,10 +102,21 @@ internal class PodBenchTransport(
         var mirrorNextAt = 0L
         var receiverWrites = 0
         var readyConfirmed = false
+        var lastSubmittedWrite: PodWriteCategory? = null
+        val writeHistory = PodWriteHistory()
     }
 
     private enum class Write {
-        SHOW_PIN, PIN, RESUME, CLOCK, FIRST_PING, SECOND_PING, IDLE_PING, SAMPLE, REFERENCE_SCREEN, REFERENCE_CLOCK, MIRROR,
+        SHOW_PIN, PIN, RESUME, CLOCK, FIRST_PING, SECOND_PING, IDLE_PING, SAMPLE, REFERENCE_SCREEN, REFERENCE_CLOCK, MIRROR;
+
+        val category: PodWriteCategory
+            get() = when (this) {
+                IDLE_PING -> PodWriteCategory.KEEPALIVE
+                SAMPLE, REFERENCE_SCREEN -> PodWriteCategory.TEST_DISPLAY
+                REFERENCE_CLOCK -> PodWriteCategory.TEST_CLOCK
+                MIRROR -> PodWriteCategory.MAPS_DISPLAY
+                else -> PodWriteCategory.SETUP
+            }
     }
 
     private val app = context.applicationContext
@@ -125,11 +136,12 @@ internal class PodBenchTransport(
     private var visible = false
     private var phase = Phase.IDLE
     private var status = phase.message
+    private var timelineStartedAt: Long? = null
 
     fun refresh() {
         val failure = availabilityError()
         if (failure != null && (scan != null || link != null || devices.isNotEmpty() || mirror != null)) {
-            stop(failure, Phase.ERROR)
+            bluetoothUnavailable(failure)
         } else {
             if (mode == Mode.BENCH && link == null && scan == null) rememberedAddress = readRememberedAddress()
             publish()
@@ -148,8 +160,10 @@ internal class PodBenchTransport(
         active?.sampleConfirmable = null
         active?.referenceClock?.cancelRequest()
         if (scan != null || devices.isNotEmpty() || (active != null && active.phase != Phase.READY)) {
+            trace(PodTransportEvent.BENCH_PAUSED)
             stop("Bench setup paused. Scan again to start a new attempt.")
         } else if (active != null && active.sampleCommand != null) {
+            trace(PodTransportEvent.SAMPLE_PAUSED)
             active.sampleCommand = null
             active.sampleUntil = 0L
             publish()
@@ -159,12 +173,14 @@ internal class PodBenchTransport(
 
     fun scan() {
         if (mode != Mode.BENCH || !visible || link != null || scan != null) return
+        startTimeline()
         if (!acquireLease()) return fail("Another Pod session is active")
         startScan()
     }
 
     fun startRemembered(sessionGeneration: Long, presentPeer: String? = null, expectedPeer: String? = null): Boolean {
         if (mode != Mode.MIRROR || sessionGeneration <= latestMirrorGeneration || mirror != null || scan != null || link != null) return false
+        startTimeline()
         val remembered = readRememberedAddress()
         rememberedAddress = remembered
         if (remembered == null || (expectedPeer != null && expectedPeer != remembered) ||
@@ -182,7 +198,7 @@ internal class PodBenchTransport(
         latestMirrorGeneration = sessionGeneration
         val failure = availabilityError()
         when {
-            failure != null -> fail(failure)
+            failure != null -> bluetoothUnavailable(failure)
             presentPeer == null -> startScan(session)
             else -> {
                 val device = try {
@@ -198,8 +214,10 @@ internal class PodBenchTransport(
 
     fun setMirrorGuidance(sessionGeneration: Long, guidance: Guidance?, validUntilMillis: Long?) {
         val session = mirror?.takeIf { it.generation == sessionGeneration } ?: return
+        val hadDisplay = session.displayDeadline != null
         val changed = session.replace(sessionGeneration, guidance, validUntilMillis, now())
         link?.let { active ->
+            traceMirrorWithdrawal(active, hadDisplay, session)
             if (changed) active.mirrorNextAt = 0L
             drive(active)
         }
@@ -208,7 +226,7 @@ internal class PodBenchTransport(
     private fun startScan(expected: PodMirrorWriteState? = null) {
         val adapter = manager?.adapter
         val failure = availabilityError()
-        if (failure != null) return stop(failure, Phase.ERROR)
+        if (failure != null) return bluetoothUnavailable(failure)
         val activeScanner = try {
             adapter?.bluetoothLeScanner
         } catch (_: SecurityException) {
@@ -233,7 +251,9 @@ internal class PodBenchTransport(
 
             override fun onScanFailed(errorCode: Int) {
                 main.post {
-                    if (scan === this) fail("Bluetooth scan failed ($errorCode)")
+                    if (scan !== this) return@post
+                    trace(PodTransportEvent.SCAN_FAILED, code = errorCode)
+                    fail("Bluetooth scan failed ($errorCode)")
                 }
             }
         }
@@ -248,14 +268,15 @@ internal class PodBenchTransport(
                 callback,
             )
         } catch (_: SecurityException) {
-            return stop("Nearby devices permission changed", Phase.ERROR)
+            return bluetoothUnavailable("Nearby devices permission changed")
         } catch (_: IllegalStateException) {
-            return stop("Bluetooth became unavailable", Phase.ERROR)
+            return bluetoothUnavailable("Bluetooth became unavailable")
         }
         setPhase(Phase.SCANNING)
         scanDeadline = Runnable {
             if (scan !== callback) return@Runnable
             endScan()
+            if (devices.isEmpty()) trace(PodTransportEvent.SCAN_TIMEOUT, durationMillis = SCAN_MS)
             if (expected != null) {
                 recover("The remembered Pod was not seen")
             } else if (devices.isEmpty()) {
@@ -273,7 +294,7 @@ internal class PodBenchTransport(
     }
 
     private fun connectDevice(selected: BluetoothDevice) {
-        availabilityError()?.let { return stop(it, Phase.ERROR) }
+        availabilityError()?.let { return bluetoothUnavailable(it) }
         if (leaseOwner !== this || (mode == Mode.MIRROR && mirror?.peer != selected.address)) {
             return fail("The selected Pod does not match the active session")
         }
@@ -283,6 +304,7 @@ internal class PodBenchTransport(
         val active = Link(selected, selected.address == rememberedAddress, stopAt, profile)
         link = active
         transition(active, Phase.REGISTERING, STAGE_TIMEOUT_MS)
+        if (mode == Mode.BENCH) trace(PodTransportEvent.BENCH_LINK, durationMillis = LINK_LIMIT_MS)
 
         val characteristic = BluetoothGattCharacteristic(
             profile.characteristicUuid,
@@ -294,7 +316,10 @@ internal class PodBenchTransport(
         withLink(active) {
             val server = manager?.openGattServer(app, serverCallback(active))
             active.server = server
-            if (server == null || !server.addService(service)) return@withLink fail("Phone GATT receiver setup failed")
+            if (server == null || !server.addService(service)) {
+                trace(PodTransportEvent.GATT_SERVICE_FAILED)
+                return@withLink fail("Phone GATT receiver setup failed")
+            }
             drive(active)
         }
     }
@@ -302,7 +327,10 @@ internal class PodBenchTransport(
     fun submitPin(pin: String) {
         val active = link ?: return
         if (mode != Mode.BENCH || !visible || active.phase != Phase.AWAITING_PIN) return
-        if (now() >= active.phaseDeadline) return fail("PIN input timed out")
+        if (now() >= active.phaseDeadline) {
+            trace(PodTransportEvent.PHASE_TIMEOUT, active = active)
+            return fail("PIN input timed out")
+        }
         if (pin.length != profile.pinLength || pin.any { it !in '0'..'9' }) {
             setPhase(Phase.AWAITING_PIN, "Enter the six digits shown on the Pod")
             return
@@ -357,6 +385,7 @@ internal class PodBenchTransport(
         active.sampleRecorded = false
         active.sampleNextAt = startedAt
         active.sampleUntil = startedAt + SAMPLE_MS
+        trace(PodTransportEvent.SAMPLE_STARTED, durationMillis = SAMPLE_MS)
         publish()
         drive(active)
         return link === active && active.sampleCommand == command
@@ -386,6 +415,8 @@ internal class PodBenchTransport(
     }
 
     fun stop(message: String = Phase.IDLE.message, next: Phase = Phase.IDLE) {
+        trace(if (next == Phase.ERROR) PodTransportEvent.TERMINATED else PodTransportEvent.STOPPED, active = link)
+        timelineStartedAt = null
         retry?.let(main::removeCallbacks)
         retry = null
         mirror = null
@@ -420,9 +451,14 @@ internal class PodBenchTransport(
 
     private fun recover(message: String) {
         val session = mirror ?: return fail(message)
-        availabilityError()?.let { return fail(it) }
+        availabilityError()?.let { return bluetoothUnavailable(it) }
         if (!session.allowScanRetry) return stop(message)
-        val delay = session.nextRetryDelay() ?: return fail("$message. Start the Pod session again to retry.")
+        val delay = session.nextRetryDelay()
+        if (delay == null) {
+            trace(PodTransportEvent.RETRIES_EXHAUSTED)
+            return fail("$message. Start the Pod session again to retry.")
+        }
+        trace(PodTransportEvent.RETRY, durationMillis = delay)
         closeAttempt()
         val action = Runnable {
             if (mirror !== session || leaseOwner !== this) return@Runnable
@@ -448,10 +484,16 @@ internal class PodBenchTransport(
             main.post {
                 withLink(active) {
                     if (active.phase != Phase.REGISTERING) return@withLink
-                    if (now() >= active.phaseDeadline) return@withLink fail("Phone GATT receiver registration timed out")
+                    if (now() >= active.phaseDeadline) {
+                        trace(PodTransportEvent.PHASE_TIMEOUT, active = active)
+                        return@withLink fail("Phone GATT receiver registration timed out")
+                    }
                     if (status != BluetoothGatt.GATT_SUCCESS || service.uuid != profile.serviceUuid ||
                         service.getCharacteristic(profile.characteristicUuid) == null
-                    ) return@withLink fail("Phone GATT receiver registration failed ($status)")
+                    ) {
+                        trace(PodTransportEvent.GATT_SERVICE_FAILED, code = status)
+                        return@withLink fail("Phone GATT receiver registration failed ($status)")
+                    }
                     transition(active, Phase.CONNECTING, CONNECT_TIMEOUT_MS)
                     active.client = active.device.connectGatt(app, false, clientCallback(active), BluetoothDevice.TRANSPORT_LE)
                     if (active.client == null) return@withLink fail("Android did not open a GATT client")
@@ -501,6 +543,12 @@ internal class PodBenchTransport(
             main.post {
                 withClient(active, gatt) {
                     if (status != BluetoothGatt.GATT_SUCCESS || newState == BluetoothProfile.STATE_DISCONNECTED) {
+                        val event = if (newState == BluetoothProfile.STATE_DISCONNECTED) {
+                            PodTransportEvent.DISCONNECTED
+                        } else {
+                            PodTransportEvent.LINK_ERROR
+                        }
+                        trace(event, code = status, active = active)
                         return@withClient if (mode == Mode.MIRROR && newState == BluetoothProfile.STATE_DISCONNECTED) {
                             recover("Pod disconnected ($status)")
                         } else {
@@ -508,8 +556,12 @@ internal class PodBenchTransport(
                         }
                     }
                     if (newState != BluetoothProfile.STATE_CONNECTED || active.phase != Phase.CONNECTING) return@withClient
+                    trace(PodTransportEvent.CONNECTED, code = status)
                     transition(active, Phase.DISCOVERING, STAGE_TIMEOUT_MS)
-                    if (!gatt.discoverServices()) return@withClient fail("Android rejected service discovery")
+                    if (!gatt.discoverServices()) {
+                        trace(PodTransportEvent.GATT_SERVICE_FAILED)
+                        return@withClient fail("Android rejected service discovery")
+                    }
                     drive(active)
                 }
             }
@@ -519,7 +571,10 @@ internal class PodBenchTransport(
             main.post {
                 withClient(active, gatt) {
                     if (active.phase != Phase.DISCOVERING) return@withClient
-                    if (status != BluetoothGatt.GATT_SUCCESS) return@withClient fail("Service discovery failed ($status)")
+                    if (status != BluetoothGatt.GATT_SUCCESS) {
+                        trace(PodTransportEvent.GATT_SERVICE_FAILED, code = status)
+                        return@withClient fail("Service discovery failed ($status)")
+                    }
                     val target = gatt.getService(profile.serviceUuid)?.getCharacteristic(profile.characteristicUuid)
                         ?: return@withClient fail("The candidate GATT characteristic was missing")
                     val writeType = preferredWriteType(target) ?: return@withClient fail("The candidate GATT characteristic was read-only")
@@ -543,10 +598,13 @@ internal class PodBenchTransport(
                     when (result) {
                         is Completion.Succeeded -> complete(active, result.operation)
                         Completion.Failure.STOPPED -> return@withClient
-                        Completion.Failure.WRONG_TARGET -> return@withClient fail("Unexpected GATT write completion")
-                        Completion.Failure.NO_PENDING -> return@withClient fail("Unexpected second GATT write completion")
-                        Completion.Failure.TIMED_OUT -> return@withClient recover("GATT write timed out")
-                        Completion.Failure.FAILED -> return@withClient fail("GATT write failed ($status)")
+                        Completion.Failure.WRONG_TARGET -> return@withClient unexpectedWrite(active, status, "Unexpected GATT write completion")
+                        Completion.Failure.NO_PENDING -> return@withClient unexpectedWrite(active, status, "Unexpected second GATT write completion")
+                        Completion.Failure.TIMED_OUT -> return@withClient writeTimedOut(active)
+                        Completion.Failure.FAILED -> {
+                            trace(PodTransportEvent.WRITE_FAILED, code = status, active = active)
+                            return@withClient fail("GATT write failed ($status)")
+                        }
                     }
                     drive(active)
                 }
@@ -555,6 +613,7 @@ internal class PodBenchTransport(
     }
 
     private fun complete(active: Link, operation: Write) {
+        active.writeHistory.confirmed(operation.category, active.writes.lastCompletedAt)
         when (operation) {
             Write.SHOW_PIN -> transition(active, Phase.AWAITING_PIN, PIN_TIMEOUT_MS)
             Write.PIN -> {
@@ -577,7 +636,7 @@ internal class PodBenchTransport(
         active.wakeup?.let(main::removeCallbacks)
         active.wakeup = null
         val currentTime = now()
-        if (currentTime >= active.stopAt) return@withLink fail("Bench session reached its time limit")
+        if (currentTime >= active.stopAt) return@withLink benchTimedOut(active)
         if (currentTime >= active.phaseDeadline) {
             if (active.phase != Phase.SETTLING) return@withLink stageTimedOut(active)
             active.readyConfirmed = active.remembered && active.device.address == rememberedAddress
@@ -585,12 +644,13 @@ internal class PodBenchTransport(
             transition(active, Phase.READY)
         }
         if (active.sampleUntil != 0L && currentTime >= active.sampleUntil) {
+            trace(PodTransportEvent.SAMPLE_ENDED)
             active.sampleUntil = 0L
             active.sampleCommand = null
             publish()
         }
-        mirror?.navigationAt(currentTime)
-        if (active.writes.expireIfDue(currentTime)) return@withLink recover("GATT write timed out")
+        mirrorNavigationAt(active, currentTime)
+        if (active.writes.expireIfDue(currentTime)) return@withLink writeTimedOut(active)
         active.writes.pending?.let { return@withLink wakeAt(active, it.expiresAt) }
 
         val (write, due) = nextWrite(active, currentTime) ?: return@withLink wakeAt(active, active.phaseDeadline)
@@ -617,10 +677,21 @@ internal class PodBenchTransport(
                     } else if (visible) Write.SAMPLE to active.sampleNextAt else idlePing
                 }
                 active.referenceClock.requested && referenceClockEligible(active, time) -> Write.REFERENCE_CLOCK to 0L
-                mode == Mode.MIRROR && mirror?.navigationAt(time) != null -> Write.MIRROR to active.mirrorNextAt
+                mode == Mode.MIRROR && mirrorNavigationAt(active, time) != null -> Write.MIRROR to active.mirrorNextAt
                 else -> idlePing
             }
             else -> null
+        }
+    }
+
+    private fun mirrorNavigationAt(active: Link, time: Long): Guidance? = mirror?.let { session ->
+        val hadDisplay = session.displayDeadline != null
+        session.navigationAt(time).also { traceMirrorWithdrawal(active, hadDisplay, session) }
+    }
+
+    private fun traceMirrorWithdrawal(active: Link, hadDisplay: Boolean, session: PodMirrorWriteState) {
+        if (hadDisplay && session.displayDeadline == null && active.phase == Phase.READY) {
+            trace(PodTransportEvent.MAPS_DISPLAY_WITHDRAWN, active = active)
         }
     }
 
@@ -673,7 +744,7 @@ internal class PodBenchTransport(
             Write.FIRST_PING, Write.SECOND_PING, Write.IDLE_PING -> PodCommand.KeepAlive
             Write.SAMPLE -> active.sampleCommand ?: return drive(active)
             Write.REFERENCE_SCREEN -> checkNotNull(reference)
-            Write.MIRROR -> PodCommand.Navigation(mirror?.navigationAt(time) ?: return drive(active))
+            Write.MIRROR -> PodCommand.Navigation(mirrorNavigationAt(active, time) ?: return drive(active))
         }
         active.pendingPin = null
         val frame = try {
@@ -690,12 +761,12 @@ internal class PodBenchTransport(
                 }
                 if (operation == Write.REFERENCE_CLOCK) active.referenceClock.consume()
                 if (operation == Write.MIRROR) active.mirrorNextAt = time + DISPLAY_REFRESH_MS
-                submit(client, target, it, active.writeType)
+                submit(client, target, it, active.writeType, operation.category)
             }
             val submission = if (reference == null) {
                 active.writes.submit(operation, command, frame, time, dueAt, stillEligible = {
                     when (operation) {
-                        Write.MIRROR -> command is PodCommand.Navigation && mirror?.navigationAt(now()) == command.guidance
+                        Write.MIRROR -> command is PodCommand.Navigation && mirrorNavigationAt(active, now()) == command.guidance
                         Write.REFERENCE_CLOCK -> active.referenceClock.requested && referenceClockEligible(active, now()) && availabilityError() == null
                         else -> true
                     }
@@ -711,7 +782,12 @@ internal class PodBenchTransport(
             if (operation == Write.PIN && !retainLegacyPin) frame.fill(0)
         }
         when (result) {
-            Submission.ACCEPTED -> wakeAt(active, checkNotNull(active.writes.pending).expiresAt)
+            Submission.ACCEPTED -> {
+                val category = operation.category
+                if (active.lastSubmittedWrite != category) trace(PodTransportEvent.WRITE_SUBMITTED, writeAttempt = category)
+                active.lastSubmittedWrite = category
+                wakeAt(active, checkNotNull(active.writes.pending).expiresAt)
+            }
             Submission.BLOCKED -> fail("GATT write blocked by the active connection guard")
             Submission.INVALID_FRAME -> fail("GATT write blocked by the frame guard")
             Submission.DISPLAY_WITHDRAWN -> drive(active)
@@ -725,11 +801,17 @@ internal class PodBenchTransport(
         target: BluetoothGattCharacteristic,
         frame: ByteArray,
         writeType: Int,
+        category: PodWriteCategory,
     ): Boolean = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        client.writeCharacteristic(target, frame, writeType) == BluetoothStatusCodes.SUCCESS
+        val status = client.writeCharacteristic(target, frame, writeType)
+        (status == BluetoothStatusCodes.SUCCESS).also { accepted ->
+            if (!accepted) trace(PodTransportEvent.WRITE_REJECTED, code = status, writeAttempt = category)
+        }
     } else {
         target.writeType = writeType
-        target.setValue(frame) && client.writeCharacteristic(target)
+        (target.setValue(frame) && client.writeCharacteristic(target)).also { accepted ->
+            if (!accepted) trace(PodTransportEvent.WRITE_REJECTED, writeAttempt = category)
+        }
     }
 
     @Suppress("DEPRECATION")
@@ -765,18 +847,34 @@ internal class PodBenchTransport(
 
     private inline fun withLink(active: Link, block: () -> Unit) {
         if (link !== active || leaseOwner !== this) return
-        if (now() >= active.stopAt) return fail("Bench session reached its time limit")
-        availabilityError()?.let { return fail(it) }
+        if (now() >= active.stopAt) return benchTimedOut(active)
+        availabilityError()?.let { return bluetoothUnavailable(it) }
         try {
             block()
         } catch (_: SecurityException) {
-            fail("Nearby devices permission changed")
+            bluetoothUnavailable("Nearby devices permission changed")
         } catch (_: IllegalStateException) {
-            fail("Bluetooth became unavailable")
+            bluetoothUnavailable("Bluetooth became unavailable")
         }
     }
 
+    private fun benchTimedOut(active: Link) {
+        trace(PodTransportEvent.BENCH_LIMIT, durationMillis = LINK_LIMIT_MS, active = active)
+        fail("Bench session reached its time limit")
+    }
+
+    private fun writeTimedOut(active: Link) {
+        trace(PodTransportEvent.WRITE_TIMEOUT, active = active)
+        recover("GATT write timed out")
+    }
+
+    private fun unexpectedWrite(active: Link, status: Int, message: String) {
+        trace(PodTransportEvent.UNEXPECTED_WRITE_CALLBACK, code = status, active = active)
+        fail(message)
+    }
+
     private fun stageTimedOut(active: Link) {
+        trace(PodTransportEvent.PHASE_TIMEOUT, active = active)
         val message = "${active.phase.message}: timed out"
         if (active.phase == Phase.CONNECTING || active.phase == Phase.DISCOVERING) recover(message) else fail(message)
     }
@@ -845,10 +943,46 @@ internal class PodBenchTransport(
 
     private fun fail(message: String) = stop(message, Phase.ERROR)
 
+    private fun bluetoothUnavailable(message: String) {
+        trace(PodTransportEvent.BLUETOOTH_UNAVAILABLE, active = link)
+        fail(message)
+    }
+
     private fun setPhase(next: Phase, message: String = next.message) {
+        val previous = phase
         phase = next
+        if (next != previous) trace(PodTransportEvent.PHASE)
         status = if (mode == Mode.MIRROR && next == Phase.READY) "Remembered Pod ready" else message
         publish()
+    }
+
+    private fun startTimeline() {
+        timelineStartedAt = now()
+        trace(PodTransportEvent.STARTED)
+    }
+
+    private fun trace(
+        event: PodTransportEvent,
+        code: Int? = null,
+        durationMillis: Long? = null,
+        writeAttempt: PodWriteCategory? = null,
+        active: Link? = null,
+    ) {
+        val startedAt = timelineStartedAt ?: return
+        val time = now()
+        PodTransportTimeline.record(
+            PodTransportTimelineEntry(
+                elapsedMillis = (time - startedAt).coerceAtLeast(0L),
+                mode = mode,
+                phase = phase,
+                event = event,
+                code = code,
+                durationMillis = durationMillis,
+                lastSubmittedWrite = active?.lastSubmittedWrite,
+                writeAttempt = writeAttempt,
+                confirmedWrites = active?.writeHistory?.agesAt(time),
+            ),
+        )
     }
 
     private fun publish() {
@@ -874,13 +1008,13 @@ internal class PodBenchTransport(
         private const val MAX_CANDIDATES = 8
         private const val MAX_COUNTED_REPLIES = 99
         private const val SCAN_MS = 15_000L
-        private const val LINK_LIMIT_MS = 90_000L
+        internal const val LINK_LIMIT_MS = 90_000L
         private const val STAGE_TIMEOUT_MS = 5_000L
         private const val CONNECT_TIMEOUT_MS = 10_000L
         private const val PIN_TIMEOUT_MS = 25_000L
         private const val KEEPALIVE_MS = 2_000L
         private const val SETTLE_MS = 300L
         private const val DISPLAY_REFRESH_MS = 2_000L
-        private const val SAMPLE_MS = 8_000L
+        internal const val SAMPLE_MS = 8_000L
     }
 }

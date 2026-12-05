@@ -2,9 +2,11 @@ package dev.bettertripperpod
 
 import android.app.Activity
 import android.content.ActivityNotFoundException
+import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -21,7 +23,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import dev.bettertripperpod.ble.PodHardwareService
 import dev.bettertripperpod.core.maps.MapsTripPhase
 import dev.bettertripperpod.core.maps.MapsTripState
 import dev.bettertripperpod.core.model.GuidanceUnavailableReason
@@ -31,19 +32,30 @@ import dev.bettertripperpod.maps.MapsProbe
 
 @Composable
 internal fun VariantGuidance(activity: Activity) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SectionTitle(stringResource(R.string.pod_status_heading))
+        Button(
+            onClick = { activity.startActivity(Intent(activity, PodHardwareActivity::class.java)) },
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text(stringResource(R.string.pod_hardware_open)) }
+        MapsTripControls(activity)
+        HorizontalDivider()
+    }
+}
+
+@Composable
+internal fun MapsTripControls(activity: Activity, showAction: Boolean = true) {
     val state by MapsAttachment.state.collectAsStateWithLifecycle()
     var hasAccess by remember { mutableStateOf(MapsProbe.hasNotificationAccess(activity)) }
     var settingsUnavailable by remember { mutableStateOf(false) }
     LifecycleResumeEffect(activity) {
         MapsAttachment.refresh()
         hasAccess = MapsProbe.hasNotificationAccess(activity)
-        PodHardwareService.foreground(activity)
         onPauseOrDispose {}
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SectionTitle(stringResource(R.string.guidance_preview_heading))
-        Text(stringResource(R.string.guidance_preview_description))
         Text(
             text = when {
                 settingsUnavailable -> stringResource(R.string.maps_settings_unavailable)
@@ -52,7 +64,7 @@ internal fun VariantGuidance(activity: Activity) {
             },
             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
         )
-        OutlinedButton(
+        if (showAction) OutlinedButton(
             modifier = Modifier.fillMaxWidth(),
             onClick = {
                 hasAccess = MapsProbe.hasNotificationAccess(activity)
@@ -74,7 +86,6 @@ internal fun VariantGuidance(activity: Activity) {
                 else -> R.string.mirror_maps_trip
             }))
         }
-        HorizontalDivider()
     }
 }
 

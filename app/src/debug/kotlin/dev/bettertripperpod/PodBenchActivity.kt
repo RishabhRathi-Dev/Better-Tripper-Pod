@@ -146,6 +146,7 @@ class PodBenchActivity : ComponentActivity() {
     private fun BenchControls(state: PodBenchTransport.State) {
         val stopped = state.phase == Phase.IDLE || state.phase == Phase.ERROR
         Text(stringResource(R.string.pod_bench_instructions), style = MaterialTheme.typography.bodyMedium)
+        Text(stringResource(R.string.pod_bench_limits, PodBenchTransport.SAMPLE_MS / 1_000, PodBenchTransport.LINK_LIMIT_MS / 1_000))
         Surface(
             modifier = Modifier.fillMaxWidth(),
             color = MaterialTheme.colorScheme.surfaceContainer,
@@ -163,6 +164,11 @@ class PodBenchActivity : ComponentActivity() {
                 if (state.sampleActive) Text(stringResource(
                     if (state.referenceSampleActive) R.string.pod_hardware_reference_active else R.string.pod_bench_sample_active,
                 ))
+            }
+        }
+        if (stopped) {
+            TextButton(onClick = { startActivity(Intent(this, PodConnectionLogActivity::class.java)) }) {
+                Text(stringResource(R.string.pod_connection_log_title))
             }
         }
 

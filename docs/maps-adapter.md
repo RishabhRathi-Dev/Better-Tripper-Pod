@@ -30,7 +30,7 @@ The search intent is a one-way handoff. The place selection stays in Maps.
 Use this path for broad terms and ambiguous addresses because the turn-by-turn
 intent can choose the first match for an ambiguous query. Ask the rider to
 pick the place and start navigation in Maps, then return to Better Tripper Pod
-while parked and tap **Mirror current Maps trip** to arm the mirror. Handle
+while parked and tap **Attach current Maps trip** to arm the mirror. Handle
 `ActivityNotFoundException` and keep the query available for editing if Maps is
 missing or disabled. [Maps turn-by-turn intent](https://developer.android.com/guide/components/google-maps-intents#launch_turn-by-turn_navigation)
 
@@ -92,7 +92,7 @@ For the later physical mirror, use these additional gates.
 3. If Maps is showing search results or a route preview, ask the rider to
    start navigation in Maps. If the source is ambiguous, unreadable or the
    listener is unavailable, report the reason and leave the mirror disarmed.
-   End the mirror at verified route end or on **Stop mirroring**. A different
+   End the mirror at verified route end or on **Detach Maps trip**. A different
    trip requires a fresh user action. Stop mirroring leaves Maps navigation and
    audio running.
 
@@ -106,7 +106,7 @@ mirroring and its Bluetooth work through the rider's explicit action.
 ### Attach once for a trip with multiple stops
 
 For the multi-stop milestone, the rider builds and starts the ordered route in
-Google Maps, then taps **Mirror current Maps trip** once while parked. Keep
+Google Maps, then taps **Attach current Maps trip** once while parked. Keep
 that local mirror generation through verified leg transitions so the rider
 can stay in Maps for the rest of the trip. The rider edits, removes, or skips
 stops and uses **Continue** in Maps when prompted. Maps handles rerouting and
@@ -122,7 +122,7 @@ Continuity requires observed same-route signals from the target Maps profile.
 A reused key, a new post, or timing alone is insufficient. If bounded
 recovery ends without continuity evidence, disarm and require a fresh attach.
 Close the mirror on verified final arrival, confirmed cancellation, or
-**Stop mirroring**. Never replay guidance from the previous leg.
+**Detach Maps trip**. Never replay guidance from the previous leg.
 
 To pass the device check, start a route with at least two intermediate stops
 and a final destination. Attach once, lock the screen during travel, and
@@ -152,7 +152,7 @@ in its own terminal while observing Maps.
 adb -s emulator-5556 shell am instrument -w dev.bettertripperpod.debug.test/dev.bettertripperpod.testing.DrivingTestInstrumentation
 ```
 
-Start the probe from **Device probes → Google Maps probe** before starting the
+Start the probe from **Tests and diagnostics → Google Maps probe** before starting the
 route. Read the callback timeline from a second PowerShell terminal.
 
 ```powershell
@@ -245,7 +245,7 @@ documented route ID or destination callback. A reused key or a newer post cannot
 establish which destination Maps is navigating to. If the listener is
 unavailable or a route is already active, disarm any previous mirror and allow
 a Maps-only launch. The rider can end the old route before starting a new
-mirrored one or use **Mirror current Maps trip** to mirror the trip already
+mirrored one or use **Attach current Maps trip** to mirror the trip already
 running.
 
 For an eligible mirrored launch, start the private `connectedDevice` foreground
@@ -453,7 +453,7 @@ resumptions and the empty display during each stop. The scripted evidence
 does not change the Android notification profile's continuity requirements.
 
 Install the debug APK on an Android 12 or newer emulator or phone. Open
-**Device probes → Driving test**. Use **Simulation → Run simulation** to watch
+**Tests and diagnostics → Driving test**. Use **Simulation → Run simulation** to watch
 all 23 checkpoints, or **Next check** to step through them. The scenario uses
 local fixtures and the Kotlin guidance parser. It covers straight, left, right,
 and destination cues, metric and imperial distances, a steady leg, an

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pod_connection_log_title">Pod connection log</string>
+    <string name="pod_connection_log_description">Recent pairing, connection, and display events in this app session. Newest events appear first. You can copy the log after a disconnect.</string>
+    <string name="pod_connection_log_empty">No connection events yet. Start a connection from Pod controls or the bench.</string>
+    <string name="pod_connection_log_copy">Copy log</string>
+    <string name="pod_connection_log_clear">Clear log</string>
+    <string name="pod_connection_log_copied">Connection log copied</string>
+</resources>

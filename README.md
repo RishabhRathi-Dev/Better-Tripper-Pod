@@ -16,15 +16,15 @@ Build with JDK 17 and the Android SDK command-line tools. Install `platforms;and
 
 On Linux or macOS, run the same tasks with `bash ./gradlew`. For the device probes, connect an Android 12 or newer phone and run `:app:installDebug`, or install `app/build/outputs/apk/debug/app-debug.apk` with `adb install -r`. The debug app uses its own package ID. A local `:app:assembleRelease` produces `app/build/outputs/apk/release/app-release-unsigned.apk` for signing.
 
-- **Driving test.** Open **Device probes → Driving test** in the debug APK on an emulator or phone. **Simulation** runs a 23-checkpoint scenario through two trips using the Kotlin parser, attachment reducer, and local fixtures. **GPS replay** runs a public street route against Google Maps after you enable mock location and Notification access. [Driving test instructions](docs/maps-adapter.md#simulated-driving-check)
+- **Driving test.** Open **Tests and diagnostics → Driving test** in the debug APK on an emulator or phone. **Simulation** runs a 23-checkpoint scenario through two trips using the Kotlin parser, attachment reducer, and local fixtures. **GPS replay** runs a public street route against Google Maps after you enable mock location and Notification access. [Driving test instructions](docs/maps-adapter.md#simulated-driving-check)
 - **Google Maps probe.** Grant Notification access, start the probe, then launch a trip in Maps. Compare the reported hints and callback timing with the next step in Maps, including while the phone is locked. For attachment validation, return to the probe while Maps is navigating and tap **Inspect active Maps notifications**. The dialog shows the available bitmap thumbnail and where distance tokens were found. The probe keeps observations in memory for up to 15 minutes and omits street and destination text.
 - **Tripper Pod bench.** While parked, grant Nearby devices access, start the scan before switching on the ignition, and select your physical Pod. Compare the Pod’s screen with the bench instructions and record the phone and Pod versions. Pairing stays provisional until a bench-established physical cue is confirmed. The test display uses a fixed left turn at 167 m.
 
 The [automated emulator driving test](docs/maps-adapter.md#automated-emulator-test) steps through all 23 in-app checkpoints. Its live mode compares the Maps banner and notifications with the fake display and exercises the debug attach and Stop actions.
 
-The debug **Parked Pod test** uses the real remembered-device connection for
-qualified day-mode guidance. Start with the bench and verify the current phone
-turn before arming the physical mirror. [Parked device test instructions](docs/pod-transport.md#parked-device-test-build)
+**Open Pod controls** connects the remembered Pod and sends verified day-mode
+Maps guidance. Use the bench for initial setup and **Pod connection log** to
+inspect a drop from either mode. [Parked device test instructions](docs/pod-transport.md#parked-device-test-build)
 
 ### GitHub Actions APKs
 
@@ -45,7 +45,7 @@ The first usable mirror targets one selected Pod and one online, single-destinat
 
 ## Google Maps navigation and the data bridge
 
-**Search in Google Maps** opens Maps search. Pick the place and start navigation in Maps. On the recorded emulator profile, grant Notification access and tap **Mirror current Maps trip** in the debug app once Maps shows a supported turn with a step distance. **Stop mirroring** clears the preview and leaves the trip running in Maps. Maps search has no documented callback that returns the selected place to the companion. [Google Maps search intents](https://developer.android.com/guide/components/google-maps-intents#search_for_a_location) · [Google Maps adapter](docs/maps-adapter.md)
+**Search in Google Maps** opens Maps search. Pick the place and start navigation in Maps. On the recorded emulator profile, grant Notification access and tap **Attach current Maps trip** in the debug app once Maps shows a supported turn with a step distance. **Detach Maps trip** clears the preview and leaves the trip running in Maps. Maps search has no documented callback that returns the selected place to the companion. [Google Maps search intents](https://developer.android.com/guide/components/google-maps-intents#search_for_a_location) · [Google Maps adapter](docs/maps-adapter.md)
 
 The multi-stop milestone targets one attachment for the whole trip, with stops and continuation handled in Maps. The debug emulator run observed both stops and the final arrival. Maps replaced the navigation notification on each **Continue** action, so the preview still requires verified trip continuity before it can follow the new leg in the same attachment. [Multi-stop capture](docs/maps-adapter.md#two-stop-emulator-observation)
 

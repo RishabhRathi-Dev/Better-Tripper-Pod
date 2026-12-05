@@ -1,13 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="pod_hardware_title">Parked Pod test</string>
-    <string name="pod_hardware_description">Pair the Pod and confirm a displayed sample at the bench. Start the connection and arm live guidance only after reviewing the matching Maps turn while parked.</string>
-    <string name="pod_hardware_setup_needed">Confirm a sample on a remembered Pod in the Tripper Pod bench first.</string>
-    <string name="pod_hardware_connect">Connect remembered Pod</string>
-    <string name="pod_hardware_arm">Use current attachment on Pod</string>
-    <string name="pod_hardware_pause">Stop live guidance</string>
+    <string name="pod_hardware_title">Tripper Pod controls</string>
+    <string name="pod_hardware_open">Open Pod controls</string>
+    <string name="pod_hardware_connection_heading">Pod connection</string>
+    <string name="pod_hardware_connected">Pod connected</string>
+    <string name="pod_hardware_connecting">Connecting to your Pod…</string>
+    <string name="pod_hardware_reconnecting">Reconnecting to your Pod…</string>
+    <string name="pod_hardware_disconnected">Pod disconnected</string>
+    <string name="pod_hardware_setup_needed">While parked, pair your Pod and confirm a sample once to use Maps guidance.</string>
+    <string name="pod_hardware_setup">Set up your Pod</string>
+    <string name="pod_hardware_connect">Connect to Pod</string>
+    <string name="pod_hardware_arm">Send Maps guidance to Pod</string>
+    <string name="pod_hardware_pause">Stop Pod guidance</string>
     <string name="pod_hardware_stop">Stop Pod connection</string>
-    <string name="pod_hardware_running">Parked device session active.</string>
+    <string name="pod_hardware_running">Pod connection session active.</string>
+    <string name="pod_hardware_guidance_on">Pod guidance enabled</string>
+    <string name="pod_hardware_auto_heading">Connection preferences</string>
     <string name="pod_hardware_show_status">Allow silent status notification</string>
     <string name="pod_hardware_access_lost">Notification access was lost. The Pod connection stopped.</string>
     <string name="pod_hardware_start_failed">Android could not start the Pod connection.</string>

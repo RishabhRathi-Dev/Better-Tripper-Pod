@@ -1,11 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="pod_bench_instructions">Use while parked. Scan before switching ignition on and select your physical Tripper Pod.</string>
+    <string name="pod_bench_instructions">Pair your Pod and test sample displays while parked. Scan before switching ignition on.</string>
+    <string name="pod_bench_limits">A sample refreshes for up to %1$d seconds. Each bench connection is limited to %2$d seconds. The Pod may disconnect when a sample ends.</string>
     <plurals name="pod_bench_receiver_writes">
         <item quantity="one">%1$d reverse GATT write observed</item>
         <item quantity="other">%1$d reverse GATT writes observed</item>
     </plurals>
-    <string name="pod_bench_sample_active">Observe the Pod’s left arrow and 167 m distance.</string>
+    <string name="pod_bench_sample_active">Check the selected symbol and 167 m on the Pod.</string>
     <string name="pod_bench_grant_nearby">Grant Nearby devices access</string>
     <string name="pod_bench_bluetooth_settings">Open Bluetooth settings</string>
     <string name="pod_bluetooth_settings_unavailable">Bluetooth settings are unavailable on this device.</string>

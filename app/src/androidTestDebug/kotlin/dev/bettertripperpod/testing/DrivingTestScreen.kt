@@ -69,9 +69,11 @@ internal class DrivingTestScreen(private val context: Context, private val autom
                 Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP,
             ),
         )
+        val deadline = SystemClock.uptimeMillis() + 2 * UI_WAIT_MILLIS
+        click(context.getString(R.string.pod_controls_tab), deadline)
         click(
             context.getString(button),
-            SystemClock.uptimeMillis() + UI_WAIT_MILLIS,
+            deadline,
             AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD,
         )
         return JSONObject().put("ok", true)
@@ -82,6 +84,7 @@ internal class DrivingTestScreen(private val context: Context, private val autom
         context.startActivity(
             Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
         )
+        click(context.getString(R.string.pod_diagnostics_tab), deadline)
         click(context.getString(R.string.route_test_title), deadline, AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
         val steps = DebugRoutePlayback.steps
         for ((index, step) in steps.withIndex()) {

@@ -28,7 +28,7 @@ The displayed PIN is carried in the Tripper Pod application payload. It is a sep
 
 ### Automatic connection stages
 
-Use **Device probes → Pod session preview** to exercise setup, the foreground
+Use **Tests and diagnostics → Pod session preview** to exercise setup, the foreground
 and presence connection triggers, clock sync, and bounded reconnect with an
 in-memory transport. The preview can receive the same current fake Maps
 attachment as the launcher. Start from a remembered simulator Pod and use the
@@ -112,20 +112,20 @@ When backed by profile tests, **Follow app**, **Day**, and **Night** pick byte `
 
 ### Parked device test build
 
-1. Open **Device probes → Tripper Pod bench**. Grant Nearby devices, start the
+1. Open **Tests and diagnostics → Tripper Pod bench**. Grant Nearby devices, start the
    bounded scan, and select the parked Pod. Enter only the PIN visible on the
    physical display and confirm the observed pairing cue.
 2. Run a sample and confirm the matching glyph and 167 m on the Pod. The app
    binds that evidence to the remembered device and Android build. Only those
    day-mode baseline glyphs can be mirrored by the parked test build. Tap
    **Stop bench** before leaving the bench to release its connection.
-3. Open **Device probes → Google Maps probe**, grant Notification access, and
+3. Open **Tests and diagnostics → Google Maps probe**, grant Notification access, and
    start the probe before Maps begins guidance. While parked, compare a fresh
    **Review supported turn** result with Maps. Confirm only matching arrow and
    step distance. Repeat each supported glyph on the current Maps setup.
-4. From the launcher, attach to the current Maps trip. Open **Device probes →
-   Parked Pod test**, connect the remembered Pod, then tap **Use current
-   attachment on Pod**. Check the initial display, callback gaps, link loss,
+4. From the launcher, tap **Open Pod controls**, **Connect to Pod**, then
+   **Attach current Maps trip** and **Send Maps guidance to Pod**. Check the
+   initial display, callback gaps, link loss,
    stopovers, screen lock, the native clock, and Maps audio. Stop from the
    activity or silent session notification.
 5. Check the two optional connection triggers separately. The foreground path
@@ -144,6 +144,25 @@ On a fresh remembered bench connection, **Sync native clock once** can test one
 manual 24-hour update while the Pod displays its native clock. Run this before
 any display sample on that connection. Phone time-change handling remains disabled
 on the physical path until that extra clock phase is verified on the Pod.
+
+### Diagnose a dropped connection
+
+The bench refreshes a sample for up to eight seconds and limits a connection
+to 90 seconds from the start of setup. Some Pod firmware closes the link a few
+seconds after display refresh stops. The live Pod controls have no bench timer.
+
+After a drop, open **Pod connection log** from Pod controls, the stopped bench,
+or the **Tests and diagnostics** tab. Copy the log before restarting the app.
+It includes setup phases, sample expiry, Android GATT status, and any scheduled
+retry. A terminal event shows the most recent write Android confirmed and when
+it last confirmed a display frame. It omits addresses, PINs, raw frames, and
+route details. With ADB connected, `adb logcat -d -v threadtime -s PodConnection:D`
+can recover recent entries even after the app restarts.
+
+To check for interaction with the Royal Enfield app, keep Bluetooth on and
+force-stop the Royal Enfield app before a parked test. Repeat the same test
+with the app open and compare when the link closes in both logs. The Tripper
+can close an idle navigation connection on its own. [Royal Enfield Tripper instructions](https://www.royalenfield.com/uk/en/after-sales/digital-quickstart/super-meteor-650/rider/)
 
 Build byte fixtures in `:core` and use a fake transport, monotonic clock, and scripted callbacks to exercise the controller. Keep upstream hardware captures, external CRC checks, and locally derived regression fixtures labeled separately. The examples below test bytes. They do not expand the allowlist or authorize replay. The PIN fixture is synthetic, and the hardware navigation capture uses a populated bottom line outside the initial live layout.
 

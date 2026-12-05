@@ -29,6 +29,7 @@
         <activity android:name=".MapsProbeActivity" android:exported="false" />
         <activity android:name=".PodDisplayPreviewActivity" android:exported="false" />
         <activity android:name=".PodHardwareActivity" android:exported="false" />
+        <activity android:name=".PodConnectionLogActivity" android:exported="false" />
         <activity
             android:name=".PodBenchActivity"
             android:exported="false"

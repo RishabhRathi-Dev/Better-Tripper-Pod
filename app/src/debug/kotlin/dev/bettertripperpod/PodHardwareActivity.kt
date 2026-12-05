@@ -12,15 +12,20 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.bettertripperpod.ble.PodAssociationResult
 import dev.bettertripperpod.ble.PodBenchTransport
@@ -57,43 +62,67 @@ class PodHardwareActivity : ComponentActivity() {
             val maps by MapsAttachment.state.collectAsStateWithLifecycle()
             AppTheme {
                 AppScreen(title = stringResource(R.string.pod_hardware_title), onBack = ::finish) {
-                    Text(stringResource(R.string.pod_hardware_description))
-                    result?.let { Text(stringResource(it)) }
-                    hardware.status?.let { Text(stringResource(it)) }
-                    hardware.link?.let { Text(it.message) }
-                    if (!verified) Text(stringResource(R.string.pod_hardware_setup_needed))
+                    val link = hardware.link
+                    val ready = hardware.active && link?.phase == PodBenchTransport.Phase.READY
+                    SectionTitle(stringResource(R.string.pod_hardware_connection_heading))
+                    Text(
+                        text = when {
+                            ready -> stringResource(R.string.pod_hardware_connected)
+                            hardware.active && link?.phase == PodBenchTransport.Phase.RETRY_WAIT ->
+                                stringResource(R.string.pod_hardware_reconnecting)
+                            hardware.active -> stringResource(R.string.pod_hardware_connecting)
+                            else -> stringResource(R.string.pod_hardware_disconnected)
+                        },
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    )
+                    if (!hardware.active && link?.phase == PodBenchTransport.Phase.ERROR) Text(link.message)
+                    hardware.status?.takeUnless { it == R.string.pod_hardware_turn_needed }?.let { Text(stringResource(it)) }
                     if (!nearby) {
                         HardwareButton(R.string.pod_bench_grant_nearby) {
                             nearbyPermission.launch(PodBenchTransport.BLE_PERMISSIONS)
                         }
                     }
-                    if (Build.VERSION.SDK_INT >= 33 && !notifications) {
-                        HardwareButton(R.string.pod_hardware_show_status) {
-                            statusPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-                        }
-                    }
-                    if (!hardware.active) {
-                        HardwareButton(R.string.pod_probe_title) {
-                            startActivity(Intent(this@PodHardwareActivity, PodBenchActivity::class.java))
-                        }
-                        HardwareButton(R.string.pod_hardware_connect, nearby && verified) {
-                            PodHardwareService.start(this@PodHardwareActivity)
-                        }
+                    if (!verified) {
+                        Text(stringResource(R.string.pod_hardware_setup_needed))
+                        Button(
+                            onClick = { startActivity(Intent(this@PodHardwareActivity, PodBenchActivity::class.java)) },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { Text(stringResource(R.string.pod_hardware_setup)) }
+                    } else if (!hardware.active) {
+                        Button(
+                            onClick = { PodHardwareService.start(this@PodHardwareActivity) },
+                            enabled = nearby,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { Text(stringResource(R.string.pod_hardware_connect)) }
                     } else {
-                        if (hardware.mirrorArmed) {
-                            HardwareButton(R.string.pod_hardware_pause) { PodHardwareService.pause(this@PodHardwareActivity) }
-                        } else {
-                            HardwareButton(R.string.pod_hardware_arm, maps.guidance != null) {
-                                PodHardwareService.arm(this@PodHardwareActivity)
-                            }
-                        }
                         HardwareButton(R.string.pod_hardware_stop) {
                             PodHardwareService.stop(this@PodHardwareActivity)
                             refresh()
                         }
                     }
+                    TextButton(onClick = {
+                        startActivity(Intent(this@PodHardwareActivity, PodConnectionLogActivity::class.java))
+                    }) { Text(stringResource(R.string.pod_connection_log_title)) }
+
+                    HorizontalDivider()
+                    MapsTripControls(this@PodHardwareActivity, showAction = !hardware.mirrorArmed)
+                    if (hardware.status == R.string.pod_hardware_turn_needed) {
+                        Text(stringResource(R.string.pod_hardware_turn_needed))
+                    }
+                    if (hardware.mirrorArmed) {
+                        Text(stringResource(R.string.pod_hardware_guidance_on))
+                        HardwareButton(R.string.pod_hardware_pause) { PodHardwareService.pause(this@PodHardwareActivity) }
+                    } else if (ready && maps.guidance != null) {
+                        Button(
+                            onClick = { PodHardwareService.arm(this@PodHardwareActivity) },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { Text(stringResource(R.string.pod_hardware_arm)) }
+                    }
+
                     if (verified) {
                         HorizontalDivider()
+                        SectionTitle(stringResource(R.string.pod_hardware_auto_heading))
+                        result?.let { Text(stringResource(it)) }
                         HardwareButton(
                             if (foreground) R.string.pod_hardware_foreground_off else R.string.pod_hardware_foreground_on,
                             nearby,
@@ -103,6 +132,11 @@ class PodHardwareActivity : ComponentActivity() {
                             nearby,
                         ) {
                             if (presence) disablePresence() else requestPresence()
+                        }
+                        if (Build.VERSION.SDK_INT >= 33 && !notifications) {
+                            HardwareButton(R.string.pod_hardware_show_status) {
+                                statusPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            }
                         }
                     }
                 }

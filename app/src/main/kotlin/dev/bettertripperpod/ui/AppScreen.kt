@@ -1,6 +1,7 @@
 package dev.bettertripperpod.ui
 
 import android.view.inputmethod.EditorInfo
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -66,21 +67,26 @@ internal fun AppTheme(content: @Composable () -> Unit) {
 internal fun AppScreen(
     title: String,
     onBack: (() -> Unit)? = null,
+    scrollState: ScrollState = rememberScrollState(),
+    fixedHeader: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            TopAppBar(
-                title = { Text(title) },
-                navigationIcon = {
-                    if (onBack != null) {
-                        IconButton(onClick = onBack) {
-                            Icon(painterResource(R.drawable.ic_arrow_back), stringResource(R.string.back))
+            Column {
+                TopAppBar(
+                    title = { Text(title) },
+                    navigationIcon = {
+                        if (onBack != null) {
+                            IconButton(onClick = onBack) {
+                                Icon(painterResource(R.drawable.ic_arrow_back), stringResource(R.string.back))
+                            }
                         }
-                    }
-                },
-            )
+                    },
+                )
+                fixedHeader?.invoke()
+            }
         },
     ) { padding ->
         Box(
@@ -89,7 +95,7 @@ internal fun AppScreen(
         ) {
             Column(
                 modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth()
-                    .verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 20.dp),
+                    .verticalScroll(scrollState).padding(horizontal = 24.dp, vertical = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 content = content,
             )
