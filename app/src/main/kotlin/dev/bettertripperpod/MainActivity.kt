@@ -60,6 +60,7 @@ class MainActivity : ComponentActivity() {
             AppTheme {
                 AppScreen(title = stringResource(R.string.app_name)) {
                     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                        VariantGuidance(this@MainActivity)
                         DestinationActions(
                             state = state,
                             onQueryChange = model::setQuery,
@@ -81,12 +82,14 @@ class MainActivity : ComponentActivity() {
 
     private fun openSearch() {
         val result = MapsLauncher.search(this, model.state.value.query)
+        if (result == MapsLaunchResult.Opened) stopVariantGuidance()
         model.setLaunchResult(result, R.string.invalid_search_query)
     }
 
     private fun startNavigation() {
         val (query, mode) = model.state.value
         val result = MapsLauncher.launch(this, query, mode)
+        if (result == MapsLaunchResult.Opened) stopVariantGuidance()
         model.setLaunchResult(result, R.string.invalid_destination)
     }
 }

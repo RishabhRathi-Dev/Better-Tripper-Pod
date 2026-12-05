@@ -4,7 +4,7 @@ Better Tripper Pod is a Kotlin Android companion project for the Royal Enfield *
 
 Use **Better Tripper Pod** for the app's visible name and `betterTripperPod` for its programmatic project name. Refer to the hardware as **Tripper Pod** or **Pod**.
 
-**Status:** The preview uses Jetpack Compose and Material 3 for the launcher, driving test, and independent device probes. It searches for places in Google Maps and launches navigation to a known destination. The Pod codec and write guard are implemented. Active-trip attachment and live mirroring depend on validating the Maps notification feed and the display on a phone and Tripper Pod.
+**Status:** The preview uses Jetpack Compose and Material 3 for Maps search and direct navigation, the driving test, and the independent device probes. The debug build can also attach to a running Maps trip on the recorded emulator profile and mirror verified left and right turns to an in-memory fake display. Live mirroring requires target-phone and Tripper Pod validation.
 
 ## Build and test the preview
 
@@ -20,7 +20,7 @@ On Linux or macOS, run the same tasks with `bash ./gradlew`. For the device prob
 - **Google Maps probe.** Grant Notification access, start the probe, then launch a trip in Maps. Compare the reported hints and callback timing with the next step in Maps, including while the phone is locked. For attachment validation, return to the probe while Maps is navigating and tap **Inspect active Maps notifications**. The dialog shows the available bitmap thumbnail and where distance tokens were found. The probe keeps observations in memory for up to 15 minutes and omits street and destination text.
 - **Tripper Pod bench.** While parked, grant Nearby devices access, start the scan before switching on the ignition, and select your physical Pod. Compare the Pod’s screen with the bench instructions and record the phone and Pod versions. Pairing stays provisional until a bench-established physical cue is confirmed. The test display uses a fixed left turn at 167 m.
 
-The [automated emulator driving test](docs/maps-adapter.md#automated-emulator-test) steps through all 21 in-app checkpoints and can verify live Maps notifications on the recorded emulator profile.
+The [automated emulator driving test](docs/maps-adapter.md#automated-emulator-test) steps through all 21 in-app checkpoints. Its live mode compares the Maps banner and notifications with the fake display and exercises the debug attach and Stop actions.
 
 ### GitHub APK releases
 
@@ -56,7 +56,7 @@ The first usable mirror targets one selected Pod and one online, single-destinat
 
 ## Google Maps navigation and the data bridge
 
-**Search in Google Maps** opens Maps search in the current preview. Pick the place and start navigation in Maps. When attachment is available, **Mirror current Maps trip** will use verified notification updates to obtain the current maneuver and step distance. Maps search has no documented callback that returns the selected place to the companion. [Google Maps search intents](https://developer.android.com/guide/components/google-maps-intents#search_for_a_location) · [Google Maps adapter](docs/maps-adapter.md)
+**Search in Google Maps** opens Maps search. Pick the place and start navigation in Maps. On the recorded emulator profile, grant Notification access and tap **Mirror current Maps trip** in the debug app once Maps shows a supported turn with a step distance. **Stop mirroring** clears the preview and leaves the trip running in Maps. Maps search has no documented callback that returns the selected place to the companion. [Google Maps search intents](https://developer.android.com/guide/components/google-maps-intents#search_for_a_location) · [Google Maps adapter](docs/maps-adapter.md)
 
 The multi-stop milestone adds one attachment for the whole trip. Enter and order the stops in Maps, start navigation, and attach once. After that, continue the route in Maps and let the Pod follow each verified leg while the companion stays in the background. [Multi-stop roadmap](docs/feature-roadmap.md#5-multiple-stops)
 

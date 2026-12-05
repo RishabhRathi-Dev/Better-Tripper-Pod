@@ -2,6 +2,7 @@
 
 import argparse
 import base64
+from binascii import crc_hqx
 from contextlib import ExitStack
 import json
 import math
@@ -29,10 +30,12 @@ ARROWS = {
     "right": "039e11988b45ebb8b9bbb605997fedf4ceaa455d0c91a086d51623e6df8e4e4b",
     "left": "c8df6b7b1c832b58abb6e18409614b1937cd147d7c509c76208803311db59eb2",
 }
+POD_ICONS = {"left": 0x14, "right": 0x15}
 TITLE = re.compile(r"^Title · text present · (\d+) m \(whole field\)$")
 SUBTEXT = re.compile(r"^Subtext · .*? · (\d+) m \(embedded\)$")
 TIMELINE = re.compile(r"^(?:Latest sample · )?(\d+(?:\.\d+)?) s · (screen [a-z]+) · navigation", re.MULTILINE)
 COUNTS = re.compile(r"(\d+) Maps posts · (\d+) removals")
+MAPS_TASK = re.compile(rf"^\s*taskId=(\d+): {re.escape(MAPS)}/.*\bvisible=true\b", re.MULTILINE)
 KNOTS_PER_MPS = 3600 / 1852
 
 
@@ -84,6 +87,24 @@ class Emulator:
 
     def key(self, key):
         self.shell("input", "keyevent", key)
+
+    def maps_task(self):
+        tasks = MAPS_TASK.findall(self.shell("am", "stack", "list"))
+        if len(tasks) != 1:
+            raise DrivingFailure("Expected one visible Maps task before switching to the companion.")
+        return tasks[0]
+
+    def maps_pip_mode(self):
+        output = self.shell("cmd", "appops", "get", MAPS, "PICTURE_IN_PICTURE")
+        if output.startswith("No operations."):
+            return "default"
+        match = re.search(r"^PICTURE_IN_PICTURE: (allow|ignore|deny|default|foreground)\b", output, re.MULTILINE)
+        if not match:
+            raise DrivingFailure("Could not determine the emulator's Maps picture-in-picture setting.")
+        return match[1]
+
+    def set_maps_pip_mode(self, mode):
+        self.shell("cmd", "appops", "set", MAPS, "PICTURE_IN_PICTURE", mode)
 
     def check_target(self):
         if self.shell("getprop", "ro.boot.qemu") != "1" and self.shell("getprop", "ro.kernel.qemu") != "1":
@@ -181,7 +202,28 @@ def navigation(snapshot):
     return [item for item in observations if " · navigation · " in item["timeline"]]
 
 
-def require_turn(probe, name, streets, arrow, minimum, maximum):
+def candidate_frame(arrow, step_meters):
+    distance, unit = (step_meters, 1) if step_meters < 1000 else (step_meters // 100, 2)
+    body = (
+        bytes([0x10, 0x11, POD_ICONS[arrow]])
+        + distance.to_bytes(2, "big")
+        + bytes([unit])
+        + bytes.fromhex("00 FF FF FF 41 FF FF FF 00 00 00 00")
+    )
+    return (body + crc_hqx(body, 0xFFFF).to_bytes(2, "big")).hex()
+
+
+def mirror_matches(status, generation, arrow, meters):
+    return (
+        status["phase"] == "GUIDING"
+        and status["generation"] == generation
+        and status["maneuver"] == arrow.upper()
+        and status["distanceMeters"] == meters
+        and status["candidateFrame"] == candidate_frame(arrow, meters)
+    )
+
+
+def require_turn(probe, name, streets, arrow, minimum, maximum, generation=None):
     latest = ""
 
     def matches():
@@ -202,6 +244,11 @@ def require_turn(probe, name, streets, arrow, minimum, maximum):
                 and trip is not None and trip > step
                 and any(abs(step - visible) <= 1 for visible in screen["bannerDistancesMeters"])
             ):
+                if generation is not None:
+                    mirror = probe.call("mirror")
+                    latest += f"; mirror={mirror}"
+                    if not mirror_matches(mirror, generation, arrow, step):
+                        continue
                 return step, trip
         return False
 
@@ -210,6 +257,66 @@ def require_turn(probe, name, streets, arrow, minimum, maximum):
     except DrivingFailure as error:
         raise DrivingFailure(f"{error} Last observation: {latest}") from error
     log(f"PASS {name}: {arrow} at {step} m, {trip} m remaining")
+
+
+def return_to_maps(emulator, probe, task):
+    emulator.shell("am", "task", "focus", task)
+    wait_for("the existing Maps trip in the foreground", lambda: probe.call("screen")["foregroundMaps"])
+
+
+def attach_mirror(emulator, probe):
+    maps_task = emulator.maps_task()
+    previous_generation = probe.call("mirror")["generation"]
+    probe.call("attachTrip")
+    latest = None
+
+    def attached():
+        nonlocal latest
+        latest = probe.call("mirror")
+        if (
+            latest["phase"] in {"GUIDING", "WAITING_FOR_FRESH_GUIDANCE"}
+            and latest["generation"] not in (None, previous_generation)
+        ):
+            return latest
+        return False
+
+    try:
+        status = wait_for("a new explicit Maps attachment", attached, timeout=10)
+    except DrivingFailure as error:
+        raise DrivingFailure(f"{error} Last mirror state: {latest}") from error
+    return_to_maps(emulator, probe, maps_task)
+    return status["generation"]
+
+
+def require_cleared_mirror(probe, name, phase):
+    latest = None
+
+    def cleared():
+        nonlocal latest
+        latest = probe.call("mirror")
+        if latest["phase"] == phase and all(
+            latest[key] is None for key in ("generation", "maneuver", "distanceMeters", "candidateFrame")
+        ):
+            return latest
+        return False
+
+    try:
+        status = wait_for(name, cleared, timeout=18)
+    except DrivingFailure as error:
+        raise DrivingFailure(f"{error} Last mirror state: {latest}") from error
+    log(f"PASS {name}")
+    return status
+
+
+def require_card_removal(probe, name, previous_removals):
+    wait_for(
+        name,
+        lambda: counts(probe.call("status"))[1] > previous_removals and not navigation(probe.call("snapshot")),
+    )
+    mirror = probe.call("mirror")
+    if mirror["maneuver"] is not None or mirror["candidateFrame"] is not None:
+        raise DrivingFailure(f"The fake display retained guidance after the Maps card disappeared: {mirror}")
+    log(f"PASS {name}")
 
 
 def begin_trip(emulator, probe, route):
@@ -230,9 +337,12 @@ def run_maps(emulator, probe):
     log("Starting the direct trip")
     begin_trip(emulator, probe, direct)
     emulator.drive(direct, 0, 65, hold=8)
-    require_turn(probe, "Lawton turn", {"lawton"}, "right", 15, 90)
+    require_turn(probe, "Lawton turn before attachment", {"lawton"}, "right", 15, 90)
+    generation = attach_mirror(emulator, probe)
+    require_turn(probe, "attached Lawton turn", {"lawton"}, "right", 15, 90, generation)
 
     before = probe.call("status")
+    before_sleep = probe.call("mirror")
     last_before = max((float(value) for value, _ in TIMELINE.findall(before["diagnosticText"])), default=0)
     try:
         emulator.key("KEYCODE_SLEEP")
@@ -240,6 +350,7 @@ def run_maps(emulator, probe):
         if "mWakefulness=Asleep" not in emulator.shell("dumpsys", "power"):
             raise DrivingFailure("The emulator display did not stay asleep.")
         asleep = probe.call("status")
+        asleep_mirror = probe.call("mirror")
     finally:
         emulator.key("KEYCODE_WAKEUP")
     if not (
@@ -250,36 +361,58 @@ def run_maps(emulator, probe):
         )
     ):
         raise DrivingFailure("No new Maps navigation callback was recorded while the display was asleep.")
-    log("PASS fresh screen-off navigation callbacks")
-    require_turn(probe, "47th Avenue turn", {"47th"}, "left", 350, 700)
+    if not (
+        asleep_mirror["revision"] > before_sleep["revision"]
+        and isinstance(asleep_mirror["distanceMeters"], int)
+        and 350 <= asleep_mirror["distanceMeters"] <= 700
+        and mirror_matches(asleep_mirror, generation, "left", asleep_mirror["distanceMeters"])
+    ):
+        raise DrivingFailure(f"The fake display did not accept the new left turn while asleep: {asleep_mirror}")
+    log("PASS fresh screen-off navigation callbacks and fake display update")
+    require_turn(probe, "attached 47th Avenue turn", {"47th"}, "left", 350, 700, generation)
 
     removals = counts(probe.call("status"))[1]
     emulator.drive(direct, 260, None, hold=12)
     wait_for("the Maps arrival screen", lambda: probe.call("screen")["arrived"])
     probe.call("finishArrival")
-    wait_for(
-        "notification removal after closing the arrival screen",
-        lambda: counts(probe.call("status"))[1] > removals and not navigation(probe.call("snapshot")),
-    )
-    log("PASS Maps arrival and removal of the active navigation card")
+    require_card_removal(probe, "Maps card removal after closing the arrival screen", removals)
+    previous = require_cleared_mirror(probe, "guidance cleared after Maps card removal", "REATTACH_REQUIRED")
 
     detour = load_route("reroute")
     log("Starting a separate trip for rerouting and cancellation")
     begin_trip(emulator, probe, detour)
     emulator.drive(detour, 0, 440)
     require_turn(probe, "route before detour", {"47th"}, "left", 140, 450)
+    current = require_cleared_mirror(probe, "separate trip stayed detached", "REATTACH_REQUIRED")
+    if current["revision"] != previous["revision"]:
+        raise DrivingFailure("The fake display changed during a separate trip before explicit attachment.")
+    generation = attach_mirror(emulator, probe)
+    require_turn(probe, "attached route before detour", {"47th"}, "left", 140, 450, generation)
     emulator.drive(detour, 440, 600, hold=5)
-    require_turn(probe, "reroute down 44th Avenue", {"ortega", "noriega", "moraga"}, "right", 25, 700)
+    require_turn(
+        probe, "attached reroute down 44th Avenue", {"ortega", "noriega", "moraga"}, "right", 25, 700, generation,
+    )
     emulator.drive(detour, 600, 725, hold=9)
-    require_turn(probe, "recalculated turn from Moraga", {"45th", "46th", "47th"}, "left", 25, 450)
+    require_turn(
+        probe, "attached recalculated turn from Moraga", {"45th", "46th", "47th"}, "left", 25, 450, generation,
+    )
+
+    maps_task = emulator.maps_task()
+    probe.call("stopMirroring")
+    stopped = require_cleared_mirror(probe, "guidance cleared on Stop mirroring", "IDLE")
+    return_to_maps(emulator, probe, maps_task)
+    require_turn(probe, "Maps continued after Stop mirroring", {"45th", "46th", "47th"}, "left", 25, 450)
+    if probe.call("mirror")["revision"] != stopped["revision"]:
+        raise DrivingFailure("The fake display changed after Stop mirroring.")
+    generation = attach_mirror(emulator, probe)
+    require_turn(
+        probe, "explicit reattachment after Stop mirroring", {"45th", "46th", "47th"}, "left", 25, 450, generation,
+    )
 
     removals = counts(probe.call("status"))[1]
     emulator.key("KEYCODE_BACK")
-    wait_for(
-        "removal after cancelling the second trip",
-        lambda: counts(probe.call("status"))[1] > removals and not navigation(probe.call("snapshot")),
-    )
-    log("PASS cancelled trip and removal of the active navigation card")
+    require_card_removal(probe, "Maps card removal after cancelling the second trip", removals)
+    require_cleared_mirror(probe, "guidance cleared after Maps cancellation", "REATTACH_REQUIRED")
 
 
 def require_simulation(probe):
@@ -339,6 +472,12 @@ def run(args):
                 raise DrivingFailure(f"The recorded live profile requires Maps {MAPS_VERSION} with locale en-US.")
             if navigation(probe.call("snapshot")):
                 raise DrivingFailure("End the emulator’s existing Maps navigation before starting the test.")
+            pip_mode = emulator.maps_pip_mode()
+            if pip_mode not in {"ignore", "deny"}:
+                stack.callback(cleanup, emulator.set_maps_pip_mode, errors, pip_mode)
+                emulator.set_maps_pip_mode("ignore")
+            probe.call("attachTrip")
+            require_cleared_mirror(probe, "Attach without an active Maps trip stayed detached", "NO_ACTIVE_TRIP")
             stack.callback(cleanup, emulator.fix, errors, baseline[0], 0, baseline[1])
             stack.callback(cleanup, emulator.shell, errors, "am", "force-stop", MAPS)
             run_maps(emulator, probe)

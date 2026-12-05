@@ -6,24 +6,31 @@ import android.service.notification.StatusBarNotification
 
 class MapsNotificationListener : NotificationListenerService() {
     override fun onListenerConnected() {
+        MapsAttachment.listenerConnected(this)
         MapsProbe.listenerConnected(this)
     }
 
     override fun onListenerDisconnected() {
+        MapsAttachment.listenerDisconnected(this)
         MapsProbe.listenerDisconnected(this)
     }
 
     override fun onDestroy() {
+        MapsAttachment.listenerDisconnected(this)
         MapsProbe.listenerDisconnected(this)
         super.onDestroy()
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
-        if (sbn.isCurrentUsersMapsNotification()) MapsProbe.posted(this, sbn)
+        if (!sbn.isCurrentUsersMapsNotification()) return
+        MapsAttachment.posted(this, sbn)
+        MapsProbe.posted(this, sbn)
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
-        if (sbn.isCurrentUsersMapsNotification()) MapsProbe.removed(this, sbn.key)
+        if (!sbn.isCurrentUsersMapsNotification()) return
+        MapsAttachment.removed(this, sbn.key)
+        MapsProbe.removed(this, sbn.key)
     }
 
     internal fun activeMapsNotifications(limit: Int): List<StatusBarNotification>? = try {

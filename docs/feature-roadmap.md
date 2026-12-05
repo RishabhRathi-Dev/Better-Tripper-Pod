@@ -6,7 +6,7 @@ The Kotlin app is designed to mirror Google Maps guidance to a Royal Enfield Tri
 | --- | --- | --- |
 | 1a | Jetpack Compose and Material 3 for the companion UI and debug probes, with a Maps search handoff | Implemented in the preview. Device checks cover the launch and probe flows, rotation, and one Maps launch per user action. Release APKs exclude debug probes. |
 | 1a | User-run and automated driving checks | The debug app exercises scripted guidance and trip transitions. The emulator runner steps through all 21 checkpoints and compares real Maps turns, distances, screen-off callbacks, and trip events with the probe. [Driving checks](maps-adapter.md#automated-emulator-test) |
-| 1b | First usable online Maps mirror with Maps search, attachment to an active trip, direct launch for known destinations, four maneuver icons, native audio, setup clock sync, and active-session recovery | A rider can choose a place in Maps and attach to the active trip, or launch a known destination from the companion. The phone reports the current maneuver and step distance. Pod renders each enabled icon. Maps audio matches the baseline. Pairing, clock sync, and bounded recovery work on the target setup. |
+| 1b | Online Maps attachment and guidance lifecycle, followed by the first usable Pod mirror | The debug Compose attach flow uses the recorded Maps profile, Kotlin lifecycle, and fake display. Its emulator checks cover explicit attach, turn updates, screen-off guidance, clearing, and Stop. Before enabling live Pod writes, establish the target phone profile and verify each enabled icon, pairing, clock sync, bounded link recovery, and Maps audio on the target devices. |
 | 1c | Attach once to an ordered multi-stop trip started in Google Maps | One attachment follows a verified online trip through its intermediate stops and final destination while the companion stays in the background. |
 | 2 | Offline driving and expanded symbols | New offline start and network loss during a trip both preserve readable instructions and cached voice on the target setup. Additional symbols pass separate phone and Pod checks. |
 | 3 | Compass when connected with no active route | Valid heading replaces idle clock, real turns take priority, and unreliable heading returns to clock without guessing. |
@@ -14,6 +14,7 @@ The Kotlin app is designed to mirror Google Maps guidance to a Royal Enfield Tri
 | 5 | Compose stop editor for building multi-stop trips from the companion | Maps retains the editor's ordered stops and the mirror continues across verified legs. |
 | 6 | Dark mode and selectable themes | App appearance is readable and persists. The optional Pod day/night setting is enabled separately after both modes pass bench checks. |
 | Throughout | Battery profiling and accuracy regression checks | Measure the companion's additional power cost while preserving correct symbols, timely updates, audio, and reliable reconnection. |
+| After the current roadmap | Rider corrections for maneuver symbols and directions | While parked, the rider can correct a misread symbol or direction, review or remove saved corrections, and verify that a matching cue uses the correction on a later trip. |
 
 ## Application UI in Jetpack Compose
 
@@ -69,6 +70,8 @@ Prioritize attachment for routes built in Maps once the single-destination mirro
 
 Stop refreshing the previous arrow when Maps pauses guidance at a stop. Resume in the same mirror session when fresh notifications establish continuity with the attached trip. Exercise notification replacement and longer stopovers, as well as continuous transitions on the same source. End the mirror on a verified trip end or **Stop mirroring**. If continuity remains uncertain after bounded recovery, require a fresh attachment from the rider. [Maps adapter](maps-adapter.md)
 
+Milestone 1b keeps attachment independent of a maneuver, destination, or leg. A Kotlin test exercises two verified intermediate stops and their continuations in one attachment. Enabling those transitions for Maps requires the milestone 1c device captures. A notification key can be reused after a trip ends.
+
 **Release check.** Attach once to a driving route with at least two intermediate stops. Verify correct guidance on every leg with the companion in the background, including after Maps waits for the rider to continue and while the phone is locked. Test an edited or skipped stop, a reroute, notification replacement, final arrival, cancellation, and a subsequent separate trip. Record whether Maps kept the stops, spoke guidance, and provided timely step data across each leg. Test offline multi-stop separately using coordinates with every leg inside the downloaded area. Validate two-wheeler availability separately.
 
 ### Build a multi-stop route in the companion
@@ -98,3 +101,10 @@ Measure the same phone, route, Maps voice and audio output, screen state, and ne
 Treat a theme as an app color palette independent of Light or Dark. Proposed first choices are **Default**, **Slate**, **Amber**, and **High Contrast**, each with a light and dark palette. Add previews in Appearance settings and persist a stable `themeId` alongside `appearanceMode`. Restore Default if the saved theme is unavailable. Resolve shared color roles through the Compose Material 3 theme so new screens inherit the chosen palette. Themes must be bundled locally and work offline. [Material 3 theming in Compose](https://developer.android.com/develop/ui/compose/designsystems/material3)
 
 Verify text and icon contrast across every palette, sunlight and night readability, large text, and status indicators that remain clear without color. Palette selection changes app visuals only. It must leave navigation symbols, units, audio, Pod packets, and connection behavior intact. The Pod day/night flag is controlled independently in its display setting. The [Pod display catalog](pod-resources.md#colors-backgrounds-and-intensity) distinguishes the firmware's visual resources from app theme colors.
+## After the current roadmap
+
+Add a parked-only correction flow for misread Maps symbols and directions after the existing milestones are complete. Show the recognized cue, the current interpretation, and the supported replacement maneuvers. Require explicit confirmation before applying a correction.
+
+Maintain an app-local hash map keyed by the Maps profile and a normalized cue identifier, such as a verified arrow fingerprint. Map each key to a typed maneuver. Persist the rider's confirmed corrections privately and allow review, removal, and reset. Keep route text, addresses, and destination history out of the mapping. Treat a changed Maps profile as a separate set of cues.
+
+Test that corrections apply only to matching cues, survive a restart, can be undone, and still require a valid step distance. Apply the same Pod profile and write guard checks to corrected maneuvers. A correction cannot authorize an unverified Pod icon.

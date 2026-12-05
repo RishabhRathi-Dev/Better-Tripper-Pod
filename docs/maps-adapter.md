@@ -40,11 +40,31 @@ in Maps and explicitly attaches again after starting the new trip.
 
 ## Mirror current Maps trip
 
+Milestone 1b starts with a debug-only Compose attachment and a fake display.
+The supported profile is the Android 15, Maps `11.129.0103`, 420 dpi,
+`en-US` emulator configuration from the driving run. It uses the captured
+right and left bitmap fingerprints with a positive whole-title step distance.
+Other layouts, icons and distances produce no fake guidance. This stage
+does not connect to the Pod. Use the bench probe separately.
+
+The debug attachment checks one recognized active snapshot on explicit user
+action. A readable snapshot outside the freshness limit waits for a fresh
+post from the selected source. Use a provisional 30-second freshness limit
+and 10-second recovery window. Age is based on when Android posted the
+notification. Delayed callbacks keep that age and duplicate posts cannot
+extend it. Remove guidance immediately on unreadable
+updates, source loss or listener disconnect. Without verified continuity
+after removal or disconnect, wait for recovery expiry or a new rider attach.
+Removal alone cannot distinguish arrival from cancellation. The preview
+keeps no trip state after process death.
+
 The debug preview has an **Inspect active Maps notifications** action to test
-this entry point. Start the debug probe, start a trip in Maps, then request a
+the source independently. Start the debug probe, start a trip in Maps, then request a
 snapshot from the visible probe. The result opens in a dialog. Compare it with the step
 shown in Maps at capture time. The probe reports snapshots separately from
 live post counts and marks notifications that changed during inspection.
+
+For the later physical mirror, use these additional gates.
 
 1. On the rider's explicit attach action in the visible companion, check
    Notification access, listener connection, and Pod prerequisites. Ask the
@@ -447,15 +467,26 @@ python -B tools/driving_test.py --serial emulator-5556
 ```
 
 The runner uses emulator GPS input for the public direct route and detour. It
-checks the notification arrow and compares the notification distance with the
-visible banner. It verifies screen-off updates, arrival, notification removal
-after **Done**, rerouting, and cancellation. It restores the original emulator
-GPS position and removes any
-notification access it granted. If Android has no original GPS fix, set one
+attaches from the Compose launcher once Maps shows a readable turn and
+compares the fake candidate frame with the notification and Maps banner. It
+checks screen-off guidance, rerouting, clearing after arrival and cancellation,
+and explicit Stop while Maps continues. It checks that a separate trip needs
+a new attachment. The harness temporarily disables Maps picture-in-picture
+so it can switch back to the same full-screen Maps task after Attach or Stop.
+It restores that setting and the emulator GPS position and removes any
+Notification access it granted. If Android has no original GPS fix, set one
 in Extended controls or pass `--restore-position LATITUDE LONGITUDE ALTITUDE`
 with the position to restore. Use `--verbose` to print the ADB commands.
 Run the live test locally where Maps can calculate routes. GitHub CI checks the
 route fixtures and builds the instrumentation APK.
+
+The milestone 1b emulator run attached at a 30 m right turn onto Lawton
+Street. It accepted the next left-turn update while the emulator display was
+asleep and matched the 483 m step shown after wake. Guidance cleared when
+the arrival card disappeared, and the detour required its own attach. During
+that attachment, the fake display followed the recalculated turns. Explicit
+Stop left Maps navigating, and cancelling after reattaching cleared the
+candidate again. Both replays used one destination per trip.
 
 ## Input boundaries
 

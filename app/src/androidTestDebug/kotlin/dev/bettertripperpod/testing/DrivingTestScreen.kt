@@ -15,7 +15,7 @@ import java.util.Locale
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal class SimulationFailure(message: String) : IllegalStateException(message)
+internal class DrivingScreenFailure(message: String) : IllegalStateException(message)
 
 internal class DrivingTestScreen(private val context: Context, private val automation: UiAutomation) {
     fun readMaps(): JSONObject {
@@ -63,12 +63,26 @@ internal class DrivingTestScreen(private val context: Context, private val autom
         }
     }
 
+    fun changeMirror(button: Int): JSONObject {
+        context.startActivity(
+            Intent(context, MainActivity::class.java).addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP,
+            ),
+        )
+        click(
+            context.getString(button),
+            SystemClock.uptimeMillis() + UI_WAIT_MILLIS,
+            AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD,
+        )
+        return JSONObject().put("ok", true)
+    }
+
     fun verifySimulation(onCheckpoint: (Int) -> Unit) {
         val deadline = SystemClock.uptimeMillis() + SIMULATION_TIMEOUT_MILLIS
         context.startActivity(
             Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
         )
-        click(context.getString(R.string.route_test_title), deadline)
+        click(context.getString(R.string.route_test_title), deadline, AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
         val steps = DebugRoutePlayback.steps
         for ((index, step) in steps.withIndex()) {
             val checkpoint = context.getString(R.string.route_sim_checkpoint, index + 1, steps.size, step.title)
@@ -83,11 +97,11 @@ internal class DrivingTestScreen(private val context: Context, private val autom
         awaitNode(deadline, label) { label in it.labels() }
     }
 
-    private fun click(label: String, deadline: Long) {
-        val labelled = awaitNode(deadline, label) { label in it.labels() }
+    private fun click(label: String, deadline: Long, scrollAction: Int? = null) {
+        val labelled = awaitNode(deadline, label, scrollAction) { label in it.labels() }
         val button = clickTarget(labelled, context.packageName)
         if (button?.performAction(AccessibilityNodeInfo.ACTION_CLICK) != true) {
-            throw SimulationFailure("Could not press $label.")
+            throw DrivingScreenFailure("Could not press $label.")
         }
     }
 
@@ -99,6 +113,7 @@ internal class DrivingTestScreen(private val context: Context, private val autom
     private fun awaitNode(
         deadline: Long,
         label: String,
+        scrollAction: Int? = null,
         matches: (AccessibilityNodeInfo) -> Boolean,
     ): AccessibilityNodeInfo {
         val localDeadline = minOf(deadline, SystemClock.uptimeMillis() + UI_WAIT_MILLIS)
@@ -107,20 +122,18 @@ internal class DrivingTestScreen(private val context: Context, private val autom
             if (root != null && root.packageName?.toString() == context.packageName) {
                 val target = nodes(root).firstOrNull { it.isVisibleToUser && matches(it) }
                 if (target != null) return target
-                if (label == context.getString(R.string.route_test_title)) scrollForward(root)
+                if (scrollAction != null) scroll(root, scrollAction)
             }
             SystemClock.sleep(120)
         }
-        throw SimulationFailure("Did not find $label.")
+        throw DrivingScreenFailure("Did not find $label.")
     }
 
-    private fun scrollForward(root: AccessibilityNodeInfo) {
+    private fun scroll(root: AccessibilityNodeInfo, action: Int) {
         val scrollable = nodes(root).firstOrNull { node ->
-            node.isVisibleToUser && node.actionList.any {
-                it.id == AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
-            }
+            node.isVisibleToUser && node.actionList.any { it.id == action }
         }
-        scrollable?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+        scrollable?.performAction(action)
     }
 
     private fun nodes(root: AccessibilityNodeInfo): Sequence<AccessibilityNodeInfo> = sequence {

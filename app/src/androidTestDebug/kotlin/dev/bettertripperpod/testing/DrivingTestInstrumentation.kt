@@ -13,6 +13,8 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Base64
+import dev.bettertripperpod.R
+import dev.bettertripperpod.maps.MapsAttachment
 import dev.bettertripperpod.maps.MapsProbe
 import java.util.concurrent.Executors
 import org.json.JSONArray
@@ -72,6 +74,9 @@ class DrivingTestInstrumentation : Instrumentation() {
                 }
                 "screen" -> inspectScreen(result, DrivingTestScreen::readMaps)
                 "finishArrival" -> inspectScreen(result, DrivingTestScreen::finishArrival)
+                "attachTrip" -> inspectScreen(result) { it.changeMirror(R.string.mirror_maps_trip) }
+                "stopMirroring" -> inspectScreen(result) { it.changeMirror(R.string.stop_mirroring) }
+                "mirror" -> reply(result, mirror())
                 "simulation" -> {
                     startSimulation()
                     reply(result, status())
@@ -93,6 +98,20 @@ class DrivingTestInstrumentation : Instrumentation() {
             .put("listenerConnected", status.listenerConnected)
             .put("diagnosticText", status.diagnosticText)
             .put("simulation", simulation.toJson())
+    }
+
+    private fun mirror(): JSONObject {
+        MapsAttachment.refresh()
+        val attachment = MapsAttachment.state.value
+        val display = MapsAttachment.fakeDisplay.snapshot
+        val guidance = display.guidance
+        return success()
+            .put("phase", attachment.phase.name)
+            .put("generation", attachment.generation ?: JSONObject.NULL)
+            .put("revision", display.revision)
+            .put("maneuver", guidance?.maneuver?.name ?: JSONObject.NULL)
+            .put("distanceMeters", guidance?.distanceMeters ?: JSONObject.NULL)
+            .put("candidateFrame", display.copyFrame()?.toHexString() ?: JSONObject.NULL)
     }
 
     private fun awaitSnapshot(result: BroadcastReceiver.PendingResult, deadline: Long) {
@@ -128,6 +147,8 @@ class DrivingTestInstrumentation : Instrumentation() {
         uiWorker.execute {
             val response = try {
                 action(testScreen())
+            } catch (error: DrivingScreenFailure) {
+                failure(error.message ?: "Could not read the emulator screen.")
             } catch (_: RuntimeException) {
                 failure("Could not inspect the emulator's active accessibility window.")
             }
@@ -147,7 +168,7 @@ class DrivingTestInstrumentation : Instrumentation() {
                     simulation = SimulationStatus("running", count)
                 }
                 simulation = simulation.copy(phase = "passed")
-            } catch (failure: SimulationFailure) {
+            } catch (failure: DrivingScreenFailure) {
                 simulation = simulation.copy(phase = "failed", error = failure.message)
             } catch (_: RuntimeException) {
                 simulation = simulation.copy(phase = "failed", error = "Could not read the simulation UI.")
@@ -160,6 +181,7 @@ class DrivingTestInstrumentation : Instrumentation() {
         registered = false
         handler.removeCallbacks(stopRunner)
         targetContext.unregisterReceiver(commands)
+        MapsAttachment.stop()
         MapsProbe.stop()
         uiWorker.shutdownNow()
         finish(Activity.RESULT_OK, Bundle.EMPTY)
