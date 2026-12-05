@@ -72,6 +72,7 @@ class DrivingTestInstrumentation : Instrumentation() {
                 } else {
                     reply(result, failure("The Maps probe cannot take an active snapshot."))
                 }
+                "timeline" -> reply(result, timeline())
                 "screen" -> inspectScreen(result, DrivingTestScreen::readMaps)
                 "finishArrival" -> inspectScreen(result, DrivingTestScreen::finishArrival)
                 "attachTrip" -> inspectScreen(result) { it.changeMirror(R.string.mirror_maps_trip) }
@@ -112,6 +113,27 @@ class DrivingTestInstrumentation : Instrumentation() {
             .put("maneuver", guidance?.maneuver?.name ?: JSONObject.NULL)
             .put("distanceMeters", guidance?.distanceMeters ?: JSONObject.NULL)
             .put("candidateFrame", display.copyFrame()?.toHexString() ?: JSONObject.NULL)
+    }
+
+    private fun timeline(): JSONObject {
+        val timeline = MapsProbe.readTimeline() ?: return failure("The Maps probe is not running.")
+        val events = timeline.events.map { event ->
+            JSONObject()
+                .put("sequence", event.sequence)
+                .put("elapsedMillis", event.elapsedMillis)
+                .put("kind", if (event.removalReason == null) "post" else "removal")
+                .put("source", event.source ?: JSONObject.NULL)
+                .put("screen", event.screen)
+                .put("category", event.category)
+                .put("flags", event.flags)
+                .put("sameWhenAsPreviousPost", event.sameWhenAsPreviousPost ?: JSONObject.NULL)
+                .put("removalReason", event.removalReason ?: JSONObject.NULL)
+                .put("locus", event.locus ?: JSONObject.NULL)
+        }
+        return success()
+            .put("elapsedMillis", timeline.elapsedMillis)
+            .put("droppedCallbacks", timeline.droppedCallbacks)
+            .put("events", JSONArray(events))
     }
 
     private fun awaitSnapshot(result: BroadcastReceiver.PendingResult, deadline: Long) {

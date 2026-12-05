@@ -2,6 +2,8 @@
 <resources>
     <style name="Theme.BetterTripperPod" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="android:colorAccent">#246446</item>
+        <item name="android:windowBackground">#F7FAF7</item>
+        <item name="android:windowSplashScreenBackground">#F7FAF7</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowLightStatusBar">true</item>

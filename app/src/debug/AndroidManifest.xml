@@ -18,7 +18,9 @@
     </queries>
     <application>
         <activity android:name=".RouteTestActivity" android:exported="false" />
+        <activity android:name=".PodSessionPreviewActivity" android:exported="false" />
         <activity android:name=".MapsProbeActivity" android:exported="false" />
+        <activity android:name=".PodDisplayPreviewActivity" android:exported="false" />
         <activity
             android:name=".PodBenchActivity"
             android:exported="false"

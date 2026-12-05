@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="session_preview_title">Pod session preview</string>
+    <string name="session_preview_explanation">Simulate a connection and display using a fake Pod. Open a Maps trip and start mirroring to feed this preview.</string>
+    <string name="session_preview_status">Connection %1$s</string>
+    <string name="session_preview_fault">Link status %1$s</string>
+    <string name="session_preview_clock">Native clock</string>
+    <string name="session_preview_turn">Mirroring the current Maps turn</string>
+    <string name="session_preview_pending_clock">Clock sync pending</string>
+    <string name="session_preview_counts">%1$d scans · %2$d connections · %3$d writes · %4$d display writes</string>
+    <string name="session_preview_remember">Remember simulator Pod</string>
+    <string name="session_preview_available">Transport available</string>
+    <string name="session_preview_foreground">Connect when app opens</string>
+    <string name="session_preview_presence">Connect on simulated presence</string>
+    <string name="session_preview_connect">Connect simulator Pod</string>
+    <string name="session_preview_open">Simulate opening app</string>
+    <string name="session_preview_ignition">Simulate ignition</string>
+    <string name="session_preview_sync">Sync clock</string>
+    <string name="session_preview_drop">Simulate link loss</string>
+    <string name="session_preview_stop">Stop connection</string>
+    <string name="session_preview_forget">Forget simulator Pod</string>
+</resources>

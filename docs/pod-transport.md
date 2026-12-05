@@ -28,9 +28,28 @@ The displayed PIN is carried in the Tripper Pod application payload. It is a sep
 
 ### Automatic connection stages
 
+Use **Device probes → Pod session preview** to exercise setup, the foreground
+and presence connection triggers, clock sync, and bounded reconnect with an
+in-memory transport. The preview can receive the same current fake Maps
+attachment as the launcher. Start from a remembered simulator Pod and use the
+link and availability controls to test interruption. The running preview reports
+scan, connection, and write counts and schedules work only for pending deadlines.
+
 The first usable build uses manual connection and bounded recovery during the active user session. The next stage adds opening the companion as a trigger for a bounded attempt to reach the remembered Pod. Resume requires a confirmed remembered Pod and fresh GATT profile discovery. Display writes become eligible only after the ready phase and valid guidance or an approved idle display.
 
 Closed-app ignition detection is a later opt-in experiment using Android Companion Device Manager association presence, with one direct connection attempt per eligible event. Require a reliable identity match, an approved Android service start path, and the same GATT discovery and resume checks. Presence alone starts neither Maps nor location. Use native clock readiness as the unattended default. Compass requires separate eligibility and a supported Android location start path. Fall back to foreground connection if presence detection misses the ignition window. [Auto-connect stage and tests](feature-roadmap.md#4-auto-connect-on-ignition-and-recover-a-dropped-link)
+
+The fake session models foreground opt-in and association-matched presence
+separately. Foreground connection scans for one remembered peer and recovers
+with 1 s, 3 s, and 8 s backoff. Presence allows one direct attempt per arrival
+and starts clock-only. Stop, Forget Pod, and loss of connection eligibility
+cancel pending work. Each setup sends resume, local 24-hour time, and two
+pings before it becomes ready. Manual sync and phone clock changes use one
+pending request while a screen is active. The scheduler checks freshness just
+before sending and discards queued display work when eligibility changes.
+These checks run against an in-memory transport. Android association delivery,
+foreground service startup, hardware write phases, and ignition timing still
+need a target-device run.
 
 ## Sending frames on Android
 
@@ -97,5 +116,11 @@ Build byte fixtures in `:core` and use a fake transport, monotonic clock, and sc
 In the hardware navigation fixture, 2,542 m remaining encodes as `00 19 02` in the bottom line, with `FF` for the next maneuver and `FF FF` in the reserved bytes. Also check `123456789` → CRC `29 B1`, the 999 m (`03 E7 01`) to 1,000 m (`00 0A 02`) boundary, PIN padding, and absent optional fields. Test reference saturation in isolation. The live write guard rejects out-of-range inputs. Reference assertions separate frames observed on a Pod from regression-only layouts. [Upstream packet fixtures](https://github.com/jnsdias/wazetripper/blob/7c4235d5c4de5a1a60aa74ea6ece0c06e9ffab07/src/test/com/waze/wazetripper/PacketsCheck.java)
 
 Controller tests should show that one stalled write cannot block the session indefinitely, an old callback cannot release a new operation, removing guidance invalidates queued frames, and the active screen refreshes even without new Maps notifications. Test clock mode after a Pod-initiated disconnect, user stop, and suspension after abnormal statuses. Assert zero platform writes when the peer, profile, generation, frame shape, CRC, or opcode fails validation. Exercise malformed frames, fuzz cases, late callbacks, and timing extremes only against the codec or fake BLE transport. Live bench checks use validated operations within the candidate profile.
+
+The debug bench uses one write scope per connection. Its fake submission tests
+verify the 200 ms pacing floor, 2.5 s callback timeout, late and mismatched
+callbacks, and rejection of malformed frames. Stop and transport failure close
+the affected scope. The parked hardware run is still required to verify PIN
+acceptance, actual rendering, and the watchdog.
 
 On a parked bike, record Android version, Pod model and firmware if available, and elapsed times for service discovery, writes, reverse callbacks, disconnects, and reconnects. Exercise both Android write API paths, first PIN, remembered resume, screen refresh, link drop, clock return, and missing permission recovery. Use simulated rejected credentials and absence of acknowledgement to test timeout and manual retry without repeated PIN attempts on the Pod. Record categories and status codes when possible. Redact device addresses and omit PIN bytes from diagnostic exports. Verify the observed write pacing, watchdog and advertising limits, and end-to-end recovery for each supported Pod profile before release. Compare Google Maps audio with and without the bridge as described in the [README validation matrix](../README.md#kotlin-implementation-and-validation).

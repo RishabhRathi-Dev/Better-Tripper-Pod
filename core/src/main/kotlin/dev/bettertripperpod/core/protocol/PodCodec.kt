@@ -1,6 +1,5 @@
 package dev.bettertripperpod.core.protocol
 
-import dev.bettertripperpod.core.model.Guidance
 import dev.bettertripperpod.core.model.Maneuver
 
 object PodCodec {
@@ -9,6 +8,14 @@ object PodCodec {
     private const val BLANK: Byte = -1
 
     fun encode(command: PodCommand, profile: PodProfile = PodProfile.INITIAL): ByteArray {
+        require(command !is PodCommand.Display || profile.allowsDisplay(command))
+        return encodeFrame(command, profile)
+    }
+
+    /** Produces candidate frames for simulated displays, outside the physical write allowlist. */
+    fun encodeDisplayPreview(command: PodCommand.Display): ByteArray = encodeFrame(command, PodProfile.INITIAL)
+
+    private fun encodeFrame(command: PodCommand, profile: PodProfile): ByteArray {
         val frame = ByteArray(FRAME_SIZE)
         when (command) {
             PodCommand.ShowPin -> {
@@ -29,7 +36,7 @@ object PodCodec {
                 frame[2] = command.minute.toByte()
             }
             PodCommand.KeepAlive -> frame[0] = 0x03
-            is PodCommand.Navigation -> encodeNavigation(frame, command.guidance)
+            is PodCommand.Display -> encodeDisplay(frame, command)
         }
 
         val crc = crc16CcittFalse(frame, PAYLOAD_SIZE)
@@ -57,23 +64,43 @@ object PodCodec {
         return crc
     }
 
-    private fun encodeNavigation(frame: ByteArray, guidance: Guidance) {
+    private fun encodeDisplay(frame: ByteArray, command: PodCommand.Display) {
         frame[0] = 0x10
         frame[1] = 0x11
-        frame[2] = when (guidance.maneuver) {
-            Maneuver.STRAIGHT -> 0x09
-            Maneuver.LEFT -> 0x14
-            Maneuver.RIGHT -> 0x15
-            Maneuver.DESTINATION -> 0x00
+        frame[6] = command.appearance.flag
+        frame[7] = BLANK
+        frame.fill(BLANK, fromIndex = 11, toIndex = 14)
+        when (command) {
+            is PodCommand.Navigation ->
+                encodeNavigation(frame, icon(command.guidance.maneuver), command.guidance.distanceMeters)
+            is PodCommand.ExpandedNavigation -> encodeNavigation(frame, icon(command.maneuver), command.distanceMeters)
+            is PodCommand.Compass -> {
+                frame[2] = 0x41
+                frame[14] = command.sector.selector
+            }
         }
-        val meters = guidance.distanceMeters
+    }
+
+    private fun icon(maneuver: Maneuver): Byte = when (maneuver) {
+        Maneuver.STRAIGHT -> 0x09
+        Maneuver.LEFT -> 0x14
+        Maneuver.RIGHT -> 0x15
+        Maneuver.DESTINATION -> 0x00
+    }
+
+    private fun icon(maneuver: ExpandedManeuver): Byte = when (maneuver) {
+        is ExpandedManeuver.Arrow -> maneuver.selector
+        is ExpandedManeuver.NumberedRoundabout -> (maneuver.direction.baseSelector + maneuver.exit).toByte()
+    }
+
+    private fun encodeNavigation(frame: ByteArray, icon: Byte, meters: Int) {
+        frame[2] = icon
         val useKilometers = meters >= 1000
         val distance = if (useKilometers) meters / 100 else meters
         frame[3] = (distance ushr 8).toByte()
         frame[4] = distance.toByte()
         frame[5] = if (useKilometers) 0x02 else 0x01
-        frame.fill(BLANK, fromIndex = 7, toIndex = 10)
+        frame.fill(BLANK, fromIndex = 8, toIndex = 10)
         frame[10] = 0x41
-        frame.fill(BLANK, fromIndex = 11, toIndex = 14)
     }
 }

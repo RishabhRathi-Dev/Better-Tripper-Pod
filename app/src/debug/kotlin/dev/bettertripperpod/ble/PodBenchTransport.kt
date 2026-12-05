@@ -25,12 +25,13 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.AtomicFile
+import dev.bettertripperpod.ble.PodBenchWriteScope.Completion
+import dev.bettertripperpod.ble.PodBenchWriteScope.Submission
 import dev.bettertripperpod.core.model.Guidance
 import dev.bettertripperpod.core.model.Maneuver
 import dev.bettertripperpod.core.protocol.PodCodec
 import dev.bettertripperpod.core.protocol.PodCommand
 import dev.bettertripperpod.core.protocol.PodProfile
-import dev.bettertripperpod.core.protocol.PodWriteGuard
 import java.io.File
 import java.io.IOException
 import java.time.LocalTime
@@ -72,16 +73,14 @@ internal class PodBenchTransport(
         val receiverWrites: Int,
     )
 
-    private class Link(val device: BluetoothDevice, val remembered: Boolean, val stopAt: Long) {
+    private class Link(val device: BluetoothDevice, val remembered: Boolean, val stopAt: Long, profile: PodProfile) {
         var phase = Phase.REGISTERING
         var phaseDeadline = Long.MAX_VALUE
         var server: BluetoothGattServer? = null
         var client: BluetoothGatt? = null
         var target: BluetoothGattCharacteristic? = null
         var writeType: Int = 0
-        var nextWriteAt = 0L
-        var lastCompletedAt = 0L
-        var submitted: Submitted? = null
+        val writes = PodBenchWriteScope<Write>(profile)
         var wakeup: Runnable? = null
         var pendingPin: String? = null
         var sampleUntil = 0L
@@ -91,8 +90,6 @@ internal class PodBenchTransport(
     }
 
     private enum class Write { SHOW_PIN, PIN, RESUME, CLOCK, FIRST_PING, SECOND_PING, IDLE_PING, SAMPLE }
-
-    private data class Submitted(val operation: Write, val expiresAt: Long)
 
     private val app = context.applicationContext
     private val main = Handler(Looper.getMainLooper())
@@ -191,7 +188,7 @@ internal class PodBenchTransport(
         availabilityError()?.let { return stop(it, Phase.ERROR) }
         endScan()
         devices.clear()
-        val active = Link(selected, selected.address == rememberedAddress, now() + LINK_LIMIT_MS)
+        val active = Link(selected, selected.address == rememberedAddress, now() + LINK_LIMIT_MS, profile)
         link = active
         transition(active, Phase.REGISTERING, STAGE_TIMEOUT_MS)
 
@@ -260,6 +257,7 @@ internal class PodBenchTransport(
             active.wakeup?.let(main::removeCallbacks)
             active.pendingPin = null
             clearLegacyPin(active)
+            active.writes.stop()
             active.client?.let { client ->
                 runCatching { client.disconnect() }
                 runCatching { client.close() }
@@ -356,7 +354,7 @@ internal class PodBenchTransport(
                     val writeType = preferredWriteType(target) ?: return@withClient fail("The candidate GATT characteristic was read-only")
                     active.target = target
                     active.writeType = writeType
-                    active.nextWriteAt = now() + WRITE_GAP_MS
+                    active.writes.discovered(now())
                     transition(active, if (active.remembered) Phase.RESUMING else Phase.REQUESTING_PIN, STAGE_TIMEOUT_MS)
                     drive(active)
                 }
@@ -366,15 +364,19 @@ internal class PodBenchTransport(
         override fun onCharacteristicWrite(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) {
             main.post {
                 withClient(active, gatt) {
-                    if (characteristic !== active.target || !isProfileTarget(characteristic)) {
-                        return@withClient fail("Unexpected GATT write completion")
+                    val result = active.writes.complete(
+                        now(),
+                        matchesTarget = characteristic === active.target && isProfileTarget(characteristic),
+                        succeeded = status == BluetoothGatt.GATT_SUCCESS,
+                    )
+                    when (result) {
+                        is Completion.Succeeded -> complete(active, result.operation)
+                        Completion.Failure.STOPPED -> return@withClient
+                        Completion.Failure.WRONG_TARGET -> return@withClient fail("Unexpected GATT write completion")
+                        Completion.Failure.NO_PENDING -> return@withClient fail("Unexpected second GATT write completion")
+                        Completion.Failure.TIMED_OUT -> return@withClient fail("GATT write timed out")
+                        Completion.Failure.FAILED -> return@withClient fail("GATT write failed ($status)")
                     }
-                    val pending = active.submitted ?: return@withClient fail("Unexpected second GATT write completion")
-                    if (pending.expiresAt <= now()) return@withClient fail("GATT write timed out")
-                    if (status != BluetoothGatt.GATT_SUCCESS) return@withClient fail("GATT write failed ($status)")
-                    active.submitted = null
-                    active.lastCompletedAt = now()
-                    complete(active, pending.operation)
                     drive(active)
                 }
             }
@@ -394,8 +396,6 @@ internal class PodBenchTransport(
             Write.SECOND_PING -> transition(active, Phase.SETTLING, SETTLE_MS)
             Write.IDLE_PING, Write.SAMPLE -> Unit
         }
-        // Apply the floor from completion as well as submission to preserve setup gaps.
-        active.nextWriteAt = active.lastCompletedAt + WRITE_GAP_MS
     }
 
     private fun drive(active: Link) = withLink(active) {
@@ -413,20 +413,17 @@ internal class PodBenchTransport(
             active.sampleUntil = 0L
             publish()
         }
-        val submitted = active.submitted
-        if (submitted != null) {
-            if (currentTime >= submitted.expiresAt) return@withLink fail("GATT write timed out")
-            return@withLink wakeAt(active, submitted.expiresAt)
-        }
+        if (active.writes.expireIfDue(currentTime)) return@withLink fail("GATT write timed out")
+        active.writes.pending?.let { return@withLink wakeAt(active, it.expiresAt) }
 
         val (write, due) = nextWrite(active) ?: return@withLink wakeAt(active, active.phaseDeadline)
-        val permittedAt = maxOf(due, active.nextWriteAt)
+        val permittedAt = active.writes.permittedAt(due)
         if (currentTime < permittedAt) return@withLink wakeAt(active, permittedAt)
         send(active, write)
     }
 
     private fun nextWrite(active: Link): Pair<Write, Long>? {
-        val idlePing = Write.IDLE_PING to (active.lastCompletedAt + KEEPALIVE_MS)
+        val idlePing = Write.IDLE_PING to (active.writes.lastCompletedAt + KEEPALIVE_MS)
         return when (active.phase) {
             Phase.REQUESTING_PIN -> Write.SHOW_PIN to 0L
             Phase.SUBMITTING_PIN -> Write.PIN to 0L
@@ -444,12 +441,11 @@ internal class PodBenchTransport(
         val client = active.client ?: return fail("GATT client unavailable before write")
         val target = active.target ?: return fail("GATT target unavailable before write")
         val time = now()
-        val next = nextWrite(active) ?: return fail("GATT phase has no eligible write")
+        val (eligibleOperation, dueAt) = nextWrite(active) ?: return fail("GATT phase has no eligible write")
         if (link !== active || (!visible && active.phase != Phase.READY) || availabilityError() != null ||
             active.server == null || client.device != active.device ||
             client.getService(profile.serviceUuid)?.getCharacteristic(profile.characteristicUuid) !== target ||
-            !isProfileTarget(target) || preferredWriteType(target) != active.writeType || active.submitted != null ||
-            next.first != operation || time < maxOf(next.second, active.nextWriteAt) ||
+            !isProfileTarget(target) || preferredWriteType(target) != active.writeType || eligibleOperation != operation ||
             time >= minOf(active.stopAt, active.phaseDeadline)
         ) return fail("GATT write blocked by the active connection guard")
         val requiresRemembered = when (operation) {
@@ -475,20 +471,23 @@ internal class PodBenchTransport(
         } catch (_: IllegalArgumentException) {
             return fail("GATT write blocked by the codec")
         }
-        if (!PodWriteGuard.allows(command, frame, profile)) {
-            if (operation == Write.PIN) frame.fill(0)
-            return fail("GATT write blocked by the frame guard")
-        }
-        active.submitted = Submitted(operation, time + WRITE_TIMEOUT_MS)
-        active.nextWriteAt = time + WRITE_GAP_MS
-        if (operation == Write.SAMPLE) active.sampleNextAt = time + DISPLAY_REFRESH_MS
-        val accepted = try {
-            submit(client, target, frame, active.writeType)
+        var retainLegacyPin = false
+        val result = try {
+            val submission = active.writes.submit(operation, command, frame, time, dueAt) {
+                if (operation == Write.SAMPLE) active.sampleNextAt = time + DISPLAY_REFRESH_MS
+                submit(client, target, it, active.writeType)
+            }
+            retainLegacyPin = submission == Submission.ACCEPTED && Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU
+            submission
         } finally {
-            if (operation == Write.PIN && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) frame.fill(0)
+            if (operation == Write.PIN && !retainLegacyPin) frame.fill(0)
         }
-        if (!accepted) return fail("Android rejected the GATT write")
-        wakeAt(active, time + WRITE_TIMEOUT_MS)
+        when (result) {
+            Submission.ACCEPTED -> wakeAt(active, checkNotNull(active.writes.pending).expiresAt)
+            Submission.BLOCKED -> fail("GATT write blocked by the active connection guard")
+            Submission.INVALID_FRAME -> fail("GATT write blocked by the frame guard")
+            Submission.PLATFORM_REJECTED -> fail("Android rejected the GATT write")
+        }
     }
 
     @Suppress("DEPRECATION")
@@ -507,7 +506,7 @@ internal class PodBenchTransport(
     @Suppress("DEPRECATION")
     private fun clearLegacyPin(active: Link) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU &&
-            (active.submitted?.operation == Write.PIN || active.phase == Phase.SUBMITTING_PIN)
+            (active.writes.pending?.operation == Write.PIN || active.phase == Phase.SUBMITTING_PIN)
         ) {
             active.target?.value?.fill(0)
             active.target?.setValue(byteArrayOf())
@@ -636,8 +635,6 @@ internal class PodBenchTransport(
         private const val STAGE_TIMEOUT_MS = 5_000L
         private const val CONNECT_TIMEOUT_MS = 10_000L
         private const val PIN_TIMEOUT_MS = 25_000L
-        private const val WRITE_GAP_MS = 200L
-        private const val WRITE_TIMEOUT_MS = 2_500L
         private const val KEEPALIVE_MS = 2_000L
         private const val SETTLE_MS = 300L
         private const val DISPLAY_REFRESH_MS = 2_000L

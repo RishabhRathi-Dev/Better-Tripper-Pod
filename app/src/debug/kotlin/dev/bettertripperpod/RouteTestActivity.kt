@@ -304,6 +304,12 @@ private fun RouteSimulation() {
             style = MaterialTheme.typography.titleMedium,
         )
         Text(frame.step.detail)
+        frame.mirror.generation?.let { attachment ->
+            Text(stringResource(R.string.route_sim_mirror_attachment, attachment))
+        }
+        Text(stringResource(
+            if (frame.mirror.guidance == null) R.string.route_sim_mirror_cleared else R.string.route_sim_mirror_active,
+        ))
         val step = frame.step
         step.tripNumber?.let { trip ->
             Text(

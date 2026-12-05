@@ -125,6 +125,99 @@ leg's verified maneuver and distance when guidance resumes. In a separate run,
 cancel the route and start another trip, including a case that reuses the
 notification key. Confirm the second trip requires an explicit attach.
 
+Start with the dedicated emulator and fake display. For each checkpoint, record
+the state visible in Maps and compare it with a redacted notification timeline.
+Capture posts and removals in callback order, including when a notification
+disappears before it can be sampled. Use session-local source numbers to compare
+keys without recording them. Record when the display was off and whether a
+source reappeared after a pause, cancellation, or a new trip. Keep this evidence
+in memory during the debug probe and retain only sanitized observations in the
+runbook. A checkpoint visible only in the Maps UI is verification evidence for
+the run, and supplies no signal to the attachment adapter.
+
+The emulator-only driving instrumentation exposes `timeline`, `snapshot`, and
+`mirror` commands. Grant Notification access on the dedicated emulator and
+install both [debug APKs](#automated-emulator-test). Keep this command running
+in its own terminal while observing Maps.
+
+```powershell
+adb -s emulator-5556 shell am instrument -w dev.bettertripperpod.debug.test/dev.bettertripperpod.testing.DrivingTestInstrumentation
+```
+
+Start the probe from **Device probes → Google Maps probe** before starting the
+route. Read the callback timeline from a second PowerShell terminal.
+
+```powershell
+$serial = 'emulator-5556'
+$reply = adb -s $serial shell am broadcast --receiver-foreground -a dev.bettertripperpod.debug.test.DRIVING -p dev.bettertripperpod.debug --es command timeline
+if (($reply -join "`n") -match 'data="([A-Za-z0-9+/=]+)"') {
+    [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($Matches[1])) | ConvertFrom-Json
+}
+```
+
+The timeline retains the last 64 callbacks and reports how many older events
+were dropped. A source number identifies the same notification key within one
+capture only. `sameWhenAsPreviousPost` compares Maps' notification time field
+with the previous post for that source. The removal reason comes from Android.
+An optional correlation number represents Android's app-supplied Locus ID.
+It stays local to the capture and gives the probe a way to compare replacement
+cards without exposing the stored value. The snapshot can identify the fixed
+English **Resume navigation** wording when it appears in a standard field.
+Read `snapshot` for current field shapes and bitmap fingerprints and `mirror`
+for the current fake display. Stop the probe when the capture is complete.
+
+For a target-phone check, open **View callback timeline** in the running debug
+probe at each stop or immediately after Continue or End trip. The phone shows
+the same redacted callback data in a scrollable dialog. Copy only the rows
+needed to compare the checkpoint. Keep free-form notification text and route
+details out of the record.
+
+#### Two-stop emulator observation
+
+On the recorded Android 15, Maps `11.129.0103`, 420 dpi, `en-US` profile, the
+Maps route preview kept two ordered stops at 320 m and 970 m along the [direct
+trace](test-routes/sf-sunset-direct.gpx), followed by the existing destination.
+Starting from that preview and attaching at the first right turn produced a
+30 m fake display frame. Replay at 10 m/s and hold at each waypoint with the
+screen on to show the arrival panel. A separate first-stop approach with the
+display off produced navigation callbacks and an unreadable destination
+approach card.
+
+To repeat the observation, preview a driving route in Maps using the public
+coordinates below. Confirm the order in Maps before tapping **Start**. Hold for
+about 14 seconds at each stop, then use **Continue** from the arrival panel.
+
+| Point | Trace offset | Coordinates |
+| --- | --- | --- |
+| Start | 0 m | `37.757907,-122.499320` |
+| First stop | 320 m | `37.756874,-122.501722` |
+| Second stop | 970 m | `37.754794,-122.506625` |
+| Destination | End | `37.750119,-122.506297` |
+
+| Checkpoint | Visible Maps state | Notification observation |
+| --- | --- | --- |
+| Approach to first stop | Destination pin and distance | The navigation card lost its whole-field step distance and readable bitmap. The fake display cleared before the stop and bounded recovery expired. |
+| Both intermediate stops | Arrival panel with **Continue** and **End trip** | The navigation card remained active and a separate silent **Resume navigation** card with no category appeared. |
+| Continue from first stop | A fresh left turn at 322 m | Android reported app cancellation for both cards. Maps posted fresh navigation under the original navigation key around 0.3 seconds later. The fake display stayed detached. |
+| Continue from second stop | Maps started the final leg | Both cards were cancelled and the original navigation key was reused again. The order of the removals differed from the first stop. |
+| Final arrival and Done | Maps showed the final arrival panel | One navigation card remained. It had an empty title and 46 m in its summary field. There was no **Resume navigation** card. Closing the panel cancelled the remaining navigation card. |
+| Separate trip after Done | A fresh right turn at 30 m | Maps reused the navigation key for the new trip. The fake display remained detached. |
+| End trip at an intermediate stop | Maps stopped navigation | Android cancelled both cards for the same reason as on **Continue**. Neither card remained active. |
+
+The **Resume navigation** card is a candidate signal for an intermediate
+pause on this profile. Continue and End trip produced the same removal reasons,
+and a separate trip reused the navigation key. Keep the emulator adapter on
+bounded recovery while evaluating a reproducible same-trip signal on the target
+phone and Maps configuration. The Kotlin and fake display checks exercise one
+attachment across both stops given verified continuity. Skip and edit checks,
+and all physical display and audio checks, remain open.
+
+The Compose editor's driving handoff also reached both intermediate stops in
+the order set by its reorder control. The second stop offered **Continue** to
+the final leg. Across 25 callbacks in the second-leg probe, Maps supplied no
+Locus ID. The active snapshot did not expose the fixed resume wording in the
+standard fields inspected by the probe.
+
 ## Launch Maps
 
 When the rider requests a new mirrored trip, ask the connected listener once
@@ -329,9 +422,15 @@ need their own comparisons.
 
 ### Simulated driving check
 
+The scripted route runs the same `MapsTripSession` reducer as attachment.
+Its fixtures provide explicit continuity at two stops, including a changed
+source on the second continuation. Compare the session number at the two
+resumptions and the empty display during each stop. The scripted evidence
+does not change the Android notification profile's continuity requirements.
+
 Install the debug APK on an Android 12 or newer emulator or phone. Open
 **Device probes → Driving test**. Use **Simulation → Run simulation** to watch
-all 21 checkpoints, or **Next check** to step through them. The scenario uses
+all 23 checkpoints, or **Next check** to step through them. The scenario uses
 local fixtures and the Kotlin guidance parser. It covers straight, left, right,
 and destination cues, metric and imperial distances, a steady leg, an
 off-route event, missing and stale guidance, a replacement notification, an
@@ -454,7 +553,7 @@ python -B tools/driving_test.py --serial emulator-5556 --simulation-only
 On Linux or macOS, invoke the wrapper with `bash ./gradlew`. Replace
 `emulator-5556` with your emulator's serial. The harness installs the debug
 app and its instrumentation APK. The simulation-only run steps through the
-21 checkpoints in the app without changing location or notification access.
+23 checkpoints in the app without changing location or notification access.
 
 The live test uses an Android 15 Google Play AVD with Google Maps
 `11.129.0103`, the `en-US` locale, and 420 dpi density. The notification arrow
@@ -624,6 +723,40 @@ four independent outcomes for each run.
 | Voice | Maps speaks the anticipated cues using the selected output and the cached voice. |
 | Notifications | The listener receives timely direction and step distance from the active Maps source. |
 | Pod | The physical display shows the matching arrow and distance and returns to its verified idle state after guidance ends. |
+
+In a partial network-loss check on the recorded emulator profile, Maps began
+the direct route online and the fake display attached at the 30 m right turn.
+With Wi-Fi and mobile data disabled and no active default network, Maps
+advanced to a 483 m left turn. The notification's step distance and the fake
+display matched it within the same attachment. The run covered continuation of
+an already calculated route. A fresh offline start with a downloaded area and
+the target phone's cached voice and Pod rendering checks remain open.
+
+### Automated fresh offline start
+
+The signed-out test emulator offered sign-in and no offline map download menu.
+With both network switches off and no downloaded area, the fresh coordinate
+route did not start. The harness restored both switches after the expected
+failure. Run the acceptance check below with a downloaded area to exercise a
+fresh route and readable turns. [Download offline areas in Google Maps](https://support.google.com/maps/answer/6291838?co=GENIE.Platform%3DAndroid)
+
+Use the dedicated awake, unlocked emulator and the same build and Maps profile
+as the [automated emulator test](#automated-emulator-test). Before running, use
+Maps to download an unexpired offline area that covers the public Sunset
+District trace. Verify the download in Maps and end any active navigation.
+The runner uses the emulator's configured Wi-Fi and mobile data switches.
+
+```powershell
+python -B tools/driving_test.py --serial emulator-5556 --offline-start
+```
+
+The runner records both switch settings, disables Wi-Fi and mobile data, and
+waits for Android to report no active default network before launching a fresh
+driving route to `37.751165,-122.506371`. It checks route start, the right turn
+at Lawton Street, and the following left turn at 47th Avenue. It attaches once
+and compares the supported arrows and step distances with the fake display.
+The selected emulator's network and GPS settings are restored on exit. Run the
+target-phone checks above to verify cached voice and physical Pod rendering.
 
 Google documents offline driving within the downloaded area without live
 traffic or alternate routes. Readable offline notifications and audible voice

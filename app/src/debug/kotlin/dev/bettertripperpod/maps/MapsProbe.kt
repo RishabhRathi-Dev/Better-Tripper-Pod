@@ -1,6 +1,7 @@
 package dev.bettertripperpod.maps
 
 import android.app.KeyguardManager
+import android.app.Notification
 import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Context
@@ -30,6 +31,24 @@ internal data class MapsProbeSnapshot(
     val observations: List<MapsNotificationSample> = emptyList(),
 )
 
+internal data class MapsProbeTimeline(
+    val elapsedMillis: Long,
+    val droppedCallbacks: Long,
+    val events: List<MapsProbeCallback>,
+)
+
+internal data class MapsProbeCallback(
+    val sequence: Long,
+    val elapsedMillis: Long,
+    val source: Int?,
+    val screen: String,
+    val category: String,
+    val flags: Int,
+    val sameWhenAsPreviousPost: Boolean?,
+    val removalReason: Int?,
+    val locus: Int?,
+)
+
 /** Diagnostic activation and listener events are owned by the Android main thread. */
 internal object MapsProbe {
     private const val SESSION_MILLIS = 15 * 60 * 1_000L
@@ -37,10 +56,16 @@ internal object MapsProbe {
     private const val MAX_NOTIFICATION_KEY_LENGTH = 512
     private const val MAX_SAMPLES = 8
     private const val MAX_SNAPSHOT_NOTIFICATIONS = 4
+    private const val MAX_CALLBACKS = 64
+    private const val MAX_SOURCES = 32
+    private const val MAX_LOCUS_LENGTH = 128
 
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor()
     private val samples = ArrayDeque<MapsNotificationSample>(MAX_SAMPLES)
+    private val callbacks = ArrayDeque<MapsProbeCallback>(MAX_CALLBACKS)
+    private val sourcesByKey = mutableMapOf<String, CallbackSource>()
+    private val loci = mutableMapOf<String, Int>()
     private val dispatch = Runnable { inspectPending() }
     private val expiration = Runnable { checkExpiration() }
     private val publish = Runnable {
@@ -60,6 +85,7 @@ internal object MapsProbe {
     private var posts = 0L
     private var removals = 0L
     private var longestGap = 0L
+    private var callbackSequence = 0L
     private var pending: Post? = null
     private var inFlight: Post? = null
     private var inFlightRemoved = false
@@ -76,6 +102,10 @@ internal object MapsProbe {
         val displayState: String,
         val sameKey: Boolean,
     )
+
+    private class CallbackSource(val ordinal: Int) {
+        var lastNotificationWhen: Long? = null
+    }
 
     fun notificationAccessIntent(): Intent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
 
@@ -109,9 +139,19 @@ internal object MapsProbe {
         isRunning()
     }
 
+    fun readTimeline(): MapsProbeTimeline? {
+        val service = listener ?: return null
+        if (!canInspect(service)) return null
+        return MapsProbeTimeline(
+            elapsedMillis = SystemClock.elapsedRealtime() - checkNotNull(startedAt),
+            droppedCallbacks = callbackSequence - callbacks.size,
+            events = callbacks.toList(),
+        )
+    }
+
     fun inspectActiveNotifications(context: Context): Boolean {
         val service = listener ?: return false
-        if (!isRunning() || snapshotInFlight || !hasNotificationAccess(context)) return false
+        if (!canInspect(context) || snapshotInFlight) return false
 
         val sessionElapsed = SystemClock.elapsedRealtime() - checkNotNull(startedAt)
         val displayAtCapture = displayState(context)
@@ -178,6 +218,10 @@ internal object MapsProbe {
         posts = 0
         removals = 0
         longestGap = 0
+        callbackSequence = 0
+        callbacks.clear()
+        sourcesByKey.clear()
+        loci.clear()
         samples.clear()
         activeSnapshot = null
         main.removeCallbacks(dispatch)
@@ -219,23 +263,93 @@ internal object MapsProbe {
 
     internal fun posted(service: MapsNotificationListener, notification: StatusBarNotification) {
         if (listener !== service || !isRunning()) return
-        val key = notification.key.takeIf { it.length <= MAX_NOTIFICATION_KEY_LENGTH } ?: return
         val now = SystemClock.elapsedRealtime()
+        val elapsed = now - checkNotNull(startedAt)
+        val screen = displayState(service)
+        recordCallback(notification, elapsed, screen)
+
+        val key = notification.key.takeIf { it.length <= MAX_NOTIFICATION_KEY_LENGTH } ?: return
         posts++
         lastPost?.let { longestGap = maxOf(longestGap, now - it) }
         lastPost = now
-        pending = Post(generation, notification, now - checkNotNull(startedAt), displayState(service), key == lastKey)
+        pending = Post(generation, notification, elapsed, screen, key == lastKey)
         lastKey = key
         scheduleSample()
     }
 
-    internal fun removed(service: MapsNotificationListener, key: String) {
-        if (listener !== service || !isRunning() || key.length > MAX_NOTIFICATION_KEY_LENGTH) return
+    internal fun removed(service: MapsNotificationListener, notification: StatusBarNotification, reason: Int) {
+        if (listener !== service || !isRunning()) return
+        val elapsed = SystemClock.elapsedRealtime() - checkNotNull(startedAt)
+        recordCallback(notification, elapsed, displayState(service), removalReason = reason)
+
+        val key = notification.key.takeIf { it.length <= MAX_NOTIFICATION_KEY_LENGTH } ?: return
         removals++
         if (pending?.notification?.key == key) pending = null
         if (inFlight?.notification?.key == key) inFlightRemoved = true
         if (lastKey == key) lastKey = null
         scheduleStatus()
+    }
+
+    private fun recordCallback(
+        sbn: StatusBarNotification,
+        elapsedMillis: Long,
+        screen: String,
+        removalReason: Int? = null,
+    ) {
+        val source = callbackSource(sbn.key)
+        val notification = sbn.notification
+        val category = when (notification.category) {
+            Notification.CATEGORY_NAVIGATION -> "navigation"
+            Notification.CATEGORY_STATUS -> "status"
+            Notification.CATEGORY_PROGRESS -> "progress"
+            null -> "none"
+            else -> "other"
+        }
+        // Compare the app-supplied time in memory for the probe and export only equality.
+        val notificationWhen = notification.`when`.takeIf { removalReason == null && it > 0 }
+        val previousWhen = source?.lastNotificationWhen
+        val sameWhenAsPreviousPost = if (notificationWhen != null && previousWhen != null) {
+            notificationWhen == previousWhen
+        } else {
+            null
+        }
+        if (source != null && removalReason == null) source.lastNotificationWhen = notificationWhen
+
+        if (callbacks.size == MAX_CALLBACKS) callbacks.removeFirst()
+        callbacks.addLast(
+            MapsProbeCallback(
+                sequence = ++callbackSequence,
+                elapsedMillis = elapsedMillis,
+                source = source?.ordinal,
+                screen = screen,
+                category = category,
+                flags = notification.flags,
+                sameWhenAsPreviousPost = sameWhenAsPreviousPost,
+                removalReason = removalReason,
+                locus = notification.locusId?.id?.let(::locusNumber),
+            ),
+        )
+    }
+
+    private fun callbackSource(key: String): CallbackSource? {
+        if (key.length !in 1..MAX_NOTIFICATION_KEY_LENGTH) return null
+        sourcesByKey[key]?.let { return it }
+        if (sourcesByKey.size >= MAX_SOURCES) return null
+        return CallbackSource(sourcesByKey.size + 1).also { sourcesByKey[key] = it }
+    }
+
+    private fun locusNumber(id: String): Int? {
+        if (id.length !in 1..MAX_LOCUS_LENGTH) return null
+        loci[id]?.let { return it }
+        if (loci.size >= MAX_SOURCES) return null
+        return (loci.size + 1).also { loci[id] = it }
+    }
+
+    private fun canInspect(context: Context): Boolean {
+        if (!isRunning()) return false
+        if (hasNotificationAccess(context)) return true
+        stop()
+        return false
     }
 
     private fun isRunning(): Boolean {

@@ -3,6 +3,7 @@ package dev.bettertripperpod
 import android.os.Bundle
 import android.view.View
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
@@ -41,6 +42,8 @@ import dev.bettertripperpod.maps.MapsLauncher
 import dev.bettertripperpod.maps.MapsTravelMode
 import dev.bettertripperpod.ui.AppScreen
 import dev.bettertripperpod.ui.AppTheme
+import dev.bettertripperpod.ui.RouteEditorScreen
+import dev.bettertripperpod.ui.RouteEditorViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -49,6 +52,7 @@ class MainActivity : ComponentActivity() {
     private val model: DestinationViewModel by viewModels {
         viewModelFactory { initializer { DestinationViewModel() } }
     }
+    private val routeEditor: RouteEditorViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -58,22 +62,33 @@ class MainActivity : ComponentActivity() {
         setContent {
             val state by model.state.collectAsStateWithLifecycle()
             AppTheme {
-                AppScreen(title = stringResource(R.string.app_name)) {
-                    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        VariantGuidance(this@MainActivity)
-                        DestinationActions(
-                            state = state,
-                            onQueryChange = model::setQuery,
-                            onModeChange = model::setMode,
-                            onSearch = ::openSearch,
-                            onStart = ::startNavigation,
-                        )
-                        HorizontalDivider()
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            SectionTitle(stringResource(R.string.pod_status_heading))
-                            Text(stringResource(R.string.pod_status_description))
+                BackHandler(enabled = state.editingRoute) { model.setEditingRoute(false) }
+                if (state.editingRoute) {
+                    RouteEditorScreen(
+                        model = routeEditor,
+                        onBack = { model.setEditingRoute(false) },
+                        onOpenRoute = ::openDirections,
+                    )
+                } else {
+                    AppScreen(title = stringResource(R.string.app_name)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                            VariantGuidance(this@MainActivity)
+                            DestinationActions(
+                                state = state,
+                                onQueryChange = model::setQuery,
+                                onModeChange = model::setMode,
+                                onSearch = ::openSearch,
+                                onStart = ::startNavigation,
+                                onPlanRoute = { model.setEditingRoute(true) },
+                            )
+                            HorizontalDivider()
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                SectionTitle(stringResource(R.string.pod_status_heading))
+                                Text(stringResource(R.string.pod_status_description))
+                            }
+                            AppearanceButton()
+                            VariantTools(this@MainActivity)
                         }
-                        VariantTools(this@MainActivity)
                     }
                 }
             }
@@ -92,12 +107,19 @@ class MainActivity : ComponentActivity() {
         if (result == MapsLaunchResult.Opened) stopVariantGuidance()
         model.setLaunchResult(result, R.string.invalid_destination)
     }
+
+    private fun openDirections() {
+        val result = MapsLauncher.launchDirections(this, routeEditor.state.value.request())
+        if (result == MapsLaunchResult.Opened) stopVariantGuidance()
+        routeEditor.setLaunchResult(result)
+    }
 }
 
 internal data class DestinationUiState(
     val query: String = "",
     val mode: MapsTravelMode = MapsTravelMode.Driving,
     val errorMessage: Int? = null,
+    val editingRoute: Boolean = false,
 )
 
 internal class DestinationViewModel : ViewModel() {
@@ -108,10 +130,13 @@ internal class DestinationViewModel : ViewModel() {
 
     fun setMode(mode: MapsTravelMode) = mutableState.update { it.copy(mode = mode) }
 
+    fun setEditingRoute(editing: Boolean) = mutableState.update { it.copy(editingRoute = editing) }
+
     fun setLaunchResult(result: MapsLaunchResult, invalidMessage: Int) {
         val message = when (result) {
             MapsLaunchResult.Opened -> null
             MapsLaunchResult.InvalidDestination -> invalidMessage
+            MapsLaunchResult.RouteTooLong -> R.string.route_editor_too_long
             MapsLaunchResult.Unavailable -> R.string.maps_unavailable
         }
         mutableState.update { it.copy(errorMessage = message) }
@@ -125,6 +150,7 @@ private fun DestinationActions(
     onModeChange: (MapsTravelMode) -> Unit,
     onSearch: () -> Unit,
     onStart: () -> Unit,
+    onPlanRoute: () -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(
@@ -151,16 +177,24 @@ private fun DestinationActions(
         HorizontalDivider()
         SectionTitle(stringResource(R.string.direct_navigation_heading))
         Text(stringResource(R.string.direct_navigation_description))
-        Column(Modifier.selectableGroup()) {
-            TravelModeOption(stringResource(R.string.driving), state.mode == MapsTravelMode.Driving) {
-                onModeChange(MapsTravelMode.Driving)
-            }
-            TravelModeOption(stringResource(R.string.two_wheeler), state.mode == MapsTravelMode.TwoWheeler) {
-                onModeChange(MapsTravelMode.TwoWheeler)
-            }
-        }
+        TravelModeChoices(state.mode, onModeChange)
         OutlinedButton(onClick = onStart, modifier = Modifier.fillMaxWidth()) {
             Text(stringResource(R.string.launch_maps))
+        }
+        OutlinedButton(onClick = onPlanRoute, modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.route_editor_title))
+        }
+    }
+}
+
+@Composable
+internal fun TravelModeChoices(mode: MapsTravelMode, onModeChange: (MapsTravelMode) -> Unit) {
+    Column(Modifier.selectableGroup()) {
+        TravelModeOption(stringResource(R.string.driving), mode == MapsTravelMode.Driving) {
+            onModeChange(MapsTravelMode.Driving)
+        }
+        TravelModeOption(stringResource(R.string.two_wheeler), mode == MapsTravelMode.TwoWheeler) {
+            onModeChange(MapsTravelMode.TwoWheeler)
         }
     }
 }

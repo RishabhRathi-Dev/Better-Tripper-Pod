@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="appearance_title">Appearance</string>
+    <string name="appearance_mode_label">Brightness</string>
+    <string name="appearance_palette_label">Color theme</string>
+    <string name="appearance_system">System</string>
+    <string name="appearance_light">Light</string>
+    <string name="appearance_dark">Dark</string>
+    <string name="appearance_default">Default</string>
+    <string name="appearance_slate">Slate</string>
+    <string name="appearance_amber">Amber</string>
+    <string name="appearance_high_contrast">High contrast</string>
+</resources>

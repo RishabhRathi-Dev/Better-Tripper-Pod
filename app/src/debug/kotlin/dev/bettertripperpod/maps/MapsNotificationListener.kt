@@ -27,10 +27,10 @@ class MapsNotificationListener : NotificationListenerService() {
         MapsProbe.posted(this, sbn)
     }
 
-    override fun onNotificationRemoved(sbn: StatusBarNotification) {
+    override fun onNotificationRemoved(sbn: StatusBarNotification, rankingMap: RankingMap, reason: Int) {
         if (!sbn.isCurrentUsersMapsNotification()) return
         MapsAttachment.removed(this, sbn.key)
-        MapsProbe.removed(this, sbn.key)
+        MapsProbe.removed(this, sbn, reason)
     }
 
     internal fun activeMapsNotifications(limit: Int): List<StatusBarNotification>? = try {

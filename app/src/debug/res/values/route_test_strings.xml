@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="route_sim_mirror_attachment">Attachment %1$d</string>
+    <string name="route_sim_mirror_cleared">Fake display cleared</string>
+    <string name="route_sim_mirror_active">Fake display active</string>
     <string name="route_test_title">Driving test</string>
     <string name="route_test_simulation_tab">Simulation</string>
     <string name="route_test_gps_tab">GPS replay</string>

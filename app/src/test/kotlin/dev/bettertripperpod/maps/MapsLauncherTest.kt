@@ -48,4 +48,43 @@ class MapsLauncherTest {
         assertEquals("geo:0,0?q=$maximum", MapsLauncher.searchUri(maximum))
         assertNull(MapsLauncher.searchUri("$maximum "))
     }
+
+    @Test
+    fun directionsParametersKeepStopsInOrderAndUseCurrentLocation() {
+        val request = MapsRouteRequest(
+            intermediateStops = listOf(" 28.6129 , 77.2295 ", "Café + Bar &mode=l#", "A%7CB"),
+            destination = " Rue de Rivoli, Paris ",
+            mode = MapsTravelMode.TwoWheeler,
+        )
+
+        assertEquals(
+            mapOf(
+                "api" to "1",
+                "destination" to "Rue de Rivoli, Paris",
+                "waypoints" to "28.6129,77.2295|Café + Bar &mode=l#|A%7CB",
+                "travelmode" to "two-wheeler",
+                "dir_action" to "navigate",
+            ),
+            MapsLauncher.directionsParameters(request),
+        )
+        assertEquals(
+            "driving",
+            MapsLauncher.directionsParameters(request.copy(mode = MapsTravelMode.Driving))?.get("travelmode"),
+        )
+    }
+
+    @Test
+    fun rejectsMissingOrExcessStopsAndInvalidPlacesBeforeEncoding() {
+        val stops = List(MapsLauncher.MAX_INTERMEDIATE_STOPS) { "Stop ${it + 1}" }
+        val request = MapsRouteRequest(stops, "Destination", MapsTravelMode.Driving)
+        assertEquals(stops.joinToString("|"), MapsLauncher.directionsParameters(request)?.get("waypoints"))
+        assertNull(MapsLauncher.directionsParameters(request.copy(intermediateStops = emptyList())))
+        assertNull(MapsLauncher.directionsParameters(request.copy(intermediateStops = stops + "Extra stop")))
+
+        val invalidPlaces = listOf("", "Stop\nTwo", "Stop | Two", "91,0", "A".repeat(201))
+        for (place in invalidPlaces) {
+            assertNull(MapsLauncher.directionsParameters(request.copy(intermediateStops = listOf("First", place))))
+            assertNull(MapsLauncher.directionsParameters(request.copy(destination = place)))
+        }
+    }
 }

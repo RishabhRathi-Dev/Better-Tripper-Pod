@@ -21,43 +21,33 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.InterceptPlatformTextInput
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.PlatformTextInputMethodRequest
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import dev.bettertripperpod.R
 
-private val lightColors = lightColorScheme(
-    primary = Color(0xFF246446),
-    background = Color(0xFFF7FAF7),
-    surface = Color(0xFFF7FAF7),
-    onSurface = Color(0xFF171D19),
-    surfaceVariant = Color(0xFFE1EAE2),
-    onSurfaceVariant = Color(0xFF414942),
-)
-
-private val darkColors = darkColorScheme(
-    primary = Color(0xFF98D8B1),
-    onPrimary = Color(0xFF073923),
-    background = Color(0xFF131A16),
-    surface = Color(0xFF131A16),
-    onSurface = Color(0xFFE0E9E1),
-    surfaceVariant = Color(0xFF2C382F),
-    onSurfaceVariant = Color(0xFFC0CEC3),
-)
-
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
 internal fun AppTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = if (isSystemInDarkTheme()) darkColors else lightColors) {
+    val appearance by appAppearance()
+    val dark = appearance.mode.isDark(isSystemInDarkTheme())
+    val view = LocalView.current
+    SideEffect {
+        val controller = view.windowInsetsController
+        val lightBars = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+            android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+        controller?.setSystemBarsAppearance(if (dark) 0 else lightBars, lightBars)
+    }
+    MaterialTheme(colorScheme = appearance.theme.colors(dark)) {
         InterceptPlatformTextInput(
             interceptor = { request, nextHandler ->
                 nextHandler.startInputMethod(PlatformTextInputMethodRequest { editorInfo ->

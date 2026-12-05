@@ -33,11 +33,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.bettertripperpod.maps.MapsProbe
 import dev.bettertripperpod.maps.MapsProbeSnapshot
+import dev.bettertripperpod.maps.MapsProbeTimeline
 import dev.bettertripperpod.ui.AppScreen
 import dev.bettertripperpod.ui.AppTheme
 
@@ -49,6 +53,8 @@ class MapsProbeActivity : ComponentActivity() {
             AppTheme {
                 val status by MapsProbe.state.collectAsStateWithLifecycle()
                 var showSnapshot by remember { mutableStateOf(false) }
+                var timeline by remember(status.running) { mutableStateOf<MapsProbeTimeline?>(null) }
+                LifecycleEventEffect(Lifecycle.Event.ON_STOP) { timeline = null }
                 AppScreen(title = stringResource(R.string.maps_probe_title), onBack = ::finish) {
                     Text(stringResource(R.string.maps_probe_description))
                     OutlinedButton(onClick = ::openNotificationAccess, modifier = Modifier.fillMaxWidth()) {
@@ -69,6 +75,22 @@ class MapsProbeActivity : ComponentActivity() {
                         Text(stringResource(R.string.maps_probe_inspect_active))
                     }
                     OutlinedButton(
+                        onClick = {
+                            timeline = MapsProbe.readTimeline()
+                            if (timeline == null) {
+                                Toast.makeText(
+                                    this@MapsProbeActivity,
+                                    R.string.maps_probe_timeline_unavailable,
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                            }
+                        },
+                        enabled = status.running,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(stringResource(R.string.maps_probe_view_timeline))
+                    }
+                    OutlinedButton(
                         onClick = MapsProbe::stop,
                         enabled = status.running,
                         modifier = Modifier.fillMaxWidth(),
@@ -83,6 +105,7 @@ class MapsProbeActivity : ComponentActivity() {
                         MapsProbe.dismissActiveSnapshot()
                     }
                 }
+                timeline?.let { TimelineDialog(it) { timeline = null } }
             }
         }
     }
@@ -141,6 +164,43 @@ private fun SnapshotDialog(snapshot: MapsProbeSnapshot?, onClose: () -> Unit) {
                         }
                         Text((observation.hints + observation.details).joinToString("\n"))
                     }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onClose) { Text(stringResource(R.string.maps_probe_snapshot_close)) }
+        },
+    )
+}
+
+@Composable
+private fun TimelineDialog(timeline: MapsProbeTimeline, onClose: () -> Unit) {
+    val context = LocalContext.current
+    val rows = timeline.events.joinToString(separator = "\n\n") { event ->
+        val source = event.source?.let { context.getString(R.string.maps_probe_timeline_source, it) }
+            ?: context.getString(R.string.maps_probe_timeline_unknown_source)
+        val kind = event.removalReason?.let { context.getString(R.string.maps_probe_timeline_removal, it) }
+            ?: context.getString(R.string.maps_probe_timeline_post, event.sameWhenAsPreviousPost?.toString() ?: "—")
+        val locus = event.locus?.let { context.getString(R.string.maps_probe_timeline_locus, it) }
+            ?: context.getString(R.string.maps_probe_timeline_no_locus)
+        context.getString(
+            R.string.maps_probe_timeline_row,
+            event.sequence, event.elapsedMillis, kind, source, event.screen, event.category, event.flags, locus,
+        )
+    }
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(stringResource(R.string.maps_probe_timeline_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(stringResource(R.string.maps_probe_timeline_summary, timeline.elapsedMillis, timeline.droppedCallbacks))
+                SelectionContainer {
+                    Text(
+                        text = rows.ifEmpty { stringResource(R.string.maps_probe_timeline_empty) },
+                        modifier = Modifier.heightIn(max = 320.dp)
+                            .verticalScroll(rememberScrollState(), reverseScrolling = true),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
                 }
             }
         },

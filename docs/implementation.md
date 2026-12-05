@@ -16,7 +16,7 @@ The starting toolchain uses JDK 17, Gradle wrapper 8.13, Android Gradle Plugin 8
 
 ### Jetpack Compose migration
 
-`:app` enables Compose and uses `org.jetbrains.kotlin.plugin.compose` at the same version as the Kotlin Gradle plugin. The build pins the Compose BOM and declares Material 3, Activity, and Lifecycle dependencies explicitly. The launcher and both debug probes now use Compose. CI checks the release APK manifest for approved permissions and exported components before signing. [Compose compiler setup](https://developer.android.com/develop/ui/compose/setup-compose-dependencies-and-compiler) · [Compose BOM](https://developer.android.com/develop/ui/compose/bom)
+`:app` enables Compose and uses `org.jetbrains.kotlin.plugin.compose` at the same version as the Kotlin Gradle plugin. The build pins the Compose BOM and declares Material 3, Activity, and Lifecycle dependencies explicitly. The launcher and both debug probes now use Compose. CI checks the release APK manifest for approved permissions and exported components before uploading the unsigned artifact. [Compose compiler setup](https://developer.android.com/develop/ui/compose/setup-compose-dependencies-and-compiler) · [Compose BOM](https://developer.android.com/develop/ui/compose/bom)
 
 Move the launcher and setup UI, the Maps and Pod status screens, and the two debug-only probes to Compose. Use a shared Material 3 theme for color, typography and components. Follow the system light or dark preference initially and use the theme when adding the roadmap’s appearance controls. Retain separate debug entry points and keep their diagnostic code and manifests in `src/debug`. [Material 3](https://developer.android.com/develop/ui/compose/designsystems/material3)
 
@@ -91,6 +91,16 @@ Offer **Search in Google Maps** for choosing a place, **Start in Google Maps** w
 6. **Verify the online baseline.** Compare online Maps-only and bridged runs on the same phone, route, and audio output before calling the first build usable. Repeat with the screen locked, during a BLE retry, with a permission revoked, and after Stop mid-trip.
 7. **Extend attachment across a multi-stop trip.** Capture the Maps lifecycle at intermediate stops before enabling automatic continuation on the Pod. Verify that one attach follows all legs on a route with at least two intermediate stops, including a stop at which Maps pauses and the rider continues in Maps. Repeat with a locked screen, a changed or skipped stop, and a replaced notification. Verify final arrival and cancellation, followed by a different trip, to test the session boundary. Use the [multi-stop release checks](feature-roadmap.md#5-multiple-stops) before claiming continuous support.
 8. **Verify offline driving.** Download maps and voice, start offline, and repeat with network lost after start. Report routing, voice, notification readability, and Pod rendering separately. Keep two-wheeler results explicit.
+
+Implement the remaining roadmap behavior in parallel with those device checks.
+Keep new display commands and connection behavior on a fake transport until a
+target profile passes the corresponding gate. The release preview can ship the
+ordered Maps stop editor and app appearance independently of Pod compatibility.
+Test Compass, clock changes, retries, stopover display clearing, and the Pod
+appearance flag with a monotonic test clock and simulated inputs. Preserve the
+one-attachment rule for verified continuation and offer a new attach when the
+only Android evidence is a replaced notification with a reused key. Keep road
+and bench acceptance results in the relevant guide.
 
 Run these checks from the repository root in PowerShell.
 

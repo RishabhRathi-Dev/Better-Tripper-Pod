@@ -17,6 +17,7 @@ import tempfile
 import time
 
 from driving_routes import load_route, scheduled_fixes
+from driving_profile import battery_deltas, parse_battery_snapshot, summarize_callbacks
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -26,6 +27,7 @@ LISTENER = f"{APP}/dev.bettertripperpod.maps.MapsNotificationListener"
 INSTRUMENTATION = f"{APP}.test/dev.bettertripperpod.testing.DrivingTestInstrumentation"
 ACTION = f"{APP}.test.DRIVING"
 MAPS_VERSION = "11.129.0103"
+OFFLINE_DESTINATION = (-122.506371, 37.751165)
 ARROWS = {
     "right": "039e11988b45ebb8b9bbb605997fedf4ceaa455d0c91a086d51623e6df8e4e4b",
     "left": "c8df6b7b1c832b58abb6e18409614b1937cd147d7c509c76208803311db59eb2",
@@ -223,7 +225,7 @@ def mirror_matches(status, generation, arrow, meters):
     )
 
 
-def require_turn(probe, name, streets, arrow, minimum, maximum, generation=None):
+def require_turn(probe, name, streets, arrow, minimum, maximum, generation=None, *, require_trip_summary=True):
     latest = ""
 
     def matches():
@@ -241,7 +243,7 @@ def require_turn(probe, name, streets, arrow, minimum, maximum, generation=None)
             if (
                 fingerprint == ARROWS[arrow]
                 and step is not None and minimum <= step <= maximum
-                and trip is not None and trip > step
+                and (not require_trip_summary or (trip is not None and trip > step))
                 and any(abs(step - visible) <= 1 for visible in screen["bannerDistancesMeters"])
             ):
                 if generation is not None:
@@ -256,7 +258,9 @@ def require_turn(probe, name, streets, arrow, minimum, maximum, generation=None)
         step, trip = wait_for(name, matches, timeout=18)
     except DrivingFailure as error:
         raise DrivingFailure(f"{error} Last observation: {latest}") from error
-    log(f"PASS {name}: {arrow} at {step} m, {trip} m remaining")
+    summary = f", {trip} m remaining" if trip is not None else ""
+    log(f"PASS {name}: {arrow} at {step} m{summary}")
+    return step
 
 
 def return_to_maps(emulator, probe, task):
@@ -319,9 +323,9 @@ def require_card_removal(probe, name, previous_removals):
     log(f"PASS {name}")
 
 
-def begin_trip(emulator, probe, route):
+def begin_trip(emulator, probe, route, *, destination=None, wait_for_notification=True):
     emulator.drive(route, 0, 0, hold=4)
-    longitude, latitude = route.position_at(route.length_m)
+    longitude, latitude = route.position_at(route.length_m) if destination is None else destination
     uri = f"google.navigation:q={latitude:.6f},{longitude:.6f}&mode=d"
     emulator.shell("am", "start", "-a", "android.intent.action.VIEW", "-d", uri, "-p", MAPS)
     emulator.drive(route, 0, 0, hold=5)
@@ -329,7 +333,8 @@ def begin_trip(emulator, probe, route):
         "the Lawton Street departure in Google Maps",
         lambda: "lawton" in probe.call("screen")["bannerStreets"],
     )
-    wait_for("a Maps navigation notification", lambda: navigation(probe.call("snapshot")))
+    if wait_for_notification:
+        wait_for("a Maps navigation notification", lambda: navigation(probe.call("snapshot")))
 
 
 def run_maps(emulator, probe):
@@ -415,6 +420,149 @@ def run_maps(emulator, probe):
     require_cleared_mirror(probe, "guidance cleared after Maps cancellation", "REATTACH_REQUIRED")
 
 
+def default_network_absent(emulator):
+    dump = emulator.shell("dumpsys", "connectivity", timeout=6)
+    return any(line.strip() == "Active default network: none" for line in dump.splitlines())
+
+
+def global_setting(emulator, key):
+    return emulator.shell("settings", "get", "global", key, timeout=6)
+
+
+def restore_network_switch(emulator, service, key, value):
+    emulator.shell("svc", service, "enable" if value == "1" else "disable", timeout=6)
+    wait_for(f"the original {key} setting", lambda: global_setting(emulator, key) == value, timeout=10)
+
+
+def prepare_offline_network(emulator, stack, errors):
+    airplane = global_setting(emulator, "airplane_mode_on")
+    modem = emulator.shell("getprop", "persist.radio.multisim.config", timeout=6)
+    if airplane not in {"0", "null"} or modem not in {"", "ssss"}:
+        raise DrivingFailure("Offline-start verification needs the dedicated single-SIM emulator with airplane mode off.")
+    switches = [("data", "mobile_data"), ("wifi", "wifi_on")]
+    original = {key: global_setting(emulator, key) for _, key in switches}
+    if any(value not in {"0", "1"} for value in original.values()):
+        raise DrivingFailure("Could not record restorable Wi-Fi and mobile data switch settings.")
+
+    for service, key in switches:
+        if original[key] == "1":
+            stack.callback(cleanup, restore_network_switch, errors, emulator, service, key, original[key])
+            emulator.shell("svc", service, "disable", timeout=6)
+    wait_for(
+        "Wi-Fi and mobile data to be off with no default network",
+        lambda: all(global_setting(emulator, key) == "0" for _, key in switches) and default_network_absent(emulator),
+        timeout=16,
+    )
+
+
+def run_offline_start(emulator, probe):
+    route = load_route("direct")
+    emulator.shell("am", "force-stop", MAPS)
+    log("Starting a fresh coordinate route with Wi-Fi and mobile data off")
+    try:
+        begin_trip(emulator, probe, route, destination=OFFLINE_DESTINATION, wait_for_notification=False)
+    except DrivingFailure as error:
+        raise DrivingFailure("Maps did not start the fresh offline route. Check that the offline area covers the whole route.") from error
+    if not default_network_absent(emulator):
+        raise DrivingFailure("The default network returned during the offline route start.")
+    log("PASS Maps started the fresh offline route with no default network")
+    emulator.drive(route, 0, 65, hold=8)
+    require_turn(probe, "offline Lawton turn", {"lawton"}, "right", 15, 90, require_trip_summary=False)
+    generation = attach_mirror(emulator, probe)
+    require_turn(
+        probe, "mirrored offline Lawton turn", {"lawton"}, "right", 15, 90, generation, require_trip_summary=False,
+    )
+    emulator.drive(route, 65, 260, hold=5)
+    require_turn(
+        probe, "mirrored offline 47th Avenue turn", {"47th"}, "left", 350, 700, generation, require_trip_summary=False,
+    )
+    if not default_network_absent(emulator):
+        raise DrivingFailure("The default network returned before the left-turn checkpoint.")
+    emulator.check_target()
+    removals = counts(probe.call("status"))[1]
+    emulator.key("KEYCODE_BACK")
+    require_card_removal(probe, "cancelled offline trip cleared the fake display", removals)
+
+
+def profile_app_uids(emulator, user):
+    uids = {}
+    for package in (APP, MAPS):
+        try:
+            result = emulator.shell("cmd", "package", "list", "packages", "--user", user, "-U", package, timeout=6)
+        except (OSError, subprocess.SubprocessError):
+            result = ""
+        matches = re.findall(rf"^package:{re.escape(package)} uid:(\d+)$", result, re.MULTILINE)
+        uids[package] = matches[0] if len(matches) == 1 else None
+    return uids
+
+
+def profile_battery(emulator, uids):
+    readings = {}
+    for package, uid in uids.items():
+        readings[package] = None
+        if uid is not None:
+            try:
+                report = emulator.shell("dumpsys", "batterystats", "-c", package, timeout=6)
+                readings[package] = parse_battery_snapshot(report, uid)
+            except (OSError, subprocess.SubprocessError):
+                pass
+    return readings
+
+
+def run_profile(emulator, probe, user):
+    route = load_route("direct")
+    uids = profile_app_uids(emulator, user)
+    for mirror in (False, True):
+        mode = "fake-mirror" if mirror else "maps-only"
+        log(f"Profiling {mode} with Maps awake and foreground")
+        begin_trip(emulator, probe, route)
+        emulator.drive(route, 0, 65, hold=8)
+        start_step = require_turn(probe, "profile segment start", {"lawton"}, "right", 15, 90)
+        generation = None
+        if mirror:
+            generation = attach_mirror(emulator, probe)
+            start_step = require_turn(probe, "profile attached segment start", {"lawton"}, "right", 15, 90, generation)
+        emulator.check_target()
+
+        battery_before = profile_battery(emulator, uids)
+        mirror_before = probe.call("mirror")
+        callbacks_before = probe.call("timeline")
+        begin = time.monotonic()
+        emulator.drive(route, 65, 260, hold=5)
+        elapsed = time.monotonic() - begin
+        callbacks_after = probe.call("timeline")
+        mirror_after = probe.call("mirror")
+        battery_after = profile_battery(emulator, uids)
+
+        emulator.check_target()
+        end_step = require_turn(probe, "profile segment end", {"47th"}, "left", 350, 700, generation)
+        revisions = mirror_after["revision"] - mirror_before["revision"]
+        if mirror and revisions <= 0:
+            raise DrivingFailure("The fake display did not update within the measured segment.")
+        if not mirror and (revisions != 0 or any(state["generation"] is not None for state in (mirror_before, mirror_after))):
+            raise DrivingFailure("The Maps-only pass changed the fake display.")
+
+        metrics = summarize_callbacks(callbacks_before, callbacks_after)
+        if metrics["maps_callbacks"] == 0:
+            raise DrivingFailure("No Maps callbacks were recorded within the measured segment.")
+        log("PROFILE " + json.dumps({
+            "mode": mode,
+            "drive_elapsed_s": round(elapsed, 3),
+            **metrics,
+            "fake_display_revisions": revisions,
+            "start_right_m": start_step,
+            "end_left_m": end_step,
+            "verified_fake_frame_checkpoints": 2 if mirror else 0,
+            "battery": {
+                package: battery_deltas(battery_before[package], battery_after[package]) for package in uids
+            },
+        }, sort_keys=True))
+
+        removals = counts(probe.call("status"))[1]
+        emulator.key("KEYCODE_BACK")
+        require_card_removal(probe, f"{mode} profiling trip ended", removals)
+
+
 def require_simulation(probe):
     probe.call("simulation")
 
@@ -425,9 +573,9 @@ def require_simulation(probe):
         return result if result["phase"] == "passed" else None
 
     result = wait_for("the in-app simulation checkpoints", completed, timeout=90)
-    if result["checkpoints"] != 21:
-        raise DrivingFailure(f"Expected 21 completed checkpoints, got {result['checkpoints']}.")
-    log("PASS all 21 in-app simulation checkpoints")
+    if result["checkpoints"] != 23:
+        raise DrivingFailure(f"Expected 23 completed checkpoints, got {result['checkpoints']}.")
+    log("PASS all 23 in-app simulation checkpoints")
 
 
 def cleanup(action, errors, *args):
@@ -464,7 +612,8 @@ def run(args):
         probe = Probe(emulator, transcript)
         stack.callback(cleanup, probe.close, errors)
         wait_for("test instrumentation", lambda: probe.call("status", ready=True), timeout=20)
-        require_simulation(probe)
+        if not (args.profile or args.offline_start):
+            require_simulation(probe)
         if not args.simulation_only:
             wait_for("Maps notification access", lambda: probe.call("status")["listenerConnected"])
             settings = probe.call("start")
@@ -479,8 +628,15 @@ def run(args):
             probe.call("attachTrip")
             require_cleared_mirror(probe, "Attach without an active Maps trip stayed detached", "NO_ACTIVE_TRIP")
             stack.callback(cleanup, emulator.fix, errors, baseline[0], 0, baseline[1])
+            if args.offline_start:
+                prepare_offline_network(emulator, stack, errors)
             stack.callback(cleanup, emulator.shell, errors, "am", "force-stop", MAPS)
-            run_maps(emulator, probe)
+            if args.offline_start:
+                run_offline_start(emulator, probe)
+            elif args.profile:
+                run_profile(emulator, probe, user)
+            else:
+                run_maps(emulator, probe)
     if errors:
         raise DrivingFailure("Emulator cleanup failed: " + "; ".join(errors))
     log("Driving checks passed and temporary emulator state restored.")
@@ -503,7 +659,10 @@ def main():
     parser.add_argument(
         "--test-apk", type=Path, default=ROOT / "app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk",
     )
-    parser.add_argument("--simulation-only", action="store_true", help="Run the offline UI test without Maps or GPS.")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--simulation-only", action="store_true", help="Run the offline UI test without Maps or GPS.")
+    modes.add_argument("--profile", action="store_true", help="Profile a paired Maps-only and fake-mirror drive.")
+    modes.add_argument("--offline-start", action="store_true", help="Verify a fresh trip with a downloaded Maps area.")
     parser.add_argument("--restore-position", nargs=3, type=float, metavar=("LATITUDE", "LONGITUDE", "ALTITUDE"))
     parser.add_argument("--verbose", action="store_true", help="Show every emulator command.")
     args = parser.parse_args()

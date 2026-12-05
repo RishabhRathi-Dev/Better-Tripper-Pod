@@ -1,6 +1,9 @@
 package dev.bettertripperpod.guidance
 
+import dev.bettertripperpod.core.maps.MapsTripCandidate
+import dev.bettertripperpod.core.maps.MapsTripSession
 import dev.bettertripperpod.core.model.Guidance
+import dev.bettertripperpod.core.model.GuidanceReading
 import dev.bettertripperpod.core.model.Maneuver
 import dev.bettertripperpod.core.protocol.PodCommand
 import dev.bettertripperpod.core.protocol.PodWriteGuard
@@ -59,5 +62,44 @@ class FakeGuidanceSinkTest {
 
         assertNotSame(diagnosticCopy, nextCopy)
         assertTrue(PodWriteGuard.allows(PodCommand.Navigation(guidance), nextCopy))
+    }
+
+    @Test
+    fun oneAttachmentClearsAndResumesTheFakeDisplayAcrossTwoVerifiedStops() {
+        val trip = MapsTripSession(maxGuidanceAgeMillis = 30, recoveryWindowMillis = 10)
+        val sink = FakeGuidanceSink()
+        val first = Guidance(Maneuver.RIGHT, 30)
+        val next = Guidance(Maneuver.LEFT, 90)
+        val last = Guidance(Maneuver.RIGHT, 55)
+        val candidate = MapsTripCandidate("first", GuidanceReading.Available(first), 99)
+        val generation = checkNotNull(trip.attach(listOf(candidate), nowMillis = 100))
+
+        fun show(guidance: Guidance?) {
+            sink.setGuidance(trip.state.guidance)
+            assertEquals(guidance, sink.snapshot.guidance)
+            if (guidance == null) {
+                assertNull(sink.snapshot.copyFrame())
+            } else {
+                assertTrue(PodWriteGuard.allows(PodCommand.Navigation(guidance), checkNotNull(sink.snapshot.copyFrame())))
+                assertEquals(generation, trip.state.generation)
+            }
+        }
+
+        show(first)
+        trip.pauseAtVerifiedStop(generation, 1, "first", 101)
+        show(null)
+        trip.remove(generation, 2, "first", 102)
+        trip.update(generation, 3, "first", GuidanceReading.Available(next), 200, 200)
+        show(null)
+        trip.update(generation, 4, "second", GuidanceReading.Available(next), 201, 201, sameTripVerified = true)
+        show(next)
+        trip.pauseAtVerifiedStop(generation, 5, "second", 202)
+        show(null)
+        trip.update(generation, 6, "second", GuidanceReading.Available(last), 300, 300, sameTripVerified = true)
+        show(last)
+        trip.end(generation, 7, "second")
+        trip.update(generation, 8, "second", GuidanceReading.Available(first), 310, 310, sameTripVerified = true)
+        show(null)
+        assertNull(trip.state.generation)
     }
 }

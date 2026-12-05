@@ -1,5 +1,6 @@
 package dev.bettertripperpod.route
 
+import dev.bettertripperpod.core.maps.MapsTripPhase
 import dev.bettertripperpod.core.model.Guidance
 import dev.bettertripperpod.core.model.GuidanceReading
 import dev.bettertripperpod.core.model.GuidanceUnavailableReason
@@ -7,6 +8,7 @@ import dev.bettertripperpod.core.model.Maneuver
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -59,5 +61,31 @@ class DebugRoutePlaybackTest {
         assertNull(steps.getValue("Trip 1 ended").tripNumber)
         assertEquals(2, steps.getValue("Attach to trip 2").tripNumber)
         assertNull(steps.getValue("Trip 2 cancelled").reading)
+    }
+
+    @Test
+    fun sameAttachmentSpansTwoStopsButNeverDisplaysAnOldLegWhilePaused() {
+        var elapsed = 0L
+        val frames = DebugRoutePlayback.steps.associate { step ->
+            val frame = DebugRoutePlayback.frameAt(elapsed)
+            elapsed += step.durationMillis
+            step.title to frame.mirror
+        }
+        val initial = frames.getValue("Attach to trip 1")
+        assertEquals(MapsTripPhase.GUIDING, initial.phase)
+        for (stop in listOf("Intermediate stop", "Second intermediate stop")) {
+            val paused = frames.getValue(stop)
+            assertEquals(MapsTripPhase.PAUSED_AT_STOP, paused.phase)
+            assertEquals(initial.generation, paused.generation)
+            assertNull(paused.guidance)
+        }
+        for (continuation in listOf("Resume trip 1", "Resume final leg")) {
+            val resumed = frames.getValue(continuation)
+            assertEquals(MapsTripPhase.GUIDING, resumed.phase)
+            assertEquals(initial.generation, resumed.generation)
+        }
+        assertNull(frames.getValue("Delayed old update").guidance)
+        assertNull(frames.getValue("Trip 1 ended").generation)
+        assertNotEquals(initial.generation, frames.getValue("Attach to trip 2").generation)
     }
 }

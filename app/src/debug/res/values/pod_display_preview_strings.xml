@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pod_display_preview_title">Pod display preview</string>
+    <string name="pod_display_preview_description">Try Compass, turn guidance, and Pod appearance with simulated inputs.</string>
+    <string name="pod_preview_display_states">Display states</string>
+    <string name="pod_preview_symbols">Symbols</string>
+    <string name="pod_preview_appearance">Pod appearance</string>
+    <string name="pod_preview_scenario">Simulated scenario</string>
+    <string name="pod_preview_moving">Moving with a reliable bearing</string>
+    <string name="pod_preview_stationary">Stationary</string>
+    <string name="pod_preview_inaccurate">Inaccurate bearing</string>
+    <string name="pod_preview_stale">Stale bearing</string>
+    <string name="pod_preview_missing">Missing bearing</string>
+    <string name="pod_preview_turn">Turn guidance</string>
+    <string name="pod_preview_stopover">Stopover while a route is active</string>
+    <string name="pod_preview_disconnected">Pod disconnected</string>
+    <string name="pod_preview_native_clock">Native clock</string>
+    <string name="pod_preview_enable_compass">Enable idle Compass</string>
+    <string name="pod_preview_simulate_access">Simulate location access</string>
+    <string name="pod_preview_bearing">Bearing %1$d°</string>
+    <string name="pod_preview_compass_value">Compass %1$s</string>
+    <string name="pod_preview_reference_symbols">Preview reference icon candidates at 167 m.</string>
+    <string name="pod_preview_family">Maneuver family</string>
+    <string name="pod_preview_arrow">Arrow</string>
+    <string name="pod_preview_clockwise">Clockwise roundabout</string>
+    <string name="pod_preview_counterclockwise">Counterclockwise roundabout</string>
+    <string name="pod_preview_exit">Exit number</string>
+    <string name="pod_preview_exit_value">Exit %1$d</string>
+    <string name="pod_preview_roundabout">%1$s, exit %2$d</string>
+
+    <string-array name="pod_preview_appearance_options">
+        <item>Follow app</item>
+        <item>Day</item>
+        <item>Night</item>
+    </string-array>
+    <string-array name="pod_preview_sectors">
+        <item>north</item>
+        <item>northeast</item>
+        <item>east</item>
+        <item>southeast</item>
+        <item>south</item>
+        <item>southwest</item>
+        <item>west</item>
+        <item>northwest</item>
+    </string-array>
+    <string-array name="pod_preview_arrows">
+        <item>Sharp left</item>
+        <item>Sharp right</item>
+        <item>Slight left</item>
+        <item>Slight right</item>
+        <item>Keep left</item>
+        <item>Keep right</item>
+        <item>Exit left</item>
+        <item>Exit right</item>
+        <item>Clockwise U-turn</item>
+        <item>Counterclockwise U-turn</item>
+    </string-array>
+</resources>

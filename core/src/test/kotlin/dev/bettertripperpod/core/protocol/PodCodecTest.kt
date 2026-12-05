@@ -53,6 +53,67 @@ class PodCodecTest {
     }
 
     @Test
+    fun compassPreviewMatchesTheReferenceHardwareFixtureButIsIneligibleForPhysicalWrites() {
+        val compass = PodCommand.Compass(CompassSector.SOUTHEAST, PodAppearance.NIGHT)
+        assertContentEquals(
+            "10 11 41 00 00 00 01 FF 00 00 00 FF FF FF 70 00 00 00 CE D1".hexBytes(),
+            PodCodec.encodeDisplayPreview(compass),
+        )
+        val selectors = listOf(0x10, 0x50, 0x20, 0x70, 0x40, 0x80, 0x30, 0x60)
+        assertEquals(selectors.size, CompassSector.entries.size)
+        for ((sector, selector) in CompassSector.entries.zip(selectors)) {
+            val command = PodCommand.Compass(sector)
+            val frame = PodCodec.encodeDisplayPreview(command)
+            assertEquals(selector, frame[14].toInt() and 0xFF)
+            assertTrue(PodCodec.hasValidChecksum(frame))
+            assertFalse(PodWriteGuard.allows(command, frame))
+        }
+        val frame = PodCodec.encodeDisplayPreview(compass)
+        assertFailsWith<IllegalArgumentException> { PodCodec.encode(compass) }
+        assertFalse(PodWriteGuard.allows(compass, frame))
+    }
+
+    @Test
+    fun nightNavigationChangesTheAppearanceByteAndChecksumOnly() {
+        val day = PodCommand.Navigation(Guidance(Maneuver.LEFT, 167))
+        val night = day.copy(appearance = PodAppearance.NIGHT)
+        val dayFrame = PodCodec.encode(day)
+        val nightFrame = PodCodec.encodeDisplayPreview(night)
+        val expected = dayFrame.copyOf().apply { this[6] = 1 }
+        repairChecksum(expected)
+        assertContentEquals(dayFrame, PodCodec.encodeDisplayPreview(day))
+        assertContentEquals(expected, nightFrame)
+        assertFailsWith<IllegalArgumentException> { PodCodec.encode(night) }
+        assertFalse(PodWriteGuard.allows(night, nightFrame))
+        assertFalse(PodWriteGuard.allows(day, nightFrame))
+    }
+
+    @Test
+    fun expandedPreviewKeepsExactLargeIconCandidatesAndRequiresNumberedExitDirection() {
+        val arrows = listOf(0x16, 0x17, 0x18, 0x19, 0x28, 0x27, 0x2E, 0x2D, 0x1A, 0x3D)
+        assertEquals(arrows.size, ExpandedManeuver.Arrow.entries.size)
+        val candidates = ExpandedManeuver.Arrow.entries.zip(arrows) +
+            (1..9).map { ExpandedManeuver.NumberedRoundabout(ExpandedManeuver.RoundaboutDirection.CLOCKWISE, it) to 0x0A + it } +
+            (1..9).map { ExpandedManeuver.NumberedRoundabout(ExpandedManeuver.RoundaboutDirection.COUNTERCLOCKWISE, it) to 0x31 + it }
+        val baseline = PodCodec.encode(PodCommand.Navigation(Guidance(Maneuver.LEFT, 167)))
+        for ((candidate, selector) in candidates) {
+            val command = PodCommand.ExpandedNavigation(candidate, 167)
+            val frame = PodCodec.encodeDisplayPreview(command)
+            val expected = baseline.copyOf().apply { this[2] = selector.toByte() }
+            repairChecksum(expected)
+            assertContentEquals(expected, frame)
+            assertFalse(PodWriteGuard.allows(command, frame))
+        }
+        assertFailsWith<IllegalArgumentException> {
+            ExpandedManeuver.NumberedRoundabout(ExpandedManeuver.RoundaboutDirection.CLOCKWISE, 0)
+        }
+        assertFailsWith<IllegalArgumentException> {
+            ExpandedManeuver.NumberedRoundabout(ExpandedManeuver.RoundaboutDirection.COUNTERCLOCKWISE, 10)
+        }
+        assertFailsWith<IllegalArgumentException> { PodCommand.ExpandedNavigation(ExpandedManeuver.Arrow.KEEP_LEFT, -1) }
+    }
+
+    @Test
     fun encodesOnlyTheFourCandidateArrows() {
         val icons = mapOf(
             Maneuver.STRAIGHT to 0x09,

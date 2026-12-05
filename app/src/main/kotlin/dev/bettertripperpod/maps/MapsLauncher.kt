@@ -10,20 +10,30 @@ import java.net.URLEncoder
 
 internal const val MAPS_PACKAGE = "com.google.android.apps.maps"
 
-enum class MapsTravelMode(internal val intentValue: String) {
-    Driving("d"),
-    TwoWheeler("l"),
+enum class MapsTravelMode(internal val intentValue: String, internal val directionsValue: String) {
+    Driving("d", "driving"),
+    TwoWheeler("l", "two-wheeler"),
 }
 
 enum class MapsLaunchResult {
     Opened,
     InvalidDestination,
+    RouteTooLong,
     Unavailable,
 }
+
+internal data class MapsRouteRequest(
+    val intermediateStops: List<String>,
+    val destination: String,
+    val mode: MapsTravelMode,
+)
 
 object MapsLauncher {
     const val MAX_DESTINATION_LENGTH = 200
     const val MAX_QUERY_LENGTH = 200
+    internal const val MAX_INTERMEDIATE_STOPS = 8
+    private const val MAX_DIRECTIONS_URI_LENGTH = 2_048
+    private const val DIRECTIONS_ENDPOINT = "https://www.google.com/maps/dir/"
 
     private val decimal = Regex("[+-]?(?:[0-9]+(?:\\.[0-9]+)?|\\.[0-9]+)")
     private val latitudeLimit = BigDecimal.valueOf(90)
@@ -34,13 +44,38 @@ object MapsLauncher {
             ?: return MapsLaunchResult.InvalidDestination
         return openMaps(
             activity,
-            "google.navigation:q=${Uri.encode(destination)}&mode=${mode.intentValue}",
+            "google.navigation:q=${Uri.encode(destination)}&mode=${mode.intentValue}".toUri(),
         )
     }
 
+    internal fun launchDirections(activity: Activity, request: MapsRouteRequest): MapsLaunchResult {
+        val parameters = directionsParameters(request) ?: return MapsLaunchResult.InvalidDestination
+        val builder = DIRECTIONS_ENDPOINT.toUri().buildUpon()
+        parameters.forEach { (name, value) -> builder.appendQueryParameter(name, value) }
+        val uri = builder.build()
+        if (uri.toString().length > MAX_DIRECTIONS_URI_LENGTH) return MapsLaunchResult.RouteTooLong
+        return openMaps(activity, uri)
+    }
+
+    internal fun directionsParameters(request: MapsRouteRequest): Map<String, String>? {
+        if (request.intermediateStops.size !in 1..MAX_INTERMEDIATE_STOPS) return null
+        val destination = validateRoutePlace(request.destination) ?: return null
+        val waypoints = request.intermediateStops.map { validateRoutePlace(it) ?: return null }
+        return mapOf(
+            "api" to "1",
+            "destination" to destination,
+            "waypoints" to waypoints.joinToString("|"),
+            "travelmode" to request.mode.directionsValue,
+            "dir_action" to "navigate",
+        )
+    }
+
+    internal fun validateRoutePlace(raw: String): String? =
+        raw.takeUnless { '|' in it }?.let(::validateDestination)
+
     fun search(activity: Activity, rawQuery: String): MapsLaunchResult {
         val uri = searchUri(rawQuery) ?: return MapsLaunchResult.InvalidDestination
-        return openMaps(activity, uri)
+        return openMaps(activity, uri.toUri())
     }
 
     internal fun searchUri(rawQuery: String): String? {
@@ -51,8 +86,8 @@ object MapsLauncher {
         return "geo:0,0?q=$encodedQuery"
     }
 
-    private fun openMaps(activity: Activity, uri: String): MapsLaunchResult {
-        val intent = Intent(Intent.ACTION_VIEW, uri.toUri()).setPackage(MAPS_PACKAGE)
+    private fun openMaps(activity: Activity, uri: Uri): MapsLaunchResult {
+        val intent = Intent(Intent.ACTION_VIEW, uri).setPackage(MAPS_PACKAGE)
         return try {
             activity.startActivity(intent)
             MapsLaunchResult.Opened

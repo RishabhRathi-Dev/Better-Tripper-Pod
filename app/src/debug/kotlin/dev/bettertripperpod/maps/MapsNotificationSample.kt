@@ -25,6 +25,7 @@ internal data class MapsNotificationSample(
             Regex("^(continue|head|proceed) straight\\b", RegexOption.IGNORE_CASE) to "straight",
             Regex("^(your destination is|you have arrived)\\b", RegexOption.IGNORE_CASE) to "destination",
             Regex("^(rerouting|recalculating|gps signal lost)\\b", RegexOption.IGNORE_CASE) to "route interrupted",
+                Regex("^resume navigation$", RegexOption.IGNORE_CASE) to "resume navigation wording",
         )
         private val textFields = listOf(
             Notification.EXTRA_TITLE to "Title",
