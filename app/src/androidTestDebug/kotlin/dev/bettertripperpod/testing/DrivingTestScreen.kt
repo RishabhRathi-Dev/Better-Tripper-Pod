@@ -70,7 +70,12 @@ internal class DrivingTestScreen(private val context: Context, private val autom
             ),
         )
         val deadline = SystemClock.uptimeMillis() + 2 * UI_WAIT_MILLIS
-        click(context.getString(R.string.pod_controls_tab), deadline)
+        val controlsTab = context.getString(R.string.pod_controls_tab)
+        val controlsLabel = awaitNode(deadline, controlsTab) { controlsTab in it.labels() }
+        val controlsSelected = generateSequence(controlsLabel) { it.parent }
+            .takeWhile { it.packageName?.toString() == context.packageName }
+            .any { it.isSelected }
+        if (!controlsSelected) click(controlsTab, deadline)
         click(
             context.getString(button),
             deadline,

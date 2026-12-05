@@ -10,7 +10,7 @@
     <string name="pod_bench_basic_symbols">Verify basic Maps symbols</string>
     <string name="pod_bench_library_open">Browse symbol library</string>
     <string name="pod_bench_library_instructions">Tap a symbol and check how it looks on your parked Pod.</string>
-    <string name="pod_bench_library_displaying">Current sample · %1$s</string>
+    <string name="pod_bench_library_displaying">Selected sample · %1$s</string>
     <string name="pod_bench_library_unavailable">Wait until the Pod is ready, then try again.</string>
     <string name="pod_bench_library_done">Done</string>
     <string name="pod_bench_clear_sample">Clear sample</string>
@@ -19,6 +19,9 @@
     <string name="pod_bluetooth_settings_unavailable">Bluetooth settings are unavailable on this device.</string>
     <string name="pod_bench_scan">Scan for Pod</string>
     <string name="pod_bench_reconnect_remembered">Reconnect remembered Pod</string>
+    <string name="pod_bench_maps_connected">Pod connected for navigation</string>
+    <string name="pod_bench_use_connected">Use connected Pod for bench</string>
+    <string name="pod_bench_switch_note">Switching to the bench stops Pod guidance. Your trip continues in Maps.</string>
     <string name="pod_bench_pin">Six-digit Pod PIN</string>
     <string name="pod_bench_submit">Submit displayed PIN</string>
     <string name="pod_bench_confirm">Confirm physical pairing cue</string>

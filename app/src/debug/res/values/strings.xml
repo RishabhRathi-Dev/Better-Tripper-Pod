@@ -2,6 +2,14 @@
 <resources>
     <string name="pod_controls_tab">Pod controls</string>
     <string name="pod_diagnostics_tab">Tests and diagnostics</string>
+    <string name="pod_diagnostics_pod">Pod and display</string>
+    <string name="pod_diagnostics_maps">Maps and driving</string>
+    <string name="pod_diagnostics_bench_summary">Pair and check symbols while parked</string>
+    <string name="pod_diagnostics_log_summary">Review link and reconnect events</string>
+    <string name="pod_diagnostics_display_summary">Preview symbols, Compass, and themes</string>
+    <string name="pod_diagnostics_session_summary">Exercise connection and guidance states</string>
+    <string name="pod_diagnostics_drive_summary">Simulate guidance or replay a route in Maps</string>
+    <string name="pod_diagnostics_maps_summary">Inspect redacted notification cues</string>
     <string name="maps_probe_title">Google Maps probe</string>
     <string name="pod_probe_title">Tripper Pod bench</string>
     <string name="maps_listener_label">Better Tripper Pod Maps probe</string>
@@ -51,6 +59,7 @@
     <string name="guidance_ended">The Maps trip ended.</string>
     <string name="guidance_reattach">Maps guidance was lost. Attach again when a readable turn is available.</string>
     <string name="guidance_current">%1$s in %2$d m</string>
+    <string name="guidance_distance_meters">%1$d m</string>
     <string name="guidance_straight">Straight</string>
     <string name="guidance_left">Left</string>
     <string name="guidance_right">Right</string>

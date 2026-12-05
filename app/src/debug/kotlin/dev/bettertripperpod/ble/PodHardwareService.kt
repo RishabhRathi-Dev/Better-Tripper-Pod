@@ -16,8 +16,11 @@ import android.os.IBinder
 import android.os.SystemClock
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import dev.bettertripperpod.PodBenchActivity
+import dev.bettertripperpod.PodHardwareActivity
 import dev.bettertripperpod.R
 import dev.bettertripperpod.core.maps.MapsTripState
+import dev.bettertripperpod.core.model.Maneuver
 import dev.bettertripperpod.maps.MapsAttachment
 import dev.bettertripperpod.maps.MapsProbe
 import dev.bettertripperpod.maps.TargetMapsApproval
@@ -36,9 +39,10 @@ internal data class PodHardwareState(
     val mirrorArmed: Boolean = false,
     val link: PodBenchTransport.State? = null,
     val status: Int? = null,
+    val benchAvailable: Boolean = false,
 )
 
-/** Debug-only owner of the real remembered connection. Intents cannot carry BLE commands. */
+/** Single foreground lifecycle for the debug bench and Maps link. Intents cannot carry BLE commands. */
 internal class PodHardwareService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private lateinit var transport: PodBenchTransport
@@ -46,8 +50,9 @@ internal class PodHardwareService : Service() {
     private var attachedTrip: Long? = null
     private var permissionWatch: Job? = null
     private var startedBy: String? = null
-    private var running = false
-    private var closing = false
+    private val running get() = startedBy != null
+    private var foreground = false
+    private var latestStartId = 0
 
     private val bluetooth = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -59,13 +64,8 @@ internal class PodHardwareService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        transport = PodBenchTransport(
-            this, ::onLinkState, mode = PodBenchTransport.Mode.MIRROR,
-            mayMirror = { peer, maneuver ->
-                running && attachedTrip != null && MapsProbe.hasNotificationAccess(this) &&
-                    TargetMapsApproval.allows(this, maneuver) && PodHardwareEvidence.allows(this, peer, maneuver)
-            },
-        )
+        transport = PodBenchSession.transport(this)
+        PodBenchSession.observeLink = ::onLinkState
         ContextCompat.registerReceiver(
             this, bluetooth, IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED), ContextCompat.RECEIVER_EXPORTED,
         )
@@ -73,52 +73,122 @@ internal class PodHardwareService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        latestStartId = startId
+        if (intent?.action == PRESENCE && !running && !showForeground(bench = false)) {
+            stopSelfResult(startId)
+            return START_NOT_STICKY
+        }
         when (intent?.action) {
-            STOP -> finishSession(userStop = true)
-            STOP_PRESENCE -> if (startedBy == PRESENCE) finishSession()
-            STOP_FOREGROUND -> if (startedBy == FOREGROUND) finishSession()
-            ARM -> if (running) armTrip() else stopSelf(startId)
-            PAUSE -> if (running) clearTrip(stopAttachment = true) else stopSelf(startId)
-            START, FOREGROUND, PRESENCE -> startConnection(intent)
-            else -> if (!running) stopSelf(startId)
+            STOP -> {
+                requestGeneration++
+                disarmAutomatic(this)
+                finishSession()
+            }
+            STOP_PRESENCE, STOP_FOREGROUND, ARM, PAUSE -> {
+                if (intent.getLongExtra(REQUEST_GENERATION, -1) == requestGeneration) {
+                    when (intent.action) {
+                        STOP_PRESENCE -> if (startedBy == PRESENCE) finishSession()
+                        STOP_FOREGROUND -> if (startedBy == FOREGROUND) finishSession()
+                        ARM -> if (updates.value.active) armTrip()
+                        PAUSE -> if (updates.value.active) clearTrip(stopAttachment = true)
+                    }
+                }
+            }
+            BENCH, START, FOREGROUND, PRESENCE -> {
+                if (intent.getLongExtra(REQUEST_GENERATION, -1) == requestGeneration) {
+                    if (intent.action == BENCH) startBench(intent.getBooleanExtra(BENCH_RECONNECT, false))
+                    else startConnection(intent)
+                }
+            }
+        }
+        if (!running) {
+            removeForeground()
+            stopSelfResult(startId)
         }
         return START_NOT_STICKY
     }
 
-    private fun startConnection(intent: Intent) {
-        if (running || closing) return
-        if (PodBenchSession.inUse) {
-            finishSession(R.string.pod_hardware_bench_in_use)
+    private fun startBench(reconnect: Boolean) {
+        if (running) {
+            if (reconnect && transport.handoffToBench() && running) {
+                startedBy = BENCH
+                clearTrip(stopAttachment = true)
+                updates.value = updates.value.copy(status = null)
+                refreshNotification()
+            }
             return
         }
+        if (!promote(BENCH)) {
+            transport.stop(getString(R.string.pod_bench_service_start_failed), PodBenchTransport.Phase.ERROR)
+            return
+        }
+        updates.value = PodHardwareState()
+        transport.startBench(reconnect)
+        val phase = PodBenchSession.state.value?.phase
+        if (running && (phase == null || phase == PodBenchTransport.Phase.IDLE || phase == PodBenchTransport.Phase.ERROR)) {
+            finishSession(linkClosed = true)
+        }
+    }
+
+    private fun startConnection(intent: Intent) {
+        val action = checkNotNull(intent.action)
+        if (running && (action != START || startedBy != BENCH)) return
         val verifiedPeer = PodHardwareEvidence.verifiedPeer(this)
         if (!nearbyGranted(this) || verifiedPeer == null) {
-            finishSession(R.string.pod_hardware_setup_needed)
+            updates.value = updates.value.copy(status = R.string.pod_hardware_setup_needed)
             return
         }
-        val eventPeer = if (intent.action == PRESENCE) validatePresence(intent) else null
-        if ((intent.action == PRESENCE && eventPeer == null) ||
-            (intent.action == FOREGROUND && !PodHardwareEvidence.foregroundEnabled(this))
+        if (running) {
+            connection = ++nextConnection
+            if (transport.handoffToMirror(connection, verifiedPeer, ::mayMirror)) {
+                if (running) {
+                    startedBy = START
+                    refreshNotification()
+                }
+            } else if (running) {
+                updates.value = updates.value.copy(status = R.string.pod_hardware_bench_in_use)
+            }
+            return
+        }
+        val eventPeer = if (action == PRESENCE) validatePresence(intent) else null
+        if ((action == PRESENCE && eventPeer == null) ||
+            (action == FOREGROUND && !PodHardwareEvidence.foregroundEnabled(this))
         ) {
-            finishSession()
             return
         }
-        try {
-            ServiceCompat.startForeground(this, NOTIFICATION_ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
-        } catch (_: SecurityException) {
-            finishSession(R.string.pod_hardware_start_failed)
-            return
-        } catch (_: IllegalStateException) {
-            finishSession(R.string.pod_hardware_start_failed)
+        if (!promote(action)) {
+            updates.value = PodHardwareState(status = R.string.pod_hardware_start_failed)
             return
         }
-        running = true
-        startedBy = intent.action
         connection = ++nextConnection
         updates.value = PodHardwareState(active = true)
-        if (!transport.startRemembered(connection, presentPeer = eventPeer, expectedPeer = verifiedPeer)) {
-            finishSession(preserveLink = true)
+        transport.startRemembered(connection, presentPeer = eventPeer, expectedPeer = verifiedPeer, mayMirror = ::mayMirror)
+    }
+
+    private fun mayMirror(peer: String, maneuver: Maneuver): Boolean =
+        running && attachedTrip != null && MapsProbe.hasNotificationAccess(this) &&
+            TargetMapsApproval.allows(this, maneuver) && PodHardwareEvidence.allows(this, peer, maneuver)
+
+    private fun promote(action: String): Boolean {
+        if (!foreground && !showForeground(bench = action == BENCH)) return false
+        startedBy = action
+        activeService = this
+        return true
+    }
+
+    private fun showForeground(bench: Boolean): Boolean {
+        try {
+            ServiceCompat.startForeground(
+                this, NOTIFICATION_ID, notification(bench = bench),
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE,
+            )
+        } catch (_: SecurityException) {
+            return false
+        } catch (_: IllegalStateException) {
+            return false
         }
+        foreground = true
+        return true
     }
 
     private fun validatePresence(intent: Intent): String? {
@@ -183,45 +253,59 @@ internal class PodHardwareService : Service() {
     }
 
     private fun onLinkState(link: PodBenchTransport.State) {
-        if (closing) return
-        updates.value = updates.value.copy(link = link)
-        if (running) {
-            when (link.phase) {
-                PodBenchTransport.Phase.IDLE -> finishSession(preserveLink = true)
-                PodBenchTransport.Phase.ERROR -> finishSession(preserveLink = true)
-                else -> Unit
+        if (!running) return
+        val bench = link.mode == PodBenchTransport.Mode.BENCH
+        when (link.phase) {
+            PodBenchTransport.Phase.IDLE, PodBenchTransport.Phase.ERROR ->
+                finishSession(linkClosed = true, lastLink = link.takeUnless { bench })
+            else -> {
+                updates.value = if (bench) {
+                    PodHardwareState(
+                        benchAvailable = link.canUseActiveConnection && PodHardwareEvidence.verifiedPeer(this) != null,
+                        status = updates.value.status,
+                    )
+                } else {
+                    updates.value.copy(
+                        active = true,
+                        link = link,
+                        benchAvailable = false,
+                        status = updates.value.status.takeUnless { startedBy == BENCH },
+                    )
+                }
             }
         }
     }
 
-    private fun finishSession(status: Int? = null, userStop: Boolean = false, preserveLink: Boolean = false) {
-        if (closing) return
-        closing = true
-        if (userStop) disarmAutomatic(this)
-        val lastLink = updates.value.link.takeIf { preserveLink }
-        running = false
-        transport.stop()
+    private fun finishSession(linkClosed: Boolean = false, lastLink: PodBenchTransport.State? = null) {
+        if (!running) return
+        startedBy = null
+        activeService = null
+        if (!linkClosed) transport.stop()
         clearTrip(stopAttachment = true)
-        updates.value = PodHardwareState(link = lastLink, status = status)
+        updates.value = PodHardwareState(link = lastLink)
+        removeForeground()
+        stopSelfResult(latestStartId)
+    }
+
+    private fun removeForeground() {
+        if (!foreground) return
+        foreground = false
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
-        stopSelf()
     }
 
     override fun onDestroy() {
         unregisterReceiver(bluetooth)
+        finishSession()
+        PodBenchSession.observeLink = null
         scope.cancel()
-        if (!closing) {
-            closing = true
-            val wasArmed = attachedTrip != null
-            attachedTrip = null
-            transport.stop()
-            if (wasArmed) MapsAttachment.stop()
-            updates.value = PodHardwareState()
-        }
         super.onDestroy()
     }
 
-    private fun notification(): Notification {
+    private fun refreshNotification() {
+        runCatching { getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification(bench = startedBy == BENCH)) }
+    }
+
+    private fun notification(bench: Boolean): Notification {
         val manager = getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(NotificationChannel(
             CHANNEL, getString(R.string.pod_hardware_title), NotificationManager.IMPORTANCE_LOW,
@@ -232,10 +316,15 @@ internal class PodHardwareService : Service() {
         val stop = PendingIntent.getService(
             this, 0, Intent(this, PodHardwareService::class.java).setAction(STOP), PendingIntent.FLAG_IMMUTABLE,
         )
+        val screen = if (bench) PodBenchActivity::class.java else PodHardwareActivity::class.java
+        val open = PendingIntent.getActivity(this, 0, Intent(this, screen).apply {
+            addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        }, PendingIntent.FLAG_IMMUTABLE)
         return Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_launcher)
-            .setContentTitle(getString(R.string.pod_hardware_title))
-            .setContentText(getString(R.string.pod_hardware_running))
+            .setContentTitle(getString(if (bench) R.string.pod_bench_service_title else R.string.pod_hardware_title))
+            .setContentText(getString(if (bench) R.string.pod_bench_service_running else R.string.pod_hardware_running))
+            .setContentIntent(open)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setVisibility(Notification.VISIBILITY_PRIVATE)
@@ -246,6 +335,7 @@ internal class PodHardwareService : Service() {
     companion object {
         private const val CHANNEL = "parked-pod-session"
         private const val NOTIFICATION_ID = 61
+        private const val BENCH = "pod.bench"
         private const val START = "pod.start"
         private const val FOREGROUND = "pod.foreground"
         private const val PRESENCE = "pod.presence"
@@ -254,12 +344,16 @@ internal class PodHardwareService : Service() {
         private const val STOP_FOREGROUND = "pod.stop-foreground"
         private const val ARM = "pod.arm"
         private const val PAUSE = "pod.pause"
+        private const val BENCH_RECONNECT = "reconnect"
+        private const val REQUEST_GENERATION = "requestGeneration"
         private const val PRESENCE_TIME = "observedAt"
         private const val PRESENCE_PEER = "peer"
         private const val PRESENCE_ASSOCIATION = "associationId"
         private const val PRESENCE_EPOCH = "observationEpoch"
         private const val LEGACY_ASSOCIATION = -1
         private var nextConnection = 0L
+        private var requestGeneration = 0L
+        private var activeService: PodHardwareService? = null
         private val updates = MutableStateFlow(PodHardwareState())
         val state = updates.asStateFlow()
 
@@ -269,14 +363,17 @@ internal class PodHardwareService : Service() {
 
         fun start(context: Context) = requestStart(context, Intent(context, PodHardwareService::class.java).setAction(START))
 
+        fun startBench(context: Context, reconnect: Boolean) =
+            requestStart(context, Intent(context, PodHardwareService::class.java).setAction(BENCH).putExtra(BENCH_RECONNECT, reconnect))
+
         fun foreground(context: Context) {
-            if (!state.value.active && !PodBenchSession.inUse && nearbyGranted(context) && PodHardwareEvidence.foregroundEnabled(context)) {
+            if (activeService == null && nearbyGranted(context) && PodHardwareEvidence.foregroundEnabled(context)) {
                 requestStart(context, Intent(context, PodHardwareService::class.java).setAction(FOREGROUND))
             }
         }
 
         fun presence(context: Context, event: PodCompanionPresenceEvent) {
-            if (!event.present || state.value.active || PodBenchSession.inUse || PodHardwareEvidence.presence(context) != event.association ||
+            if (!event.present || activeService != null || !nearbyGranted(context) || PodHardwareEvidence.presence(context) != event.association ||
                 event.observationEpoch != PodCompanionPresence.observationEpoch
             ) return
             requestStart(context, Intent(context, PodHardwareService::class.java).setAction(PRESENCE)
@@ -287,8 +384,9 @@ internal class PodHardwareService : Service() {
         }
 
         fun stop(context: Context) {
+            requestGeneration++
             disarmAutomatic(context)
-            if (state.value.active) command(context, STOP)
+            activeService?.finishSession()
         }
 
         fun arm(context: Context) = command(context, ARM)
@@ -296,7 +394,7 @@ internal class PodHardwareService : Service() {
         fun stopPresenceConnection(context: Context) = command(context, STOP_PRESENCE)
         fun stopForegroundConnection(context: Context) = command(context, STOP_FOREGROUND)
 
-        fun forgetEvidence(context: Context) {
+        fun forgetEvidence(context: Context, stopSession: Boolean = true) {
             val peer = PodHardwareEvidence.verifiedPeer(context)
             val association = PodHardwareEvidence.disarmPresence(context)
                 ?: peer?.let { PodCompanionPresence.currentAssociation(context, it) }
@@ -305,7 +403,10 @@ internal class PodHardwareService : Service() {
                 PodCompanionPresence.forget(context, it)
             }
             PodHardwareEvidence.clear(context)
-            if (state.value.active) command(context, STOP)
+            if (stopSession) {
+                requestGeneration++
+                activeService?.finishSession()
+            }
         }
 
         private fun disarmAutomatic(context: Context) {
@@ -314,17 +415,31 @@ internal class PodHardwareService : Service() {
         }
 
         private fun requestStart(context: Context, intent: Intent) {
+            intent.putExtra(REQUEST_GENERATION, requestGeneration)
             try {
-                ContextCompat.startForegroundService(context, intent)
+                if (intent.action == PRESENCE) ContextCompat.startForegroundService(context, intent) else context.startService(intent)
             } catch (_: IllegalStateException) {
-                updates.value = PodHardwareState(status = R.string.pod_hardware_start_failed)
+                startFailed(context, intent.action)
             } catch (_: SecurityException) {
-                updates.value = PodHardwareState(status = R.string.pod_hardware_start_failed)
+                startFailed(context, intent.action)
+            }
+        }
+
+        private fun startFailed(context: Context, action: String?) {
+            if (action == BENCH && activeService == null) {
+                PodBenchSession.transport(context).stop(
+                    context.getString(R.string.pod_bench_service_start_failed), PodBenchTransport.Phase.ERROR,
+                )
+            } else {
+                updates.value = updates.value.copy(status = R.string.pod_hardware_start_failed)
             }
         }
 
         private fun command(context: Context, action: String) {
-            if (state.value.active) context.startService(Intent(context, PodHardwareService::class.java).setAction(action))
+            if (activeService != null) {
+                context.startService(Intent(context, PodHardwareService::class.java).setAction(action)
+                    .putExtra(REQUEST_GENERATION, requestGeneration))
+            }
         }
     }
 }

@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -33,6 +35,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.PlatformTextInputMethodRequest
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.bettertripperpod.R
 
@@ -69,6 +72,8 @@ internal fun AppScreen(
     onBack: (() -> Unit)? = null,
     scrollState: ScrollState = rememberScrollState(),
     fixedHeader: (@Composable () -> Unit)? = null,
+    titleIcon: (@Composable () -> Unit)? = null,
+    actions: @Composable RowScope.() -> Unit = {},
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Scaffold(
@@ -76,7 +81,15 @@ internal fun AppScreen(
         topBar = {
             Column {
                 TopAppBar(
-                    title = { Text(title) },
+                    title = {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            titleIcon?.invoke()
+                            Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                        }
+                    },
                     navigationIcon = {
                         if (onBack != null) {
                             IconButton(onClick = onBack) {
@@ -84,6 +97,7 @@ internal fun AppScreen(
                             }
                         }
                     },
+                    actions = actions,
                 )
                 fixedHeader?.invoke()
             }
@@ -95,7 +109,7 @@ internal fun AppScreen(
         ) {
             Column(
                 modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth()
-                    .verticalScroll(scrollState).padding(horizontal = 24.dp, vertical = 20.dp),
+                    .verticalScroll(scrollState).padding(horizontal = 20.dp, vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 content = content,
             )

@@ -230,12 +230,15 @@ def require_turn(probe, name, streets, arrow, minimum, maximum, generation=None,
 
     def matches():
         nonlocal latest
-        screen = probe.call("screen")
-        active = navigation(probe.call("snapshot"))
-        latest = f"banner streets {screen['bannerStreets']}, distances {screen['bannerDistancesMeters']}"
-        if not screen["foregroundMaps"] or not streets.intersection(screen["bannerStreets"]):
-            return False
-        for item in active:
+        banner_distances = None
+        latest = "screen-off notification comparison"
+        if streets is not None:
+            screen = probe.call("screen")
+            banner_distances = screen["bannerDistancesMeters"]
+            latest = f"banner streets {screen['bannerStreets']}, distances {banner_distances}"
+            if not screen["foregroundMaps"] or not streets.intersection(screen["bannerStreets"]):
+                return False
+        for item in navigation(probe.call("snapshot")):
             step = next((int(match[1]) for field in item["details"] if (match := TITLE.match(field))), None)
             trip = next((int(match[1]) for field in item["details"] if (match := SUBTEXT.match(field))), None)
             fingerprint = item.get("bitmapFingerprint")
@@ -244,7 +247,7 @@ def require_turn(probe, name, streets, arrow, minimum, maximum, generation=None,
                 fingerprint == ARROWS[arrow]
                 and step is not None and minimum <= step <= maximum
                 and (not require_trip_summary or (trip is not None and trip > step))
-                and any(abs(step - visible) <= 1 for visible in screen["bannerDistancesMeters"])
+                and (banner_distances is None or any(abs(step - visible) <= 1 for visible in banner_distances))
             ):
                 if generation is not None:
                     mirror = probe.call("mirror")
@@ -352,6 +355,7 @@ def run_maps(emulator, probe):
     try:
         emulator.key("KEYCODE_SLEEP")
         emulator.drive(direct, 65, 260, hold=5)
+        require_turn(probe, "screen-off 47th Avenue guidance", None, "left", 350, 700, generation)
         if "mWakefulness=Asleep" not in emulator.shell("dumpsys", "power"):
             raise DrivingFailure("The emulator display did not stay asleep.")
         asleep = probe.call("status")
@@ -366,12 +370,7 @@ def run_maps(emulator, probe):
         )
     ):
         raise DrivingFailure("No new Maps navigation callback was recorded while the display was asleep.")
-    if not (
-        asleep_mirror["revision"] > before_sleep["revision"]
-        and isinstance(asleep_mirror["distanceMeters"], int)
-        and 350 <= asleep_mirror["distanceMeters"] <= 700
-        and mirror_matches(asleep_mirror, generation, "left", asleep_mirror["distanceMeters"])
-    ):
+    if asleep_mirror["revision"] <= before_sleep["revision"]:
         raise DrivingFailure(f"The fake display did not accept the new left turn while asleep: {asleep_mirror}")
     log("PASS fresh screen-off navigation callbacks and fake display update")
     require_turn(probe, "attached 47th Avenue turn", {"47th"}, "left", 350, 700, generation)

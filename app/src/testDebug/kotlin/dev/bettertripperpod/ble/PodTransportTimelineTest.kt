@@ -28,16 +28,16 @@ class PodTransportTimelineTest {
                 code = 19,
                 lastSubmittedWrite = PodWriteCategory.KEEPALIVE,
                 confirmedWrites = PodWriteAges(
-                    PodWriteAge(PodWriteCategory.KEEPALIVE, 318),
-                    PodWriteAge(PodWriteCategory.TEST_DISPLAY, 8_109),
+                    PodWriteAge(PodWriteCategory.KEEPALIVE, 1_165),
+                    PodWriteAge(PodWriteCategory.TEST_DISPLAY, 5_305),
                 ),
             )
         val plannedEnd = benchEvent(93_000, PodTransportEvent.BENCH_LIMIT).copy(durationMillis = 90_000)
 
         assertEquals(
             "+22.041 s · Setup and tests · ready · Android reported the link disconnected · Android status 19" +
-                " · Last submitted write: keepalive · Last Android-confirmed write: keepalive (0.318 s ago)" +
-                " · Last Android-confirmed display: test display (8.109 s ago)",
+                " · Last submitted write: keepalive · Last Android-confirmed write: keepalive (1.165 s ago)" +
+                " · Last Android-confirmed display: test display (5.305 s ago)",
             disconnect.displayLine(),
         )
         assertTrue(plannedEnd.displayLine().contains("Bench closed after its planned time limit · 90 s"))

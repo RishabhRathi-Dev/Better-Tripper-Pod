@@ -58,6 +58,14 @@ The broader protocol tables are reference material. They do not authorize extra 
 
 Leaving the visible bench clears samples. Library frames and night reference frames cannot qualify a glyph for mirroring.
 
+The parked build uses one foreground service and one transport for bench and
+navigation. An explicit switch can transfer display control on the same ready,
+verified remembered link. Clear the former mode's pending display and let a
+submitted operation finish under its original write scope. Recheck the new
+mode and its normal eligibility gates before its first write. Stop ends the
+shared connection and cancels recovery. Selecting another Pod requires a new
+session.
+
 Expand a device profile only after reviewing the exact fields, adding positive and rejection fixtures, and observing the behavior on the target Pod. Evidence for one available icon does not extend to other icons or to both icon slots. Additional symbols require verified Maps signals and Pod renderings. A numbered roundabout also needs a known direction family and an exit from 1 to 9. Unknown or conflicting values cannot become a different maneuver. Radar, experimental screens, and populated optional fields remain disabled until their individual sources and layouts are verified.
 
 Treat live compass as a separate typed operation with its own frame template and profile capability, although it shares `10 11` with navigation. It can send only on a ready connection with an enabled idle compass and a fresh, trustworthy heading. Pending navigation, unreadable guidance, rerouting, or a stopover during a route do not qualify as idle. Suspend compass when navigation is armed, and stop refreshing it when heading quality fails. A location-based compass needs separate user consent, permission review, a supported service start path, and tests of transitions and the clock fallback. Live manual or time-change clock sync also requires phase validation before enabling it.

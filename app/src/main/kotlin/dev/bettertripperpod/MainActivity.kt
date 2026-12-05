@@ -9,9 +9,12 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardActions
@@ -21,8 +24,11 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -70,7 +76,7 @@ class MainActivity : ComponentActivity() {
                     )
                 } else {
                     VariantHome(this@MainActivity) {
-                        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                             VariantGuidance(this@MainActivity)
                             DestinationActions(
                                 state = state,
@@ -80,9 +86,7 @@ class MainActivity : ComponentActivity() {
                                 onStart = ::startNavigation,
                                 onPlanRoute = { model.setEditingRoute(true) },
                             )
-                            HorizontalDivider()
                             VariantPodStatus()
-                            AppearanceButton()
                         }
                     }
                 }
@@ -147,44 +151,58 @@ private fun DestinationActions(
     onStart: () -> Unit,
     onPlanRoute: () -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(
-            text = stringResource(R.string.navigation_heading),
-            style = MaterialTheme.typography.headlineSmall,
-            modifier = Modifier.semantics { heading() },
-        )
-        Text(stringResource(R.string.navigation_description))
-        val error = state.errorMessage
-        OutlinedTextField(
-            value = state.query,
-            onValueChange = onQueryChange,
-            label = { Text(stringResource(R.string.destination_label)) },
-            isError = error != null,
-            supportingText = if (error != null) ({ Text(stringResource(error)) }) else null,
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { onSearch() }),
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Button(onClick = onSearch, modifier = Modifier.fillMaxWidth()) {
-            Text(stringResource(R.string.search_maps))
-        }
-        HorizontalDivider()
-        SectionTitle(stringResource(R.string.direct_navigation_heading))
-        Text(stringResource(R.string.direct_navigation_description))
-        TravelModeChoices(state.mode, onModeChange)
-        OutlinedButton(onClick = onStart, modifier = Modifier.fillMaxWidth()) {
-            Text(stringResource(R.string.launch_maps))
-        }
-        OutlinedButton(onClick = onPlanRoute, modifier = Modifier.fillMaxWidth()) {
-            Text(stringResource(R.string.route_editor_title))
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            SectionTitle(stringResource(R.string.navigation_heading))
+            val error = state.errorMessage
+            OutlinedTextField(
+                value = state.query,
+                onValueChange = onQueryChange,
+                label = { Text(stringResource(R.string.destination_label)) },
+                isError = error != null,
+                supportingText = if (error != null) ({ Text(stringResource(error)) }) else null,
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { onSearch() }),
+                modifier = Modifier.fillMaxWidth(),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = MaterialTheme.colorScheme.surface,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                    errorContainerColor = MaterialTheme.colorScheme.surface,
+                ),
+            )
+            Button(onClick = onSearch, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.search_maps))
+            }
+            HorizontalDivider(Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outline.copy(alpha = 0.28f))
+            SectionTitle(stringResource(R.string.direct_navigation_heading))
+            Text(
+                stringResource(R.string.direct_navigation_description),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            TravelModeChoices(state.mode, onModeChange)
+            OutlinedButton(onClick = onStart, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.launch_maps))
+            }
+            TextButton(onClick = onPlanRoute, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.route_editor_title))
+            }
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun TravelModeChoices(mode: MapsTravelMode, onModeChange: (MapsTravelMode) -> Unit) {
-    Column(Modifier.selectableGroup()) {
+    FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
         TravelModeOption(stringResource(R.string.driving), mode == MapsTravelMode.Driving) {
             onModeChange(MapsTravelMode.Driving)
         }
@@ -197,7 +215,7 @@ internal fun TravelModeChoices(mode: MapsTravelMode, onModeChange: (MapsTravelMo
 @Composable
 private fun TravelModeOption(label: String, selected: Boolean, onClick: () -> Unit) {
     Row(
-        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(
+        modifier = Modifier.heightIn(min = 48.dp).selectable(
             selected = selected,
             onClick = onClick,
             role = Role.RadioButton,

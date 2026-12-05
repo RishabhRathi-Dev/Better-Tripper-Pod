@@ -11,10 +11,15 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -23,11 +28,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.bettertripperpod.ble.PodAssociationResult
+import dev.bettertripperpod.ble.PodBenchSession
 import dev.bettertripperpod.ble.PodBenchTransport
 import dev.bettertripperpod.ble.PodCompanionPresence
 import dev.bettertripperpod.ble.PodHardwareEvidence
@@ -59,22 +63,26 @@ class PodHardwareActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             val hardware by PodHardwareService.state.collectAsStateWithLifecycle()
+            val bench by PodBenchSession.state.collectAsStateWithLifecycle()
             val maps by MapsAttachment.state.collectAsStateWithLifecycle()
             AppTheme {
                 AppScreen(title = stringResource(R.string.pod_hardware_title), onBack = ::finish) {
                     val link = hardware.link
                     val ready = hardware.active && link?.phase == PodBenchTransport.Phase.READY
-                    SectionTitle(stringResource(R.string.pod_hardware_connection_heading))
-                    Text(
-                        text = when {
-                            ready -> stringResource(R.string.pod_hardware_connected)
-                            hardware.active && link?.phase == PodBenchTransport.Phase.RETRY_WAIT ->
-                                stringResource(R.string.pod_hardware_reconnecting)
-                            hardware.active -> stringResource(R.string.pod_hardware_connecting)
-                            else -> stringResource(R.string.pod_hardware_disconnected)
-                        },
-                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                    )
+                    val phase = if (hardware.active) link?.phase else bench?.phase
+                    val signal = phase?.connectionSignal() ?: if (hardware.active) ConnectionSignal.BUSY else ConnectionSignal.IDLE
+                    val benchActive = !hardware.active && bench != null &&
+                        phase != PodBenchTransport.Phase.IDLE && phase != PodBenchTransport.Phase.ERROR
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = MaterialTheme.shapes.large,
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                    ) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SectionTitle(stringResource(R.string.pod_hardware_connection_heading))
+                            ConnectionReadout(connectionLabel(hardware, bench), signal)
+                        }
+                    }
                     if (!hardware.active && link?.phase == PodBenchTransport.Phase.ERROR) Text(link.message)
                     hardware.status?.takeUnless { it == R.string.pod_hardware_turn_needed }?.let { Text(stringResource(it)) }
                     if (!nearby) {
@@ -89,11 +97,22 @@ class PodHardwareActivity : ComponentActivity() {
                             modifier = Modifier.fillMaxWidth(),
                         ) { Text(stringResource(R.string.pod_hardware_setup)) }
                     } else if (!hardware.active) {
-                        Button(
-                            onClick = { PodHardwareService.start(this@PodHardwareActivity) },
-                            enabled = nearby,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) { Text(stringResource(R.string.pod_hardware_connect)) }
+                        if (benchActive && !hardware.benchAvailable) {
+                            Text(stringResource(R.string.pod_hardware_bench_in_use))
+                            HardwareButton(R.string.pod_probe_title) {
+                                startActivity(Intent(this@PodHardwareActivity, PodBenchActivity::class.java))
+                            }
+                        } else {
+                            Button(
+                                onClick = { PodHardwareService.start(this@PodHardwareActivity) },
+                                enabled = nearby,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(stringResource(
+                                    if (hardware.benchAvailable) R.string.pod_hardware_use_connected else R.string.pod_hardware_connect,
+                                ))
+                            }
+                        }
                     } else {
                         HardwareButton(R.string.pod_hardware_stop) {
                             PodHardwareService.stop(this@PodHardwareActivity)

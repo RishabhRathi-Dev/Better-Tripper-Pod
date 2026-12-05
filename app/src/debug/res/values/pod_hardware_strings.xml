@@ -1,16 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="pod_hardware_bench_in_use">The bench is using the Pod. Open the bench to continue testing or stop its connection before starting Maps guidance.</string>
+    <string name="pod_hardware_bench_in_use">Finish bench setup before using the Pod for navigation. Stop from the bench if you need to change Pods.</string>
     <string name="pod_hardware_title">Tripper Pod controls</string>
     <string name="pod_hardware_open">Open Pod controls</string>
     <string name="pod_hardware_connection_heading">Pod connection</string>
     <string name="pod_hardware_connected">Pod connected</string>
+    <string name="pod_hardware_bench_connected">Pod connected for bench testing</string>
+    <string name="pod_hardware_bench_setup">Bench setup in progress</string>
     <string name="pod_hardware_connecting">Connecting to your Pod…</string>
     <string name="pod_hardware_reconnecting">Reconnecting to your Pod…</string>
     <string name="pod_hardware_disconnected">Pod disconnected</string>
     <string name="pod_hardware_setup_needed">While parked, pair your Pod and confirm a sample once to use Maps guidance.</string>
     <string name="pod_hardware_setup">Set up your Pod</string>
     <string name="pod_hardware_connect">Connect to Pod</string>
+    <string name="pod_hardware_use_connected">Use connected Pod for navigation</string>
     <string name="pod_hardware_arm">Send Maps guidance to Pod</string>
     <string name="pod_hardware_pause">Stop Pod guidance</string>
     <string name="pod_hardware_stop">Stop Pod connection</string>

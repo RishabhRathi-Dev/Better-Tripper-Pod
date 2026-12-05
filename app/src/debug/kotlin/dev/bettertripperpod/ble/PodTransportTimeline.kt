@@ -10,6 +10,7 @@ internal enum class PodTransportEvent(val label: String) {
     PHASE("Phase changed"),
     BENCH_LINK("Bench setup started with a time limit"),
     BENCH_RECONNECT_REQUESTED("Remembered bench reconnection requested"),
+    MODE_HANDOFF("Changed controls on the same Pod link"),
     CONNECTED("Android reported the link connected"),
     DISCONNECTED("Android reported the link disconnected"),
     LINK_ERROR("Android reported a connection error"),

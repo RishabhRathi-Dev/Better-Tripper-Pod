@@ -14,7 +14,7 @@ import dev.bettertripperpod.ui.AppScreen
 
 @Composable
 internal fun VariantHome(activity: Activity, podContent: @Composable ColumnScope.() -> Unit) {
-    AppScreen(title = stringResource(R.string.app_name), content = podContent)
+    AppScreen(title = stringResource(R.string.app_name), actions = { AppearanceAction() }, content = podContent)
 }
 
 @Composable

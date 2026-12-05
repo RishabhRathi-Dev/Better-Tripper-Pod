@@ -5,6 +5,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -18,16 +19,20 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import dev.bettertripperpod.ui.AppAppearancePreferences
 import dev.bettertripperpod.ui.AppPalette
@@ -76,13 +81,18 @@ class AppearanceActivity : ComponentActivity() {
 }
 
 @Composable
-internal fun AppearanceButton() {
+internal fun AppearanceAction() {
     val context = LocalContext.current
-    OutlinedButton(
+    val label = stringResource(R.string.appearance_title)
+    val color = MaterialTheme.colorScheme.onSurface
+    IconButton(
         onClick = { context.startActivity(Intent(context, AppearanceActivity::class.java)) },
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.semantics { contentDescription = label },
     ) {
-        Text(stringResource(R.string.appearance_title))
+        Canvas(Modifier.size(20.dp)) {
+            drawArc(color, -90f, 180f, useCenter = true)
+            drawCircle(color, style = Stroke(1.6.dp.toPx()))
+        }
     }
 }
 

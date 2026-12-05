@@ -102,6 +102,12 @@ Both inspirations resend active navigation and Compass screens about every two s
 
 Keep screen-refresh and firmware-keepalive schedules separate. A keepalive leaves the screen's refresh deadline unchanged. When an active screen must return to the native clock, clear the pending display frame, stop the screen refresh, and let the observed watchdog path run if required by the target profile. After a connection has reached ready, recover the same Pod with bounded scans and increasing delays up to 60 seconds. Each new GATT connection verifies the profile and returns to clock readiness until fresh eligible guidance or a new sample is available. A user Stop cancels this recovery. Revoking Notification access disarms Maps guidance and leaves the Pod connection in clock mode. A transient listener disconnect with permission still granted invalidates guidance and allows reconciliation in the same armed session. Nearby permission loss or Bluetooth off cancels transport attempts and closes the link. [Upstream watchdog observations](https://github.com/jnsdias/wazetripper/blob/7c4235d5c4de5a1a60aa74ea6ece0c06e9ffab07/docs/PROTOCOL.md#41-other-screens-and-commands)
 
+In the earlier parked trace, Android reported disconnect status `19` 5.305 s
+after the last display-write callback and 1.165 s after a successful keepalive
+callback. The timing is consistent with a separate display watchdog. An
+Android callback for a write without response records Android-side completion.
+Observe the Pod itself to confirm rendering and the clock transition.
+
 ### Display, clock, and appearance stages
 
 The initial bridge sends only allowlisted navigation and uses native clock readiness when no screen is eligible. A later Compass operation needs a separately tested profile and the exact [Compass template](pod-resources.md#compass-symbols). Prioritize valid navigation over Compass. Permit Compass only in confirmed idle mode with a trustworthy heading. A pending route, reroute, unreadable notification, or stopover does not enable it. Clear the previous display snapshot when the mode or input eligibility changes so queued navigation cannot replace Compass and queued Compass cannot replace navigation. Refresh either eligible screen on the same schedule. Clock mode issues no display frames.
@@ -119,15 +125,17 @@ When backed by profile tests, **Follow app**, **Day**, and **Night** pick byte `
    physical display and confirm the observed pairing cue.
 2. Run a sample and confirm the matching glyph and 167 m on the Pod. The app
    binds that evidence to the remembered device and Android build. Only those
-   day-mode baseline glyphs can be mirrored by the parked test build. Tap
-   **Stop bench** before leaving the bench to release its connection.
+   day-mode baseline glyphs can be mirrored by the parked test build. After
+   first pairing, tap **Stop bench**, then **Reconnect remembered Pod** to
+   complete the remembered setup before switching to Maps.
 3. Open **Tests and diagnostics → Google Maps probe**, grant Notification access, and
    start the probe before Maps begins guidance. While parked, compare a fresh
    **Review supported turn** result with Maps. Confirm only matching arrow and
    step distance. Repeat each supported glyph on the current Maps setup.
-4. From the launcher, tap **Open Pod controls**, **Connect to Pod**, then
-   **Attach current Maps trip** and **Send Maps guidance to Pod**. Check the
-   initial display, callback gaps, link loss,
+4. From the launcher, tap **Open Pod controls**, then **Use connected Pod for
+   navigation** or **Connect to Pod**. Tap **Attach
+   current Maps trip** and **Send Maps guidance to Pod**. Check the initial
+   display, callback gaps, link loss,
    stopovers, screen lock, the native clock, and Maps audio. Stop from the
    activity or silent session notification.
 5. Check the two optional connection triggers separately. The foreground path
@@ -143,7 +151,9 @@ mode, and expanded glyphs remain outside the live navigation write allowlist.
 The parked symbol library uses fixed typed reference frames for documented
 maneuvers, roundabout exits, lane cues, and Compass headings. The bench checks
 the exact frame on the selected link and uses the same pacing and callback
-guard. The four daytime rendering confirmations remain separate from the
+guard. Record the 66 choices as four baseline daytime symbols, 50 large
+symbols, two lane cues, eight daytime Compass headings, and two night
+references. The four rendering confirmations remain separate from the
 library. Undefined selectors and indicators without a verified frame layout
 stay outside the library.
 On a fresh remembered bench connection, **Sync native clock once** can test one
@@ -155,12 +165,20 @@ on the physical path until that extra clock phase is verified on the Pod.
 
 The bench refreshes the selected sample while the bench is visible. Choose
 another sample to replace it or tap **Clear sample** to return to clock mode.
-Setup is limited to 90 seconds. Ready bench and live connections have no
-session timer. Both hold the selected Pod in an Android foreground session.
+Bench setup is limited to 90 seconds. Ready bench and live connections have no
+session timer. One connected-device foreground service owns the selected link.
 The Pod may close its Bluetooth link a few seconds after display refresh stops.
-The app keeps trying the same Pod, with pauses between scan windows. **Stop
-bench** and **Stop Pod connection** cancel the applicable session. Stop the
-bench before starting a separate Maps connection.
+The app keeps trying the same Pod, with 15-second scan windows and retry delays
+capped at 60 seconds. **Stop bench** and **Stop Pod connection** cancel the
+connection and recovery.
+
+An explicit mode switch can keep a ready, verified remembered link to the same
+Pod. The old mode's pending display is discarded and one submitted write may
+finish before the new mode can write. Entering navigation starts with Pod
+guidance off. Returning to the visible bench disarms live output and requires a
+new sample selection. A mode switch may coincide with the firmware watchdog
+when the old screen's refresh ends. Check the log for mode changes and for
+separate drop and recovery events. Stop before selecting a different Pod.
 
 After a bench drop, **Reconnect remembered Pod** starts one bounded scan for
 the saved Pod and runs the remembered setup on a fresh connection. Start the
@@ -174,6 +192,38 @@ retry. A terminal event shows the most recent write Android confirmed and when
 it last confirmed a display frame. It omits addresses, PINs, raw frames, and
 route details. With ADB connected, `adb logcat -d -v threadtime -s PodConnection:D`
 can recover recent entries even after the app restarts.
+
+### Parked acceptance sequence
+
+The Android 15 emulator verified that a visible scan enters the foreground
+service, Stop releases it, and leaving the bench cancels unconfirmed setup.
+Fake transport checks cover the independent display deadline, in-flight write
+pacing across a mode change, and rejection of late callbacks. The sequence
+below checks the physical link and display.
+
+On December 6, 2026, the signed debug build was installed in place on the
+CPH2401 test phone running Android 14. The installed APK matched the build by
+SHA-256. The parked reconnect and ignition checks are still pending. Record
+the first real drop and recovery in the redacted Pod connection log and
+confirm the native clock on the Pod before marking recovery verified.
+
+Use the signed debug build with the bike parked. Compare what the Pod shows
+with the redacted connection log. Capture the Android build, Maps version,
+and known Pod model and firmware with the results.
+
+| Check | What to observe |
+| --- | --- |
+| Remembered setup and idle | Before any sample, confirm the native clock shows the expected local time. Keep the link idle for at least two minutes. Test the explicit manual sync on a fresh eligible bench connection. |
+| Sustained visible sample | Select a known arrow at 167 m and leave it visible for at least two minutes. Confirm the glyph and distance throughout. Compare the display callback cadence with keepalive callbacks. Repeat for the guarded catalog choices and note each actual glyph, displayed fields, and day or night legibility. |
+| Sample to idle | Clear the sample, then repeat by locking the screen with a sample selected. Check for display refresh ending, the Pod's clock returning, and any same-peer reconnect. Unlock without selecting a sample and confirm the old sample stays cleared. |
+| Maps to idle | Start a verified trip, attach and enable mirroring, then arrive or end it in Maps. Check that the last screen stops refreshing and that the clock returns, with same-peer recovery if the Pod drops the link. While still on a route, lock the phone and verify a fresh turn and its distance reach the Pod. |
+| Same-Pod handoff | From a ready remembered bench link, tap **Use connected Pod for navigation**. Confirm no extra phone-initiated disconnect or setup, then attach, arm, and observe the fresh turn. Open the visible bench, tap **Use connected Pod for bench** and select a new sample. Verify that the old display stops refreshing at each switch. |
+| Ignition and recovery | Turn the bike off and on while the phone is locked. Time the same-Pod recovery. Repeat separately with the Android presence opt-in and the app closed after the association is confirmed. |
+| Stop and change of Pod | Stop during a sample, during live guidance, and during a retry. Check that the companion releases the connection and stays stopped across an ignition cycle. Check that Maps continues on the phone. For another Pod, select and confirm it explicitly on the bench. |
+
+For navigation audio, repeat a short route with Maps alone and with the Pod
+connected. Compare the phone speaker and helmet headset while locked and during
+a retry. Record navigation speech, alerts, and whether output routing changes.
 
 To check for interaction with the Royal Enfield app, keep Bluetooth on and
 force-stop the Royal Enfield app before a parked test. Repeat the same test

@@ -3,6 +3,8 @@ package dev.bettertripperpod.ble
 import dev.bettertripperpod.ble.PodBenchWriteScope.Completion
 import dev.bettertripperpod.ble.PodBenchWriteScope.Completion.Failure
 import dev.bettertripperpod.ble.PodBenchWriteScope.Submission
+import dev.bettertripperpod.core.model.Guidance
+import dev.bettertripperpod.core.model.Maneuver
 import dev.bettertripperpod.core.protocol.PodCodec
 import dev.bettertripperpod.core.protocol.PodCommand
 import dev.bettertripperpod.core.protocol.PodProfile
@@ -124,6 +126,54 @@ class PodBenchWriteScopeTest {
             assertEquals(Submission.BLOCKED, link.send(now = 1_300))
             assertEquals(0, link.platformCalls)
         }
+    }
+
+    @Test
+    fun handingOffAnInFlightSampleRetainsPacingAndDoesNotConfirmAReselection() {
+        val writes = PodBenchWriteScope<PodCommand>(PodProfile.INITIAL).apply { discovered(1_000) }
+        val bench = PodBenchDisplay()
+        val sample = PodCommand.Navigation(Guidance(Maneuver.LEFT, 167))
+        val sampleFrame = PodCodec.encode(sample)
+        val mapsFrame = PodCommand.Navigation(Guidance(Maneuver.LEFT, 320))
+        val sent = mutableListOf<PodCommand>()
+
+        bench.select(sample)
+        assertEquals(Submission.ACCEPTED, writes.submit(sample, sample, sampleFrame, 1_200, bench.refresh.dueAt) {
+            bench.submitted(sample)
+            bench.refresh.submitted(1_200)
+            sent.add(sample)
+        })
+
+        // The request is withdrawn while the same link still awaits the platform callback.
+        bench.select(null)
+        assertEquals(sample, writes.pending?.operation)
+        assertNull(bench.command)
+        bench.select(sample)
+        assertEquals(Completion.Succeeded(sample), writes.complete(1_250, matchesTarget = true, succeeded = true))
+        bench.completed()
+        assertNull(bench.confirmable)
+        assertEquals(1_450L, writes.permittedAt(0))
+
+        val mirror = PodMirrorWriteState(7, "remembered") { _, _ -> true }
+        assertNull(mirror.navigationAt(1_450))
+        assertTrue(mirror.replace(7, mapsFrame.guidance, 3_000, 1_450))
+        assertEquals(Submission.ACCEPTED, writes.submit(mapsFrame, mapsFrame, PodCodec.encode(mapsFrame), 1_450, 0) {
+            sent.add(mapsFrame)
+        })
+        assertEquals(listOf(sample, mapsFrame), sent)
+    }
+
+    @Test
+    fun keepaliveCallbacksDoNotMoveTheActiveScreenRefreshDeadline() {
+        val link = WriteFixture()
+        val display = PodDisplayRefresh()
+        display.submitted(1_500)
+        assertEquals(Submission.ACCEPTED, link.send(now = 3_200))
+        assertEquals(Completion.Succeeded(PodCommand.KeepAlive), link.complete(now = 3_250))
+
+        assertEquals(5_250L, link.writes.keepaliveAt)
+        assertEquals(3_500L, display.dueAt)
+        assertEquals(3_500L, link.writes.permittedAt(display.dueAt))
     }
 
     private class WriteFixture(private val dispatch: () -> Boolean = { true }) {

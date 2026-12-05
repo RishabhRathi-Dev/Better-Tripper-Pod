@@ -36,7 +36,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.bettertripperpod.core.model.GuidanceReading
-import dev.bettertripperpod.core.model.Maneuver
 import dev.bettertripperpod.maps.MAPS_PACKAGE
 import dev.bettertripperpod.maps.MapsLaunchResult
 import dev.bettertripperpod.maps.MapsLauncher
@@ -297,52 +296,17 @@ private fun RouteSimulation() {
         } while (true)
     }
 
-    Text(stringResource(R.string.route_sim_description))
-    TestStatus {
-        Text(
-            stringResource(R.string.route_sim_checkpoint, frame.stepNumber, frame.stepCount, frame.step.title),
-            style = MaterialTheme.typography.titleMedium,
-        )
-        Text(frame.step.detail)
-        frame.mirror.generation?.let { attachment ->
-            Text(stringResource(R.string.route_sim_mirror_attachment, attachment))
-        }
-        Text(stringResource(
-            if (frame.mirror.guidance == null) R.string.route_sim_mirror_cleared else R.string.route_sim_mirror_active,
-        ))
-        val step = frame.step
-        step.tripNumber?.let { trip ->
-            Text(
-                step.source?.let { stringResource(R.string.route_sim_trip_source, trip, it) }
-                    ?: stringResource(R.string.route_sim_trip_no_source, trip),
-            )
-        }
-        step.stepDistance?.let { Text(stringResource(R.string.route_sim_step_distance, it)) }
-        step.tripDistance?.let { Text(stringResource(R.string.route_sim_trip_distance, it)) }
-        when (val reading = step.reading) {
-            is GuidanceReading.Available -> {
-                val maneuver = reading.guidance.maneuver
-                val label = stringResource(
-                    when (maneuver) {
-                        Maneuver.STRAIGHT -> R.string.route_sim_straight
-                        Maneuver.LEFT -> R.string.route_sim_left
-                        Maneuver.RIGHT -> R.string.route_sim_right
-                        Maneuver.DESTINATION -> R.string.route_sim_destination
-                    },
-                )
-                Text(stringResource(R.string.route_sim_parsed, label, reading.guidance.distanceMeters))
-            }
-            is GuidanceReading.Unavailable -> Text(
-                stringResource(R.string.route_sim_unavailable, reading.reason.name.replace('_', ' ')),
-            )
-            null -> Unit
-        }
-        LinearProgressIndicator(
-            progress = { frame.elapsedMillis.toFloat() / DebugRoutePlayback.durationMillis },
-            modifier = Modifier.fillMaxWidth(),
-        )
-        if (frame.finished) Text(stringResource(R.string.route_sim_finished))
-    }
+    SectionTitle(stringResource(R.string.route_sim_checkpoint, frame.stepNumber, frame.stepCount, frame.step.title))
+    ManeuverCard(
+        title = stringResource(R.string.route_sim_guidance),
+        guidance = frame.mirror.guidance,
+        unavailable = stringResource(R.string.route_sim_mirror_cleared),
+    )
+    LinearProgressIndicator(
+        progress = { frame.elapsedMillis.toFloat() / DebugRoutePlayback.durationMillis },
+        modifier = Modifier.fillMaxWidth(),
+    )
+    if (frame.finished) Text(stringResource(R.string.route_sim_finished))
     Button(
         onClick = {
             now = SystemClock.elapsedRealtime()
@@ -389,6 +353,34 @@ private fun RouteSimulation() {
             Text(stringResource(R.string.route_test_reset))
         }
     }
+    TestStatus {
+        Text(frame.step.detail)
+        frame.mirror.generation?.let { attachment ->
+            Text(stringResource(R.string.route_sim_mirror_attachment, attachment))
+        }
+        if (frame.mirror.guidance != null) Text(stringResource(R.string.route_sim_mirror_active))
+        val step = frame.step
+        step.tripNumber?.let { trip ->
+            Text(
+                step.source?.let { stringResource(R.string.route_sim_trip_source, trip, it) }
+                    ?: stringResource(R.string.route_sim_trip_no_source, trip),
+            )
+        }
+        step.stepDistance?.let { Text(stringResource(R.string.route_sim_step_distance, it)) }
+        step.tripDistance?.let { Text(stringResource(R.string.route_sim_trip_distance, it)) }
+        when (val reading = step.reading) {
+            is GuidanceReading.Available -> Text(stringResource(
+                R.string.route_sim_parsed,
+                maneuverLabel(reading.guidance.maneuver),
+                reading.guidance.distanceMeters,
+            ))
+            is GuidanceReading.Unavailable -> Text(
+                stringResource(R.string.route_sim_unavailable, reading.reason.name.replace('_', ' ')),
+            )
+            null -> Unit
+        }
+    }
+    Text(stringResource(R.string.route_sim_description), style = MaterialTheme.typography.bodyMedium)
     OutlinedButton(onClick = { showPlan = !showPlan }, modifier = Modifier.fillMaxWidth()) {
         Text(stringResource(if (showPlan) R.string.route_test_hide_plan else R.string.route_test_show_plan))
     }

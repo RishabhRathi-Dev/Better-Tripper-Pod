@@ -29,6 +29,8 @@ internal class PodBenchWriteScope<Operation : Any>(private val profile: PodProfi
     var lastCompletedAt = 0L
         private set
 
+    val keepaliveAt: Long get() = lastCompletedAt + KEEPALIVE_INTERVAL_MS
+
     private var nextWriteAt = 0L
     private var stopped = false
 
@@ -117,6 +119,57 @@ internal class PodBenchWriteScope<Operation : Any>(private val profile: PodProfi
     private companion object {
         const val WRITE_GAP_MS = 200L
         const val WRITE_TIMEOUT_MS = 2_500L
+        const val KEEPALIVE_INTERVAL_MS = 2_000L
+    }
+}
+
+/** Active displays have their own refresh deadline, independent of keepalive completions. */
+internal class PodDisplayRefresh {
+    var dueAt = 0L
+        private set
+
+    fun reset() {
+        dueAt = 0L
+    }
+
+    fun submitted(now: Long) {
+        dueAt = now + 2_000L
+    }
+}
+
+/** A parked sample remains selectable only for the current visible request. */
+internal class PodBenchDisplay {
+    var command: PodCommand.Display? = null
+        private set
+    val refresh = PodDisplayRefresh()
+    private var submitted: PodCommand.Display? = null
+    var confirmable: Maneuver? = null
+        private set
+    private var recorded = false
+
+    fun select(command: PodCommand.Display?) {
+        this.command = command
+        submitted = null
+        confirmable = null
+        recorded = false
+        refresh.reset()
+    }
+
+    fun submitted(command: PodCommand.Display) {
+        submitted = command
+    }
+
+    fun completed() {
+        val completed = submitted
+        submitted = null
+        if (!recorded && completed == command) {
+            confirmable = (completed as? PodCommand.Navigation)?.guidance?.maneuver
+        }
+    }
+
+    fun recordConfirmedSample() {
+        confirmable = null
+        recorded = true
     }
 }
 

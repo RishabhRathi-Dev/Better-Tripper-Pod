@@ -41,8 +41,6 @@ import java.time.LocalTime
 internal class PodBenchTransport(
     context: Context,
     private val render: (State) -> Unit,
-    private val mode: Mode = Mode.BENCH,
-    private val mayMirror: (peer: String, maneuver: Maneuver) -> Boolean = { _, _ -> false },
     private val recordSample: (peer: String, maneuver: Maneuver) -> Boolean = { _, _ -> false },
     private val onPodRemembered: (peer: String) -> Unit = {},
 ) {
@@ -81,6 +79,8 @@ internal class PodBenchTransport(
         val sampleConfirmable: Maneuver? = null,
         val referenceSampleActive: Boolean = false,
         val referenceClockAvailable: Boolean = false,
+        val mode: Mode = Mode.BENCH,
+        val canUseActiveConnection: Boolean = false,
     )
 
     private class Link(val device: BluetoothDevice, val remembered: Boolean, var stopAt: Long, profile: PodProfile) {
@@ -93,13 +93,9 @@ internal class PodBenchTransport(
         val writes = PodBenchWriteScope<Write>(profile)
         var wakeup: Runnable? = null
         var pendingPin: String? = null
-        var sampleNextAt = 0L
-        var sampleCommand: PodCommand.Display? = null
-        var submittedSample: PodCommand.Display? = null
-        var sampleConfirmable: Maneuver? = null
-        var sampleRecorded = false
+        val benchDisplay = PodBenchDisplay()
         val referenceClock = PodBenchReferenceClock()
-        var mirrorNextAt = 0L
+        val mirrorRefresh = PodDisplayRefresh()
         var receiverWrites = 0
         var readyConfirmed = false
         var readyAt: Long? = null
@@ -126,6 +122,7 @@ internal class PodBenchTransport(
     private val profile = PodProfile.INITIAL
     private val rememberedFile = AtomicFile(File(app.noBackupFilesDir, "bench-pod"))
     private var rememberedAddress: String? = readRememberedAddress()
+    private var mode = Mode.BENCH
     private var scan: ScanCallback? = null
     private var scanner: BluetoothLeScanner? = null
     private var scanDeadline: Runnable? = null
@@ -143,7 +140,7 @@ internal class PodBenchTransport(
 
     fun refresh() {
         val failure = availabilityError()
-        if (failure != null && (scan != null || link != null || devices.isNotEmpty() || mirror != null)) {
+        if (failure != null && (scan != null || link != null || devices.isNotEmpty() || mirror != null || retry != null)) {
             bluetoothUnavailable(failure)
         } else {
             if (mode == Mode.BENCH && link == null && scan == null) rememberedAddress = readRememberedAddress()
@@ -160,12 +157,11 @@ internal class PodBenchTransport(
         visible = false
         if (mode != Mode.BENCH) return
         val active = link
-        active?.sampleConfirmable = null
         active?.referenceClock?.cancelRequest()
         if (heldPeer == null && (scan != null || devices.isNotEmpty() || (active != null && active.phase != Phase.READY))) {
             trace(PodTransportEvent.BENCH_PAUSED)
             stop("Bench setup paused. Scan again to start a new attempt.")
-        } else if (active != null && active.sampleCommand != null) {
+        } else if (active != null && active.benchDisplay.command != null) {
             trace(PodTransportEvent.SAMPLE_PAUSED)
             clearSample(active)
         }
@@ -191,20 +187,31 @@ internal class PodBenchTransport(
         startScan(benchPeer = peer)
     }
 
-    fun startRemembered(sessionGeneration: Long, presentPeer: String? = null, expectedPeer: String? = null): Boolean {
-        if (mode != Mode.MIRROR || sessionGeneration <= latestMirrorGeneration || mirror != null || scan != null || link != null) return false
+    fun startBench(reconnect: Boolean) {
+        mode = Mode.BENCH
+        if (reconnect) reconnectRemembered() else scan()
+    }
+
+    fun startRemembered(
+        sessionGeneration: Long,
+        presentPeer: String?,
+        expectedPeer: String,
+        mayMirror: (String, Maneuver) -> Boolean,
+    ) {
+        if (sessionGeneration <= latestMirrorGeneration || mirror != null || scan != null || link != null) return
+        mode = Mode.MIRROR
         startTimeline()
         val remembered = readRememberedAddress()
         rememberedAddress = remembered
-        if (remembered == null || (expectedPeer != null && expectedPeer != remembered) ||
+        if (remembered == null || expectedPeer != remembered ||
             (presentPeer != null && presentPeer != remembered)
         ) {
             fail("The selected Pod has no confirmed remembered setup")
-            return false
+            return
         }
         if (!acquireLease()) {
             fail("Another Pod session is active")
-            return false
+            return
         }
         val session = PodMirrorWriteState(sessionGeneration, remembered, allowScanRetry = presentPeer == null, mayMirror = mayMirror)
         mirror = session
@@ -222,7 +229,56 @@ internal class PodBenchTransport(
                 if (device == null) fail("Android could not resolve the remembered Pod") else connectDevice(device)
             }
         }
-        return mirror === session
+    }
+
+    fun handoffToMirror(
+        sessionGeneration: Long,
+        expectedPeer: String,
+        mayMirror: (String, Maneuver) -> Boolean,
+    ): Boolean {
+        if (mode != Mode.BENCH || sessionGeneration <= latestMirrorGeneration) return false
+        val active = readyRememberedLink(expectedPeer) ?: return false
+        active.benchDisplay.select(null)
+        active.referenceClock.cancelRequest()
+        active.mirrorRefresh.reset()
+        mirror = PodMirrorWriteState(sessionGeneration, expectedPeer, mayMirror = mayMirror)
+        latestMirrorGeneration = sessionGeneration
+        handoff(active, Mode.MIRROR)
+        return true
+    }
+
+    fun handoffToBench(): Boolean {
+        if (mode != Mode.MIRROR || !visible) return false
+        val active = readyRememberedLink(mirror?.peer ?: return false) ?: return false
+        if (mirror?.displayDeadline != null) trace(PodTransportEvent.MAPS_DISPLAY_WITHDRAWN, active = active)
+        mirror = null
+        handoff(active, Mode.BENCH)
+        return true
+    }
+
+    private fun readyRememberedLink(expectedPeer: String): Link? {
+        val active = link ?: return null
+        if (!canHandoff(active, expectedPeer) || readRememberedAddress() != expectedPeer) return null
+        availabilityError()?.let {
+            bluetoothUnavailable(it)
+            return null
+        }
+        return active
+    }
+
+    private fun canHandoff(active: Link, expectedPeer: String?): Boolean =
+        leaseOwner === this && active.phase == Phase.READY && active.readyConfirmed && active.remembered &&
+            active.target != null && active.client != null && active.server != null &&
+            expectedPeer != null && expectedPeer == rememberedAddress && expectedPeer == heldPeer &&
+            expectedPeer == active.device.address
+
+    private fun handoff(active: Link, nextMode: Mode) {
+        // Keep the GATT generation and any already-submitted operation in the same write scope.
+        // No operation from the former display owner can be selected after this point.
+        mode = nextMode
+        trace(PodTransportEvent.MODE_HANDOFF, active = active)
+        setPhase(Phase.READY)
+        drive(active)
     }
 
     fun setMirrorGuidance(sessionGeneration: Long, guidance: Guidance?, validUntilMillis: Long?) {
@@ -231,7 +287,7 @@ internal class PodBenchTransport(
         val changed = session.replace(sessionGeneration, guidance, validUntilMillis, now())
         link?.let { active ->
             traceMirrorWithdrawal(active, hadDisplay, session)
-            if (changed) active.mirrorNextAt = 0L
+            if (changed) active.mirrorRefresh.reset()
             drive(active)
         }
     }
@@ -377,9 +433,7 @@ internal class PodBenchTransport(
 
     fun runSample() = runSample(Maneuver.LEFT)
 
-    fun runSample(maneuver: Maneuver) {
-        startBenchSample(PodCommand.Navigation(Guidance(maneuver, 167)))
-    }
+    fun runSample(maneuver: Maneuver): Boolean = startBenchSample(PodCommand.Navigation(Guidance(maneuver, 167)))
 
     fun runLibrarySymbol(symbol: PodBenchSymbol): Boolean = runReferenceScreen(symbol.command)
 
@@ -397,45 +451,39 @@ internal class PodBenchTransport(
 
     private fun startBenchSample(command: PodCommand.Display): Boolean {
         val active = link ?: return false
-        val startedAt = now()
         val pending = active.writes.pending?.operation
         if (mode != Mode.BENCH || leaseOwner !== this || !visible || active.phase != Phase.READY || !active.readyConfirmed ||
             active.referenceClock.requested || pending == Write.REFERENCE_CLOCK ||
             availabilityError() != null || (PodBenchReferenceScreens.supports(command) && active.device.address != rememberedAddress)
         ) return false
-        active.sampleCommand = command
-        active.sampleConfirmable = null
-        active.sampleRecorded = false
-        active.sampleNextAt = startedAt
+        active.benchDisplay.select(command)
         trace(PodTransportEvent.SAMPLE_STARTED)
         publish()
         drive(active)
-        return link === active && active.sampleCommand == command
+        return link === active && active.benchDisplay.command == command
     }
 
     fun stopSample() {
         val active = link ?: return
-        if (mode != Mode.BENCH || !visible || active.sampleCommand == null) return
+        if (mode != Mode.BENCH || !visible || active.benchDisplay.command == null) return
         trace(PodTransportEvent.SAMPLE_ENDED)
         clearSample(active)
     }
 
     private fun clearSample(active: Link) {
-        active.sampleCommand = null
-        active.sampleConfirmable = null
+        active.benchDisplay.select(null)
         publish()
         drive(active)
     }
 
     fun confirmSampleRendering(): Boolean {
         val active = link ?: return false
-        val maneuver = active.sampleConfirmable ?: return false
+        val maneuver = active.benchDisplay.confirmable ?: return false
         if (mode != Mode.BENCH || !visible || active.phase != Phase.READY || !active.readyConfirmed ||
             now() >= active.stopAt || availabilityError() != null || active.device.address != rememberedAddress
         ) return false
         if (!runCatching { recordSample(active.device.address, maneuver) }.getOrDefault(false)) return false
-        active.sampleConfirmable = null
-        active.sampleRecorded = true
+        active.benchDisplay.recordConfirmedSample()
         publish()
         return true
     }
@@ -665,10 +713,8 @@ internal class PodBenchTransport(
             Write.FIRST_PING -> transition(active, Phase.SECOND_PING, STAGE_TIMEOUT_MS)
             Write.SECOND_PING -> transition(active, Phase.SETTLING, SETTLE_MS)
             Write.SAMPLE -> {
-                val submitted = active.submittedSample
-                active.submittedSample = null
-                if (visible && mode == Mode.BENCH && !active.sampleRecorded && submitted == active.sampleCommand) {
-                    active.sampleConfirmable = (submitted as? PodCommand.Navigation)?.guidance?.maneuver
+                if (visible && mode == Mode.BENCH) {
+                    active.benchDisplay.completed()
                     publish()
                 }
             }
@@ -698,8 +744,8 @@ internal class PodBenchTransport(
     }
 
     private fun nextWrite(active: Link, time: Long): Pair<Write, Long>? {
-        val idlePing = Write.IDLE_PING to (active.writes.lastCompletedAt + KEEPALIVE_MS)
-        val sample = active.sampleCommand
+        val idlePing = Write.IDLE_PING to active.writes.keepaliveAt
+        val sample = active.benchDisplay.command
         return when (active.phase) {
             Phase.REQUESTING_PIN -> Write.SHOW_PIN to 0L
             Phase.SUBMITTING_PIN -> Write.PIN to 0L
@@ -711,11 +757,11 @@ internal class PodBenchTransport(
             Phase.READY -> when {
                 mode == Mode.BENCH && sample != null -> {
                     if (PodBenchReferenceScreens.supports(sample)) {
-                        if (referenceEligible(active, sample, time)) Write.REFERENCE_SCREEN to active.sampleNextAt else idlePing
-                    } else if (visible) Write.SAMPLE to active.sampleNextAt else idlePing
+                        if (referenceEligible(active, sample, time)) Write.REFERENCE_SCREEN to active.benchDisplay.refresh.dueAt else idlePing
+                    } else if (visible) Write.SAMPLE to active.benchDisplay.refresh.dueAt else idlePing
                 }
                 active.referenceClock.requested && referenceClockEligible(active, time) -> Write.REFERENCE_CLOCK to 0L
-                mode == Mode.MIRROR && mirrorNavigationAt(active, time) != null -> Write.MIRROR to active.mirrorNextAt
+                mode == Mode.MIRROR && mirrorNavigationAt(active, time) != null -> Write.MIRROR to active.mirrorRefresh.dueAt
                 else -> idlePing
             }
             else -> null
@@ -735,13 +781,13 @@ internal class PodBenchTransport(
 
     private fun referenceEligible(active: Link, command: PodCommand.Display, time: Long): Boolean =
         mode == Mode.BENCH && visible && link === active && leaseOwner === this && active.phase == Phase.READY &&
-            active.readyConfirmed && active.device.address == rememberedAddress && active.sampleCommand == command &&
+            active.readyConfirmed && active.device.address == rememberedAddress && active.benchDisplay.command == command &&
             time < active.stopAt
 
     private fun referenceClockEligible(active: Link, time: Long): Boolean =
         mode == Mode.BENCH && visible && link === active && leaseOwner === this && active.phase == Phase.READY &&
             active.remembered && active.readyConfirmed && active.device.address == rememberedAddress &&
-            active.sampleCommand == null && time < active.stopAt
+            active.benchDisplay.command == null && time < active.stopAt
 
     private fun send(active: Link, operation: Write) {
         val client = active.client ?: return fail("GATT client unavailable before write")
@@ -773,14 +819,14 @@ internal class PodBenchTransport(
             (operation == Write.MIRROR && !active.readyConfirmed))
         ) return fail("GATT write blocked by the mirror phase guard")
 
-        val reference = if (operation == Write.REFERENCE_SCREEN) active.sampleCommand ?: return drive(active) else null
+        val reference = if (operation == Write.REFERENCE_SCREEN) active.benchDisplay.command ?: return drive(active) else null
         val command = when (operation) {
             Write.SHOW_PIN -> PodCommand.ShowPin
             Write.PIN -> PodCommand.SubmitPin(active.pendingPin ?: return fail("Missing explicit PIN submission"))
             Write.RESUME -> PodCommand.Resume
             Write.CLOCK, Write.REFERENCE_CLOCK -> LocalTime.now().let { PodCommand.Clock(it.hour, it.minute) }
             Write.FIRST_PING, Write.SECOND_PING, Write.IDLE_PING -> PodCommand.KeepAlive
-            Write.SAMPLE -> active.sampleCommand ?: return drive(active)
+            Write.SAMPLE -> active.benchDisplay.command ?: return drive(active)
             Write.REFERENCE_SCREEN -> checkNotNull(reference)
             Write.MIRROR -> PodCommand.Navigation(mirrorNavigationAt(active, time) ?: return drive(active))
         }
@@ -794,11 +840,14 @@ internal class PodBenchTransport(
         val result = try {
             val dispatch: (ByteArray) -> Boolean = {
                 if (operation == Write.SAMPLE || operation == Write.REFERENCE_SCREEN) {
-                    active.sampleNextAt = time + DISPLAY_REFRESH_MS
+                    active.benchDisplay.refresh.submitted(time)
                     active.referenceClock.consume()
                 }
                 if (operation == Write.REFERENCE_CLOCK) active.referenceClock.consume()
-                if (operation == Write.MIRROR) active.mirrorNextAt = time + DISPLAY_REFRESH_MS
+                if (operation == Write.MIRROR) {
+                    active.mirrorRefresh.submitted(time)
+                    active.referenceClock.consume()
+                }
                 submit(client, target, it, active.writeType, operation.category)
             }
             val submission = if (reference == null) {
@@ -821,7 +870,7 @@ internal class PodBenchTransport(
         }
         when (result) {
             Submission.ACCEPTED -> {
-                if (operation == Write.SAMPLE) active.submittedSample = command as PodCommand.Display
+                if (operation == Write.SAMPLE) active.benchDisplay.submitted(command as PodCommand.Display)
                 val category = operation.category
                 if (active.lastSubmittedWrite != category) trace(PodTransportEvent.WRITE_SUBMITTED, writeAttempt = category)
                 active.lastSubmittedWrite = category
@@ -1036,10 +1085,12 @@ internal class PodBenchTransport(
             Candidate(index, "$POD_NAME ${device.address.takeLast(5)}$remembered")
         }
         render(State(
-            phase, status, candidates, rememberedAddress != null, active?.sampleCommand != null,
-            active?.receiverWrites ?: 0, active?.sampleConfirmable,
-            active?.sampleCommand?.let(PodBenchReferenceScreens::supports) == true,
+            phase, status, candidates, rememberedAddress != null, active?.benchDisplay?.command != null,
+            active?.receiverWrites ?: 0, active?.benchDisplay?.confirmable,
+            active?.benchDisplay?.command?.let(PodBenchReferenceScreens::supports) == true,
             active?.let { it.referenceClock.available && referenceClockEligible(it, now()) } == true,
+            mode,
+            active?.let { canHandoff(it, rememberedAddress) } == true,
         ))
     }
 
@@ -1056,8 +1107,6 @@ internal class PodBenchTransport(
         private const val STAGE_TIMEOUT_MS = 5_000L
         private const val CONNECT_TIMEOUT_MS = 10_000L
         private const val PIN_TIMEOUT_MS = 25_000L
-        private const val KEEPALIVE_MS = 2_000L
         private const val SETTLE_MS = 300L
-        private const val DISPLAY_REFRESH_MS = 2_000L
     }
 }

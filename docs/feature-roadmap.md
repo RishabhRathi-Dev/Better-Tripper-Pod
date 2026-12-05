@@ -8,7 +8,7 @@ The Kotlin app is designed to mirror Google Maps guidance to a Royal Enfield Tri
 | 1a | User-run and automated driving checks | The debug app exercises scripted guidance and trip transitions. The emulator runner steps through all 23 checkpoints and compares real Maps turns, distances, screen-off callbacks, and trip events with the probe. [Driving checks](maps-adapter.md#automated-emulator-test) |
 | 1b | Online Maps attachment and guidance lifecycle, followed by the first usable Pod mirror | The parked debug build can connect to a remembered Pod and mirror separately confirmed phone and Pod cues. The recorded target-phone candidate currently covers a left turn. Complete target pairing, clock, rendering, bounded recovery, and audio checks before release. |
 | 1c | Attach once to an ordered multi-stop trip started in Google Maps | The debug simulation follows three legs in one attachment through two verified stopovers. Live continuation requires target-profile evidence that identifies the trip across replacement notifications. |
-| 2 | Offline driving and expanded symbols | An already calculated route continued on the emulator without network. New offline start and cached voice need separate checks. The debug display preview includes reference symbols for inspection before phone and Pod validation. |
+| 2 | Offline driving and expanded symbols | An already calculated route continued on the emulator without network. A fresh start needs a downloaded area and cached voice needs a separate check. The guarded bench has 66 choices ready for physical rendering evidence. |
 | 3 | Compass when connected with no active route | The debug preview accepts precise foreground GPS course and clears the display when a route is pending. The parked bench has a fixed southeast night reference. Target heading quality, rendering, and clock fallback require device checks. |
 | 4 | Ignition auto-connect and clock sync controls | The parked test build adds clock setup, one manual bench sync, and optional foreground and Android presence triggers for a confirmed Pod. Validate association, ignition timing, and the manual clock phase on the target devices. |
 | 5 | Compose stop editor for building multi-stop trips from the companion | The emulator ran both reordered editor waypoints in driving mode. Verify stop retention for other supported route modes and follow the verified continuation gate in 1c. |
@@ -19,6 +19,11 @@ The Kotlin app is designed to mirror Google Maps guidance to a Royal Enfield Tri
 ## Application UI in Jetpack Compose
 
 The preview uses Kotlin Jetpack Compose with Material 3 for Maps search and launch and both debug probes. Build session setup, Pod selection, pairing, guidance status, and mirror controls on the same UI foundation. Extend it for Compass, clock, multi-stop, and appearance controls. Keep the app palette and the Pod display appearance independent. [Compose setup](https://developer.android.com/develop/ui/compose/setup-compose-dependencies-and-compiler) · [Material 3 in Compose](https://developer.android.com/develop/ui/compose/designsystems/material3)
+
+The debug launcher keeps **Pod controls** and **Tests and diagnostics** on
+separate tabs. The maneuver card shows the accepted direction and step distance
+while attached. A ready remembered Pod can switch between bench and navigation
+from the visible controls on the same foreground link. [Parked connection checks](pod-transport.md#parked-acceptance-sequence)
 
 Expose UI state from a ViewModel and let the session coordinator and transport own the running mirror. Handle permission prompts, launching Maps, and starting or stopping a mirror in response to explicit user actions. Verify rotation, returning from Maps, theme changes, large text, screen reader labels, keyboard insets, and the release APK's debug isolation. [Compose state](https://developer.android.com/develop/ui/compose/state)
 
@@ -112,8 +117,11 @@ On the recorded emulator, both 24.5-second passes produced six navigation
 callbacks and the same 30 m right and 483 m left boundary turns. The attached
 pass matched both candidate frames and made four fake display revisions. The
 diagnostic companion UID recorded 93 ms of CPU time with mirroring off and
-108 ms with the fake display attached. These are measurements from one emulator
-pair. Use repeat target-device runs to establish an energy budget.
+108 ms with the fake display attached. The roadmap handoff repeated this pair
+and recorded 103 ms and 120 ms on the companion UID. Both new passes matched the
+same distance and direction at each boundary. The attached run verified two
+fake frames and four display revisions. Use repeat target-device runs to measure
+energy and establish an energy budget.
 
 ## 7. Dark mode
 

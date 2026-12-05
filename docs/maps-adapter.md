@@ -598,7 +598,8 @@ python -B tools/driving_test.py --serial emulator-5556
 The runner uses emulator GPS input for the public direct route and detour. It
 attaches from the Compose launcher once Maps shows a readable turn and
 compares the fake candidate frame with the notification and Maps banner. It
-checks screen-off guidance, rerouting, clearing after arrival and cancellation,
+checks the exact screen-off notification arrow and step distance against the
+fake display frame, rerouting, clearing after arrival and cancellation,
 and explicit Stop while Maps continues. It checks that a separate trip needs
 a new attachment. The harness temporarily disables Maps picture-in-picture
 so it can switch back to the same full-screen Maps task after Attach or Stop.
@@ -616,6 +617,13 @@ the arrival card disappeared, and the detour required its own attach. During
 that attachment, the fake display followed the recalculated turns. Explicit
 Stop left Maps navigating, and cancelling after reattaching cleared the
 candidate again. Both replays used one destination per trip.
+
+The roadmap handoff replay passed all 23 simulation checkpoints and both
+live routes on the recorded profile. The screen-off notification and fake
+display agreed on the 483 m left turn, including the independently encoded
+candidate frame. The run also verified arrival, a separate trip requiring
+attachment, rerouting, explicit Stop while Maps continued, and cancellation
+after reattachment. Physical Pod rendering still requires the parked check.
 
 ## Input boundaries
 
@@ -687,9 +695,10 @@ discards pending writes and cancels timers and reconnects while Maps continues
 the trip.
 After a process restart, mirroring starts disarmed. Reconcile a transient listener
 reconnect only within the same armed session and while Notification access is
-still granted. If the user revokes access during mirroring, disarm, close the
-Pod link and cancel reconnect. A new user action is needed after the grant is
-restored.
+still granted. If the user revokes Notification access during mirroring, disarm
+Maps and clear its pending writes. The eligible Pod connection can return to
+clock mode. Revoking Nearby devices permission closes the link and cancels
+recovery. A new user action is needed after restoring the applicable grant.
 
 Keep capture event driven and reuse verified icon classifications within a
 bounded session cache. A changed distance is actionable even when the arrow

@@ -37,22 +37,22 @@ internal enum class AppPalette(
 ) {
     DEFAULT(
         "default", R.string.appearance_default,
-        lightPalette(0xFF246446, 0xFFF7FAF7, 0xFF171D19, 0xFFE1EAE2, 0xFF414942),
+        lightPalette(0xFF246446, 0xFFF7FAF7, 0xFF171D19, 0xFFE1EAE2, 0xFF414942, 0xFF98D8B1),
         darkPalette(0xFF98D8B1, 0xFF073923, 0xFF131A16, 0xFFE0E9E1, 0xFF2C382F, 0xFFC0CEC3),
     ),
     SLATE(
         "slate", R.string.appearance_slate,
-        lightPalette(0xFF355578, 0xFFF5F8FF, 0xFF172233, 0xFFE3E9F4, 0xFF3A4A60),
+        lightPalette(0xFF355578, 0xFFF5F8FF, 0xFF172233, 0xFFE3E9F4, 0xFF3A4A60, 0xFFADC9F1),
         darkPalette(0xFFADC9F1, 0xFF18324E, 0xFF111924, 0xFFE0E9FA, 0xFF2D3C51, 0xFFC0CDE3),
     ),
     AMBER(
         "amber", R.string.appearance_amber,
-        lightPalette(0xFF775000, 0xFFFFFBF1, 0xFF251D0F, 0xFFF4E7CD, 0xFF594415),
+        lightPalette(0xFF775000, 0xFFFFFBF1, 0xFF251D0F, 0xFFF4E7CD, 0xFF594415, 0xFFFFC45B),
         darkPalette(0xFFFFC45B, 0xFF412D00, 0xFF1E180D, 0xFFF3E7CF, 0xFF45371C, 0xFFDED1B7),
     ),
     HIGH_CONTRAST(
         "high-contrast", R.string.appearance_high_contrast,
-        lightPalette(0xFF002B5C, 0xFFFFFFFF, 0xFF000000, 0xFFD8E3F4, 0xFF0F1B2C),
+        lightPalette(0xFF002B5C, 0xFFFFFFFF, 0xFF000000, 0xFFD8E3F4, 0xFF0F1B2C, 0xFFE9F4FF),
         darkPalette(0xFFE9F4FF, 0xFF000000, 0xFF000000, 0xFFFFFFFF, 0xFF182536, 0xFFF0F5FF),
     );
 
@@ -104,7 +104,7 @@ internal fun appAppearance(): State<AppAppearance> {
     return remember(context) { AppAppearancePreferences.observe(context) }.collectAsStateWithLifecycle()
 }
 
-private fun lightPalette(primary: Long, surface: Long, onSurface: Long, variant: Long, onVariant: Long) =
+private fun lightPalette(primary: Long, surface: Long, onSurface: Long, variant: Long, onVariant: Long, inversePrimary: Long) =
     lightColorScheme(
         primary = Color(primary), onPrimary = Color.White,
         primaryContainer = Color(variant), onPrimaryContainer = Color(onSurface),
@@ -113,6 +113,7 @@ private fun lightPalette(primary: Long, surface: Long, onSurface: Long, variant:
         tertiary = Color(primary), onTertiary = Color.White,
         background = Color(surface), onBackground = Color(onSurface),
         surface = Color(surface), onSurface = Color(onSurface),
+        inverseSurface = Color(onSurface), inverseOnSurface = Color(surface), inversePrimary = Color(inversePrimary),
         surfaceVariant = Color(variant), onSurfaceVariant = Color(onVariant),
         surfaceContainer = Color(variant), surfaceContainerHigh = Color(variant),
         outline = Color(onVariant),

@@ -11,13 +11,21 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
@@ -33,12 +41,18 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -48,6 +62,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import dev.bettertripperpod.ble.PodBenchTransport
+import dev.bettertripperpod.ble.PodBenchTransport.Mode
 import dev.bettertripperpod.ble.PodBenchTransport.Phase
 import dev.bettertripperpod.ble.PodBenchReferenceScreens
 import dev.bettertripperpod.ble.PodBenchSession
@@ -66,7 +81,8 @@ class PodBenchActivity : ComponentActivity() {
     private var pin by mutableStateOf("")
     private var showConfirmation by mutableStateOf(false)
     private var showSymbolLibrary by mutableStateOf(false)
-    private var displayedLibrarySymbol by mutableStateOf<PodBenchSymbol?>(null)
+    private var selectedLibrarySymbol by mutableStateOf<PodBenchSymbol?>(null)
+    private var selectedBasicSample by mutableStateOf<Maneuver?>(null)
 
     private val requestNearbyAccess = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
@@ -115,7 +131,7 @@ class PodBenchActivity : ComponentActivity() {
         if (state.phase != Phase.AWAITING_PIN) pin = ""
         if (state.phase != Phase.PROVISIONAL) showConfirmation = false
         if (state.phase != Phase.READY) showSymbolLibrary = false
-        if (!state.sampleActive) displayedLibrarySymbol = null
+        if (!state.sampleActive) clearSelection()
         benchState = state
     }
 
@@ -134,18 +150,26 @@ class PodBenchActivity : ComponentActivity() {
         transport.submitPin(entered)
     }
 
+    private fun clearSelection() {
+        selectedLibrarySymbol = null
+        selectedBasicSample = null
+    }
+
     @Composable
     private fun BenchControls(state: PodBenchTransport.State) {
         val stopped = state.phase == Phase.IDLE || state.phase == Phase.ERROR
-        Text(stringResource(R.string.pod_bench_instructions), style = MaterialTheme.typography.bodyMedium)
-        if (state.phase == Phase.READY) Text(stringResource(R.string.pod_bench_sample_behavior))
+        val mapsOwnsLink = !stopped && state.mode == Mode.MIRROR
         Surface(
             modifier = Modifier.fillMaxWidth(),
             color = MaterialTheme.colorScheme.surfaceContainer,
-            shape = MaterialTheme.shapes.medium,
+            shape = MaterialTheme.shapes.large,
         ) {
-            Column(Modifier.padding(16.dp).semantics { liveRegion = LiveRegionMode.Polite }) {
-                Text(state.message, style = MaterialTheme.typography.titleMedium)
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SectionTitle(stringResource(R.string.pod_hardware_connection_heading))
+                val status = if (mapsOwnsLink && state.phase == Phase.READY) {
+                    stringResource(R.string.pod_bench_maps_connected)
+                } else state.message
+                ConnectionReadout(status, state.phase.connectionSignal())
                 if (state.receiverWrites > 0) {
                     Text(pluralStringResource(
                         R.plurals.pod_bench_receiver_writes,
@@ -154,15 +178,33 @@ class PodBenchActivity : ComponentActivity() {
                     ))
                 }
                 if (state.sampleActive) {
-                    val symbol = displayedLibrarySymbol
-                    Text(when {
-                        symbol != null -> stringResource(R.string.pod_bench_library_displaying, symbol.label)
-                        state.referenceSampleActive -> stringResource(R.string.pod_hardware_reference_active)
-                        else -> stringResource(R.string.pod_bench_sample_active)
-                    })
+                    val sample = selectedLibrarySymbol?.label ?: selectedBasicSample?.let { maneuverLabel(it) }
+                    Text(
+                        when {
+                            sample != null -> stringResource(R.string.pod_bench_library_displaying, sample)
+                            state.referenceSampleActive -> stringResource(R.string.pod_hardware_reference_active)
+                            else -> stringResource(R.string.pod_bench_sample_active)
+                        },
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    )
                 }
             }
         }
+        if (mapsOwnsLink) {
+            if (state.canUseActiveConnection && hasNearbyAccess) {
+                Button(
+                    onClick = { PodBenchSession.begin(this, reconnect = true) },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text(stringResource(R.string.pod_bench_use_connected)) }
+            }
+            if (state.canUseActiveConnection) Text(stringResource(R.string.pod_bench_switch_note))
+            OutlinedButton(onClick = { PodBenchSession.stop(this) }, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.pod_hardware_stop))
+            }
+            return
+        }
+        Text(stringResource(R.string.pod_bench_instructions), style = MaterialTheme.typography.bodyMedium)
+        if (state.phase == Phase.READY) Text(stringResource(R.string.pod_bench_sample_behavior), style = MaterialTheme.typography.bodyMedium)
         if (!hasNearbyAccess) {
             Button(
                 onClick = { requestNearbyAccess.launch(PodBenchTransport.BLE_PERMISSIONS) },
@@ -208,15 +250,20 @@ class PodBenchActivity : ComponentActivity() {
                 }
             }
             SectionTitle(stringResource(R.string.pod_bench_basic_symbols))
-            for (maneuver in Maneuver.entries) {
-                OutlinedButton(
-                    onClick = {
-                        displayedLibrarySymbol = null
-                        transport.runSample(maneuver)
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(stringResource(R.string.pod_hardware_sample_run, maneuverLabel(maneuver)))
+            Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                for (maneuver in Maneuver.entries) {
+                    SymbolChoice(
+                        label = stringResource(R.string.pod_hardware_sample_run, maneuverLabel(maneuver)),
+                        selected = selectedBasicSample == maneuver,
+                        leading = {
+                            TurnGlyph(maneuver, MaterialTheme.colorScheme.primary, Modifier.size(22.dp))
+                        },
+                    ) {
+                        if (transport.runSample(maneuver)) {
+                            selectedLibrarySymbol = null
+                            selectedBasicSample = maneuver
+                        }
+                    }
                 }
             }
             state.sampleConfirmable?.let { maneuver ->
@@ -235,13 +282,13 @@ class PodBenchActivity : ComponentActivity() {
             ) { Text(stringResource(R.string.pod_hardware_reference_clock)) }
             OutlinedButton(
                 onClick = {
-                    if (transport.runReferenceScreen(PodBenchReferenceScreens.LEFT_167_NIGHT)) displayedLibrarySymbol = null
+                    if (transport.runReferenceScreen(PodBenchReferenceScreens.LEFT_167_NIGHT)) clearSelection()
                 },
                 modifier = Modifier.fillMaxWidth(),
             ) { Text(stringResource(R.string.pod_hardware_reference_night)) }
             OutlinedButton(
                 onClick = {
-                    if (transport.runReferenceScreen(PodBenchReferenceScreens.SOUTHEAST_NIGHT)) displayedLibrarySymbol = null
+                    if (transport.runReferenceScreen(PodBenchReferenceScreens.SOUTHEAST_NIGHT)) clearSelection()
                 },
                 modifier = Modifier.fillMaxWidth(),
             ) { Text(stringResource(R.string.pod_hardware_reference_compass)) }
@@ -277,26 +324,28 @@ class PodBenchActivity : ComponentActivity() {
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(stringResource(R.string.pod_bench_library_instructions))
-                    displayedLibrarySymbol?.let { symbol ->
+                    selectedLibrarySymbol?.let { symbol ->
                         Text(
                             stringResource(R.string.pod_bench_library_displaying, symbol.label),
                             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                         )
                     }
-                    LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 320.dp)) {
+                    LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 320.dp).selectableGroup()) {
                         for ((category, symbols) in groups) {
                             item { SectionTitle(category) }
                             items(symbols, key = { it.label }) { symbol ->
-                                TextButton(
+                                SymbolChoice(
+                                    label = symbol.label,
+                                    selected = selectedLibrarySymbol == symbol,
                                     onClick = {
                                         if (transport.runLibrarySymbol(symbol)) {
-                                            displayedLibrarySymbol = symbol
+                                            selectedBasicSample = null
+                                            selectedLibrarySymbol = symbol
                                         } else {
                                             Toast.makeText(this@PodBenchActivity, R.string.pod_bench_library_unavailable, Toast.LENGTH_SHORT).show()
                                         }
                                     },
-                                    modifier = Modifier.fillMaxWidth().semantics { selected = displayedLibrarySymbol == symbol },
-                                ) { Text(symbol.label) }
+                                )
                             }
                         }
                     }
@@ -358,5 +407,40 @@ class PodBenchActivity : ComponentActivity() {
 
     private companion object {
         const val PIN_LENGTH = 6
+    }
+}
+
+@Composable
+private fun SymbolChoice(
+    label: String,
+    selected: Boolean,
+    leading: (@Composable () -> Unit)? = null,
+    onClick: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val background by animateColorAsState(
+        if (selected) colors.primaryContainer else colors.surface,
+        animationSpec = tween(130),
+        label = "Bench selection",
+    )
+    Row(
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(MaterialTheme.shapes.small)
+            .background(background).selectable(selected, role = Role.RadioButton, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        leading?.invoke()
+        Text(label, modifier = Modifier.weight(1f), color = colors.onSurface)
+        Canvas(Modifier.size(18.dp)) {
+            if (selected) glyphGrid {
+                val check = Path().apply {
+                    moveTo(4f, 12f)
+                    lineTo(9f, 17f)
+                    lineTo(20f, 6f)
+                }
+                drawPath(check, colors.primary, style = Stroke(2.3f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            }
+        }
     }
 }

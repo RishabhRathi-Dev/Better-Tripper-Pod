@@ -3,26 +3,34 @@ package dev.bettertripperpod
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.Button
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.bettertripperpod.ble.PodBenchSession
+import dev.bettertripperpod.ble.PodHardwareService
 import dev.bettertripperpod.core.maps.MapsTripPhase
 import dev.bettertripperpod.core.maps.MapsTripState
 import dev.bettertripperpod.core.model.GuidanceUnavailableReason
@@ -32,14 +40,35 @@ import dev.bettertripperpod.maps.MapsProbe
 
 @Composable
 internal fun VariantGuidance(activity: Activity) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        SectionTitle(stringResource(R.string.pod_status_heading))
-        Button(
-            onClick = { activity.startActivity(Intent(activity, PodHardwareActivity::class.java)) },
-            modifier = Modifier.fillMaxWidth(),
-        ) { Text(stringResource(R.string.pod_hardware_open)) }
-        MapsTripControls(activity)
-        HorizontalDivider()
+    val hardware by PodHardwareService.state.collectAsStateWithLifecycle()
+    val bench by PodBenchSession.state.collectAsStateWithLifecycle()
+    val status = connectionLabel(hardware, bench)
+    val phase = if (hardware.active) hardware.link?.phase else bench?.phase
+    val signal = phase?.connectionSignal() ?: if (hardware.active) ConnectionSignal.BUSY else ConnectionSignal.IDLE
+    val open = stringResource(R.string.pod_hardware_open)
+    MapsTripControls(activity)
+    Surface(
+        onClick = { activity.startActivity(Intent(activity, PodHardwareActivity::class.java)) },
+        modifier = Modifier.fillMaxWidth().semantics { contentDescription = open },
+        shape = MaterialTheme.shapes.large,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.28f)),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().heightIn(min = 70.dp).padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    open,
+                    modifier = Modifier.clearAndSetSemantics {},
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                ConnectionReadout(status, signal)
+            }
+            ForwardGlyph()
+        }
     }
 }
 
@@ -54,17 +83,18 @@ internal fun MapsTripControls(activity: Activity, showAction: Boolean = true) {
         onPauseOrDispose {}
     }
 
+    val title = stringResource(R.string.guidance_preview_heading)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        SectionTitle(stringResource(R.string.guidance_preview_heading))
-        Text(
-            text = when {
+        ManeuverCard(
+            title,
+            guidance = state.guidance.takeIf { hasAccess && !settingsUnavailable },
+            unavailable = when {
                 settingsUnavailable -> stringResource(R.string.maps_settings_unavailable)
                 !hasAccess -> stringResource(R.string.guidance_access_required)
                 else -> guidanceStatus(state)
             },
-            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
         )
-        if (showAction) OutlinedButton(
+        if (showAction) FilledTonalButton(
             modifier = Modifier.fillMaxWidth(),
             onClick = {
                 hasAccess = MapsProbe.hasNotificationAccess(activity)
@@ -93,10 +123,6 @@ internal fun stopVariantGuidance() = MapsAttachment.stop()
 
 @Composable
 private fun guidanceStatus(state: MapsTripState): String {
-    val guidance = state.guidance
-    if (guidance != null) {
-        return stringResource(R.string.guidance_current, maneuverLabel(guidance.maneuver), guidance.distanceMeters)
-    }
     return stringResource(when (state.phase) {
         MapsTripPhase.IDLE -> R.string.guidance_idle
         MapsTripPhase.LISTENER_UNAVAILABLE -> R.string.guidance_listener_unavailable
