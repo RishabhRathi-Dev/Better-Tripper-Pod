@@ -50,19 +50,21 @@ internal fun PodDisplayControls(controls: ComponentActivity, ready: Boolean, map
     var compass by remember(preferences) { mutableStateOf(preferences.idleCompass) }
     var compassMode by remember(preferences) { mutableStateOf(preferences.compassMode) }
     var locationAllowed by remember(course) { mutableStateOf(course.authorized()) }
-    var notificationsAllowed by remember(context) { mutableStateOf(MapsProbe.hasNotificationAccess(context)) }
+    var notificationsAllowed by remember(context) { mutableStateOf(MapsProbe.hasGuidanceAccess(context)) }
     val compassStatus by PodHardwareService.compassStatus.collectAsStateWithLifecycle()
+    val embeddedAvailable by dev.bettertripperpod.maps.MapsAttachment.embeddedSourceAvailable.collectAsStateWithLifecycle()
+    val guidanceAccess = if (dev.bettertripperpod.integration.PodEnvironment.isEmbedded()) embeddedAvailable else notificationsAllowed
     val locationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         locationAllowed = course.authorized()
     }
-    LifecycleResumeEffect(context, ready, compass, compassMode, locationAllowed, notificationsAllowed) {
+    LifecycleResumeEffect(context, ready, compass, compassMode, locationAllowed, guidanceAccess) {
         // Another controls instance may have changed these while this screen was hidden.
         // Refresh the displayed choice before deciding whether to request its live source.
         appearance = preferences.appearance
         compass = preferences.idleCompass
         compassMode = preferences.compassMode
         locationAllowed = course.authorized()
-        notificationsAllowed = MapsProbe.hasNotificationAccess(context)
+        notificationsAllowed = MapsProbe.hasGuidanceAccess(context)
         if (compass) PodHardwareService.startRideCompass(controls)
         onPauseOrDispose {}
     }
@@ -152,8 +154,8 @@ internal fun PodDisplayControls(controls: ComponentActivity, ready: Boolean, map
             ) {
                 Text(stringResource(R.string.pod_live_display_grant_location))
             }
-        } else if (!notificationsAllowed) {
-            Text(stringResource(R.string.pod_live_display_compass_notification_help), style = MaterialTheme.typography.bodyMedium)
+        } else if (!guidanceAccess) {
+            Text(stringResource(if (dev.bettertripperpod.integration.PodEnvironment.isEmbedded()) R.string.maps_embedded_waiting else R.string.pod_live_display_compass_notification_help), style = MaterialTheme.typography.bodyMedium)
         } else if (locationAllowed) {
             val status = when {
                 !ready -> R.string.pod_live_display_compass_waiting_link

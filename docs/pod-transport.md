@@ -4,6 +4,11 @@ This is the Android transport design for Better Tripper Pod. The [README](../REA
 
 The timings below are starting points from the WazeTripper references unless labeled as application defaults. Both references implement the same phone-to-Pod frame format. Their observations are limited to the tested Tripper Pod and phone, so verify the full sequence on the target Pod before claiming compatibility. [Upstream protocol](https://github.com/jnsdias/wazetripper/blob/7c4235d5c4de5a1a60aa74ea6ece0c06e9ffab07/docs/PROTOCOL.md) · [Upstream transport](https://github.com/jnsdias/wazetripper/blob/7c4235d5c4de5a1a60aa74ea6ece0c06e9ffab07/src/com/waze/wazetripper/TripperBridge.java) · [India fork transport](https://github.com/Fahrudeen/wazetripper-india/blob/0f07c323ee434e4c74e1fee374e1baa117783a0b/src/com/waze/wazetripper/TripperBridge.java)
 
+Following-arrow support described here is source work after the frozen r4 APKs.
+Those APKs and measurements do not validate the new output path. Its build/test
+status is tracked in the [full integration record](maps-full-integration.md);
+physical small-slot behavior remains unverified.
+
 ## Connection lifecycle
 
 | Phase | Android operation and transition |
@@ -93,6 +98,21 @@ Immediately before invoking the platform write API, enforce all of the following
 3. The payload matches the typed operation and release allowlist. Check the fixed 20-byte length, command and field values, required zero or sentinel bytes, and the big-endian CRC over the first 18 bytes. A valid CRC alone does not approve a command.
 4. No operation is in flight, and the next submission falls within the tested pacing limits. Use the greater of the global minimum interval and any setup gap required for that operation. Coalesce updates and discard work invalidated by a newer session. Delayed ticks must never trigger a burst of catch-up writes.
 
+For integrated current/following guidance, consume one `MapsPodGuidance` snapshot,
+not two independently collected flows. A following cue must share the current
+cue's original observation/deadline boundary; neither callback receipt nor review
+renews it. The service passes the complete snapshot's currentness check to the
+transport, which rechecks that check and both applicable semantic/rendering
+approvals immediately before dispatch. Small-slot expiry or revocation selects
+a current-only frame while the main cue remains valid. No queued old following
+arrow may survive a pair replacement or reconnect.
+
+`PodCommand.Navigation.following` is optional. Its slot-specific typed map changes
+byte `7` only: keep/exit left uses `2B`, right uses `2C`. Missing or ineligible
+following data uses `FF`; bytes `8..9` and `11..13` remain blank. The standalone
+notification source supplies no following cue. These choices introduce neither
+a second distance field nor a claimed firmware visibility threshold.
+
 Drop stale guard failures without submitting them. A profile, state, or frame invariant failure suspends the bridge and clears its queued writes. Surface the reason using a status category that excludes frame contents and PIN data.
 
 Start a deadline for accepted submissions and clear it on the matching callback. If Android rejects submission immediately, record the status and recover according to the connection state. Treat a failed completion as a transport failure. The India fork waits 2.5 s for a missing write callback, clears the queue, and disconnects to trigger the reconnect path. Use 2.5 s as the initial Kotlin timeout and invalidate and close that GATT instance on expiry. This prevents a late callback for the same characteristic from completing a different write. Drop the previous generation's work after reconnect and compute the first frame from the current guidance. [India fork write recovery](https://github.com/Fahrudeen/wazetripper-india/commit/0f07c323ee434e4c74e1fee374e1baa117783a0b)
@@ -179,8 +199,19 @@ and night appearance use the shared app profile. Expanded typed glyphs require i
 The parked symbol library uses fixed typed reference frames for documented
 maneuvers, roundabout exits, lane cues, and Compass headings. The bench checks
 the exact frame on the selected link and uses the same pacing and callback
-guard. The 32 typed daytime rendering samples remain separate from the 50 large library symbols, two lane cues, eight Compass headings, and two night references. A library frame does not record rendering approval. All library/night/expanded sample paths require remembered resume, clock, and both pings on the current link. Undefined selectors and indicators without a verified frame layout
+guard. The 32 typed main-slot daytime rendering samples remain separate from the new 32 following-slot candidates and from the 50 large library symbols, two lane cues, eight Compass headings, and two night references. A library frame does not record rendering approval. All library/night/expanded/following sample paths require remembered resume, clock, and both pings on the current link. Undefined selectors and indicators without a verified frame layout
 stay outside the library.
+
+The following-sample picker holds the main arrow at straight/75 m in Day mode.
+After a successful write, the rider can confirm the named small glyph on the
+same selected link. The confirmation token belongs to that exact sample;
+reselection, leaving the visible bench, Stop or link replacement invalidates it.
+The fixed large straight arrow does not receive main-slot approval from this
+action. Version-3 hardware evidence stores a separate per-maneuver small-slot
+mask; older records retain their main approvals with the small mask empty.
+Recording small-slot evidence requires existing main evidence for the same peer.
+The daytime observation is not proof of night rendering or the reported stock
+under-100-m appearance behavior.
 On a fresh remembered bench connection, **Sync native clock once** can test one
 manual 24-hour update while the Pod displays its native clock. Run this before
 any display sample on that connection. Live clock/timezone handling now uses the guarded coalescing path described above; the extra physical phase still requires target-Pod validation.
@@ -280,6 +311,7 @@ and known Pod model and firmware with the results.
 | --- | --- |
 | Remembered setup and idle | Before any sample, confirm the native clock shows the expected local time. Keep the link idle for at least two minutes. Test the explicit manual sync on a fresh eligible bench connection. |
 | Sustained visible sample | Select a known arrow at 167 m and leave it visible for at least two minutes. Confirm the glyph and distance throughout. Compare the display callback cadence with keepalive callbacks. Repeat for the guarded catalog choices and note each actual glyph, displayed fields, and day or night legibility. |
+| Following slot | On a remembered ready link, explicitly select a following sample and confirm only its small glyph. Check slot-specific keep/exit meanings, each used roundabout/direction, replacement and blank fallback, Day/Night, and actual visibility versus current-turn distance. Main-slot evidence, a successful callback and the fixed 75 m sample do not establish these results automatically. |
 | Sample to idle | Clear the sample, then repeat by locking the screen with a sample selected. Check for display refresh ending, the Pod's clock returning, and any same-peer reconnect. Unlock without selecting a sample and confirm the old sample stays cleared. |
 | Maps to idle | Start a verified trip, attach and enable mirroring, then arrive or end it in Maps. Check that the last screen stops refreshing and that the clock returns, with same-peer recovery if the Pod drops the link. While still on a route, lock the phone and verify a fresh turn and its distance reach the Pod. |
 | Same-Pod handoff | From a ready remembered bench link, tap **Use connected Pod for navigation**. Confirm no extra phone-initiated disconnect or setup, then attach, arm, and observe the fresh turn. Open the visible bench, tap **Use connected Pod for bench** and select a new sample. Verify that the old display stops refreshing at each switch. |

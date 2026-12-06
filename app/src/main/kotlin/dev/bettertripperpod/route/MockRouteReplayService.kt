@@ -4,7 +4,7 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
-import android.app.Service
+import dev.bettertripperpod.integration.PodService
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
@@ -26,7 +26,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-internal class MockRouteReplayService : Service() {
+internal class MockRouteReplayService : PodService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val providers by lazy { MockRouteProviders(this) }
     private var replay: Job? = null
@@ -234,8 +234,8 @@ internal class MockRouteReplayService : Service() {
         const val STOP = "dev.bettertripperpod.route.STOP"
         const val MODE = "mode"
 
-        private const val NOTIFICATION_CHANNEL = "debug_mock_route"
-        private const val NOTIFICATION_ID = 4120
+        private val NOTIFICATION_CHANNEL get() = dev.bettertripperpod.integration.PodEnvironment.storageName("debug_mock_route")
+        private val NOTIFICATION_ID get() = if (dev.bettertripperpod.integration.PodEnvironment.isEmbedded()) 0x42545002 else 4120
         private const val FIX_INTERVAL_MS = 1_000L
         private const val ORIGIN_WAIT_MS = 90_000L
         private const val MAPS_WARMUP_MS = 5_000L

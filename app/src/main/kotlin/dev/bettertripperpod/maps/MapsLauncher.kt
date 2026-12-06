@@ -90,7 +90,8 @@ object MapsLauncher {
     }
 
     private fun openMaps(activity: Activity, uri: Uri): MapsLaunchResult {
-        val intent = Intent(Intent.ACTION_VIEW, uri).setPackage(MAPS_PACKAGE)
+        val target = if (dev.bettertripperpod.integration.PodEnvironment.isEmbedded()) activity.packageName else MAPS_PACKAGE
+        val intent = Intent(Intent.ACTION_VIEW, uri).setPackage(target)
         return try {
             activity.startActivity(intent)
             MapsLaunchResult.Opened

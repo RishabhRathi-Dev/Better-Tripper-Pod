@@ -2,11 +2,21 @@
 
 The roadmap's application features are implemented in one shared Kotlin/Compose app. Debug and release expose the same controls, diagnostics, permissions, and bundled fixtures; their package ID, signing, debuggability, and optimization differ conventionally. Physical compatibility remains evidence-based. Google Maps owns routing, stops, voice, and alerts; the companion owns its Pod connection, approved display output, heading sources, clock, and appearance.
 
+**Integrated architecture agreed on 6 December 2026:** the shared feature source
+is packaged inside patched Maps, reached through its Pod button. Unrooted operation,
+no Frida, no Maps Platform keys, and feature parity remain requirements. Existing
+Google Play services remain the first target. The guarded following-arrow source
+additions postdate r4 and have not yet been built or tested at this update; r4
+results cannot validate them. See the [full integration record](maps-full-integration.md)
+for subsequent artifact/test status and the [decision and continuation handoff](patched-maps-handoff.md)
+for the remaining emulator and physical gates.
+
 | Feature | Implemented behavior | Remaining acceptance evidence |
 | --- | --- | --- |
 | Compose and Material 3 | Shared launcher, setup, Maps/Pod controls, stop editor, settings, and diagnostics. | Phone accessibility, large text, rotation, and lifecycle checks. |
 | Maps input and attachment | Search, direct launch, local shared-place review, active-trip attachment, and optional one-shot detection of the next trip. | Target Maps version/layout, long legs, lock screen, and cancellation. |
 | Live Pod mirror | Separately approved Maps cues and confirmed Pod glyphs, typed writes, setup, and same-peer recovery. | Pairing cue, firmware rendering, sustained workload, native-clock return, and audio baseline. |
+| Following maneuver | Source path for an atomic current/following pair, optional secondary-slot encoding and separate selected-Pod slot approval. Missing or withdrawn following data preserves an eligible current turn. | New source builds/tests, native Maps advancement and each target small-slot glyph, Day/Night rendering and visibility behavior. R4 predates this output path. |
 | Multi-stop trips | Ordered editor; simulated continuity; explicit same-trip confirmation after uncertain live replacement preserves attachment generation. | Target automatic continuity evidence, edited/skipped stops, final arrival, and offline/two-wheeler behavior. |
 | Symbols and corrections | 32 typed maneuvers, per-glyph Pod confirmation, profile-scoped custom cue mappings with review/disable/remove/reset. | Each real cue's meaning and physical glyph, including roundabout direction/exit. |
 | Offline preparation | Local checklist, coordinate handoff, local notification/BLE path, and offline-driving test tooling. | Downloaded Maps/voice, fresh offline routing, spoken prompts, and physical rendering. |
@@ -29,7 +39,8 @@ State and user actions are separate: rotation, returning from Maps, and recompos
 - **Shared places:** The exported `ACTION_SEND` text entry accepts bounded recognized text/Maps shapes and presents an editable draft. A separate confirmation applies it; another explicit action launches Maps. Unknown URLs, arbitrary payloads, and file/content URI reads are rejected. Recognized shortened Maps links can be opened explicitly in Maps but are never resolved over the network by the companion.
 - **Attach:** Notification access permits inspection of one active Maps navigation source. An unreadable or old cue can leave attachment waiting. Only a fresh, approved maneuver and its step distance reach the Pod. Rerouting, loss, or ambiguity clears pending output.
 - **Next trip:** The user can opt in to one process-local detection of the next Maps trip. It is not restored after process death and cannot start BLE, launch Maps, or grant live output approval.
-- **Expanded symbols:** Straight/left/right/destination, sharp/slight/keep/exit arrows, both U-turn directions, and exits 1–9 for both roundabout directions are typed. A physical confirmation is required per symbol for the selected Pod. A cue correction still needs a valid step distance and matching profile; it cannot authorize an unverified glyph. Optional next-arrow and summary fields stay blank.
+- **Expanded symbols:** Straight/left/right/destination, sharp/slight/keep/exit arrows, both U-turn directions, and exits 1–9 for both roundabout directions are typed. A physical confirmation is required per symbol and intended slot for the selected Pod. A cue correction still needs a valid step distance and matching profile; it cannot authorize an unverified glyph. Bottom-line fields stay blank.
+- **Following arrow:** The integrated publisher supplies the maneuver after the current turn in one atomic snapshot. It must share the current cue's original-age boundary and retain its own semantic and small-slot rendering approval. Keep/exit left uses `2B`, right uses `2C`; other typed candidates follow the documented families. Expiry or revocation blanks this slot while retaining a valid current turn. The notification adapter has no following input and leaves it blank. Daytime bench confirmations do not prove night rendering or a firmware-enforced 100 m threshold.
 - **Audio:** The companion passively reads notifications and uses BLE display writes. It does not request audio focus, speak, capture a microphone, change volume/routing, or dismiss Maps notifications. Compare Maps alone and bridged on phone and helmet output with voice, alerts-only, mute, media ducking, lock screen, retries, and Stop.
 - **Offline:** The local preparation checklist reminds the rider to download an unexpired route-covering Maps area and voice, choose coordinates/driving, and test routing, voice, notifications, and Pod separately. The app cannot download Maps data or guarantee offline routing. Test both a new offline trip and network loss after an online start; offline multi-stop and two-wheeler behavior have independent checks.
 

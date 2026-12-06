@@ -3,7 +3,7 @@ package dev.bettertripperpod
 import android.Manifest
 import android.os.Bundle
 import android.os.SystemClock
-import androidx.activity.ComponentActivity
+import dev.bettertripperpod.integration.PodComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.enableEdgeToEdge
@@ -58,7 +58,7 @@ import dev.bettertripperpod.ui.AppScreen
 import dev.bettertripperpod.ui.AppTheme
 import kotlin.math.roundToInt
 
-class PodDisplayPreviewActivity : ComponentActivity() {
+class PodDisplayPreviewActivity : PodComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()

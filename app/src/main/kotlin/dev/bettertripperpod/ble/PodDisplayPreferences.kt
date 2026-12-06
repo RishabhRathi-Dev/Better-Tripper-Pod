@@ -8,7 +8,7 @@ import dev.bettertripperpod.core.display.PodAppearancePreference
 import dev.bettertripperpod.route.MountedCompassSource
 
 internal class PodDisplayPreferences(context: Context) {
-    private val preferences = context.applicationContext.getSharedPreferences("pod-display", Context.MODE_PRIVATE)
+    private val preferences = context.applicationContext.getSharedPreferences(dev.bettertripperpod.integration.PodEnvironment.storageName("pod-display"), Context.MODE_PRIVATE)
     val hasMagneticCompass: Boolean = MountedCompassSource.available(context)
 
     var appearance: PodAppearancePreference

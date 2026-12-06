@@ -2,10 +2,17 @@
 
 Reviewed on 2026-12-06 against the shared debug/release implementation. This is a walkthrough of authorization, state, deadlines, and failure paths, backed by the named regression suites. Physical firmware behavior remains subject to the acceptance checks in [Pod transport](pod-transport.md).
 
+The following-arrow paths and named new tests below are source additions after
+the frozen r4 APKs. They have not yet been built or executed at this update;
+see the [full integration record](maps-full-integration.md) for subsequent test
+and artifact status. R4's synthetic/native-idle results do not validate them.
+
 ```mermaid
 flowchart LR
-    Maps[Google Maps] --> Listener[Package-filtered notification listener]
+    Maps[Google Maps] --> Listener[Standalone notification listener]
+    Maps --> Publisher[Embedded in-process publisher]
     Listener --> Attachment[Bounded parsing and Maps attachment]
+    Publisher --> Attachment
     Attachment --> Session[Fresh typed guidance and trip generation]
     Session --> Service[Separately armed Pod service]
     Setup[Selected Pod and remembered setup] --> Transport
@@ -16,6 +23,17 @@ flowchart LR
 ```
 
 Notification access, a Maps attachment, a Pod connection, and enabled Pod output are separate states. A notification cannot connect a Pod. A connected Pod cannot send a maneuver merely because its bytes are known. Google Maps keeps control of navigation, audio, and route changes.
+
+The embedded source replaces notification access with in-process source readiness,
+without changing the separate attachment, connection and output grants. It delivers
+one current/following pair; the standalone notification path still has no following
+input. `MapsPodGuidance.pairedFollowing` requires an attachment and current cue
+whose deadline matches the following cue's original observation plus the guidance
+lifetime, rejecting negative/overflowing or mismatched boundaries. The serialized
+transport rechecks the entire snapshot and each required semantic and physical
+approval before a write. A changed/expired/revoked following cue replaces or blanks
+only byte `7` while the main cue remains eligible; loss of the main cue withdraws
+the display. Secondary distance and bottom-line fields stay blank.
 
 ## Maps lifecycle
 
@@ -40,6 +58,8 @@ Notification access, a Maps attachment, a Pod connection, and enabled Pod output
 | First use | Select one physical peer, verify the GATT profile, and submit only the rider's current PIN. Pairing stays provisional until physical confirmation; PINs are never replayed. Only the original daytime baseline evidence samples can precede remembered setup. | Write-scope, sample-phase, and hardware-record tests |
 | Remembered connection | Discover fresh GATT resources, then resume, local 24-hour clock, two pings, and settle. Completion and minimum spacing govern progression; ordinary connection success alone is not READY. | Session/setup and write-scope tests |
 | Arm output | Require the current Maps generation, a ready remembered peer, permission, accepted Maps semantics, and that peer's rendering approval for the exact maneuver. Recheck at submission. | Hardware-record, approval, mirror-write, codec, and guard tests |
+| Optional following output | Require an atomic same-original-age pair, current semantic approvals and separate small-slot evidence. Recheck the complete pair at dispatch; a following-only change replaces the desired frame, and expiry/revocation blanks the small slot without suppressing valid main guidance. | Added `MapsPodGuidanceTest`, following authorization cases in `EmbeddedMapsSourceTest`, `PodFollowingWriteStateTest`, `FollowingNavigationTest`; execution status in the integration record |
+| Small-slot parked confirmation | A remembered visible bench sends fixed large straight/75 m Day plus the typed following candidate. Only the exact completed sample/link token can record a separate small-slot bit; no large-slot grant, old-record migration grant, or first-use bypass. Stop, pause, reselection and new link invalidate the token. | Added `PodBenchFollowingSampleTest`, hardware-record and first-use policy cases; physical rendering remains open |
 | Concurrent writes | One operation is in flight; display data replaces older unsent data. Apply the 200 ms floor, phase gaps, and 2.5-second callback deadline. A callback from an old GATT instance cannot complete a replacement connection's write. | `PodBenchWriteScopeTest`, `PodConnectionPolicyTest` |
 | Owner stalls | If both the accepted-write deadline and setup deadline have expired, handle the accepted-write timeout first so an eligible remembered session recovers. Scheduler and callback entry share the same rule. | Added timeout-precedence regression |
 | Link loss and reconnect | Close the failed generation, discard queued frames, and retry only the same eligible peer with bounded scans/backoff. Fresh discovery/setup is mandatory; only currently eligible guidance may return. Policy violations, permission loss, and Stop terminate recovery. | Connection-policy, backoff, and mirror-write tests |

@@ -159,6 +159,8 @@ internal class PodBenchDisplay {
     private var submitted: PodCommand.Display? = null
     var confirmable: Maneuver? = null
         private set
+    var followingConfirmable: PodBenchFollowingConfirmation? = null
+        private set
     private var recorded = false
 
     fun select(command: PodCommand.Display?, expiresAt: Long? = null) {
@@ -166,6 +168,7 @@ internal class PodBenchDisplay {
         this.expiresAt = expiresAt
         submitted = null
         confirmable = null
+        followingConfirmable = null
         recorded = false
         refresh.reset()
     }
@@ -188,14 +191,35 @@ internal class PodBenchDisplay {
         val completed = submitted
         submitted = null
         if (!recorded && expiresAt == null && completed == command) {
-            confirmable = (completed as? PodCommand.Navigation)?.guidance?.maneuver
+            val navigation = completed as? PodCommand.Navigation ?: return
+            val following = navigation.following
+            if (following == null) {
+                confirmable = navigation.guidance.maneuver
+            } else if (navigation == PodBenchFollowingSamples.command(following) && followingConfirmable == null) {
+                followingConfirmable = PodBenchFollowingConfirmation(following)
+            }
         }
     }
 
     fun recordConfirmedSample() {
         confirmable = null
+        followingConfirmable = null
         recorded = true
     }
+
+    fun recordConfirmedFollowingSample(review: PodBenchFollowingConfirmation): Boolean {
+        if (followingConfirmable !== review) return false
+        recordConfirmedSample()
+        return true
+    }
+}
+
+/** Identity, rather than structural equality, binds a rider review to this completed sample. */
+internal class PodBenchFollowingConfirmation(val maneuver: Maneuver)
+
+internal object PodBenchFollowingSamples {
+    fun command(maneuver: Maneuver): PodCommand.Navigation =
+        PodCommand.Navigation(Guidance(Maneuver.STRAIGHT, 75), following = maneuver)
 }
 
 internal data class PodBenchSymbol(val label: String, val category: String, val command: PodCommand.Display)
@@ -278,12 +302,14 @@ internal class PodMirrorWriteState(
     val generation: Long,
     val peer: String,
     val allowScanRetry: Boolean = true,
+    private val mayMirrorFollowing: (String, Maneuver) -> Boolean = { _, _ -> false },
     private val mayMirror: (String, Maneuver) -> Boolean,
 ) {
     private data class Display(
-        val guidance: Guidance,
+        val command: PodCommand.Navigation,
         val validUntil: Long,
-        val appearance: PodAppearance,
+        val followingValidUntil: Long?,
+        val stillCurrent: () -> Boolean,
         val frame: ByteArray,
     )
 
@@ -291,6 +317,7 @@ internal class PodMirrorWriteState(
     private var retries = 0
 
     val displayDeadline: Long? get() = display?.validUntil
+    val followingDeadline: Long? get() = display?.followingValidUntil
 
     fun replace(
         generation: Long,
@@ -298,17 +325,25 @@ internal class PodMirrorWriteState(
         validUntil: Long?,
         now: Long,
         appearance: PodAppearance = PodAppearance.DAY,
+        following: Maneuver? = null,
+        followingValidUntil: Long? = null,
+        stillCurrent: () -> Boolean = { true },
     ): Boolean {
         if (generation != this.generation) return false
         val previous = display
         display = if (guidance != null && validUntil != null && validUntil > now &&
-            validUntil - now <= MAX_GUIDANCE_AGE_MS && approved(guidance)
+            validUntil - now <= MAX_GUIDANCE_AGE_MS && approved(guidance) && sourceCurrent(stillCurrent)
         ) {
+            val next = following?.takeIf {
+                followingValidUntil != null && followingValidUntil > now && followingValidUntil <= validUntil &&
+                    followingValidUntil - now <= MAX_GUIDANCE_AGE_MS && approvedFollowing(it)
+            }
+            val command = PodCommand.Navigation(guidance, appearance, next)
             // Keep the newest raw cue and its expiry even when distance quantization produces
             // the same Pod screen. Only a wire-visible change needs an early watchdog refresh.
-            val frame = if (previous != null && previous.guidance == guidance && previous.appearance == appearance) previous.frame
-                else PodCodec.encode(PodCommand.Navigation(guidance, appearance), PodProfile.PARKED_DISPLAY)
-            Display(guidance, validUntil, appearance, frame)
+            val frame = if (previous != null && previous.command == command) previous.frame
+                else PodCodec.encode(command, PodProfile.PARKED_DISPLAY)
+            Display(command, validUntil, followingValidUntil.takeIf { next != null }, stillCurrent, frame)
         } else null
         val current = display
         return when {
@@ -318,11 +353,25 @@ internal class PodMirrorWriteState(
         }
     }
 
-    fun navigationAt(now: Long): Guidance? {
+    fun navigationAt(now: Long): Guidance? = commandAt(now)?.guidance
+
+    /** Rechecks both slots at dispatch. Withdrawing the small arrow preserves an eligible main arrow. */
+    fun commandAt(now: Long, appearance: PodAppearance? = null): PodCommand.Navigation? {
         val current = display ?: return null
-        if (now < current.validUntil && approved(current.guidance)) return current.guidance
-        display = null
-        return null
+        if (now >= current.validUntil || !approved(current.command.guidance) || !sourceCurrent(current.stillCurrent)) {
+            display = null
+            return null
+        }
+        val following = current.command.following?.takeIf {
+            current.followingValidUntil?.let { deadline -> now < deadline } == true && approvedFollowing(it)
+        }
+        val command = current.command.copy(following = following)
+        if (command != current.command) {
+            // Revoked or expired evidence never silently returns without another source update.
+            display = current.copy(command = command, followingValidUntil = null,
+                frame = PodCodec.encode(command, PodProfile.PARKED_DISPLAY))
+        }
+        return if (appearance == null) command else command.copy(appearance = appearance)
     }
 
     fun nextRetryDelay(): Long? {
@@ -331,6 +380,8 @@ internal class PodMirrorWriteState(
     }
 
     private fun approved(guidance: Guidance): Boolean = runCatching { mayMirror(peer, guidance.maneuver) }.getOrDefault(false)
+    private fun approvedFollowing(maneuver: Maneuver): Boolean = runCatching { mayMirrorFollowing(peer, maneuver) }.getOrDefault(false)
+    private fun sourceCurrent(check: () -> Boolean): Boolean = runCatching(check).getOrDefault(false)
 
     private companion object {
         const val MAX_GUIDANCE_AGE_MS = 30_000L

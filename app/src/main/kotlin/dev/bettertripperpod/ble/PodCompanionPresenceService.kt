@@ -17,6 +17,9 @@ internal data class PodCompanionPresenceEvent(
 /** The debug service supplies its controller's existing opt-in, including on a cold process start. */
 @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
 internal abstract class PodCompanionPresenceService : CompanionDeviceService() {
+    override fun attachBaseContext(newBase: android.content.Context) =
+        super.attachBaseContext(dev.bettertripperpod.integration.PodEnvironment.wrap(newBase))
+
     private var lastEvent: PodCompanionPresenceEvent? = null
     private var observationEpoch = -1L
 

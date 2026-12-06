@@ -4,7 +4,7 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
-import android.app.Service
+import dev.bettertripperpod.integration.PodService
 import android.bluetooth.BluetoothAdapter
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -23,10 +23,10 @@ import dev.bettertripperpod.PodHardwareActivity
 import dev.bettertripperpod.R
 import dev.bettertripperpod.core.display.BearingQuality
 import dev.bettertripperpod.core.display.CompassBearing
-import dev.bettertripperpod.core.maps.MapsTripState
 import dev.bettertripperpod.core.model.GuidanceUnavailableReason
 import dev.bettertripperpod.core.model.Maneuver
 import dev.bettertripperpod.maps.MapsAttachment
+import dev.bettertripperpod.maps.MapsPodGuidance
 import dev.bettertripperpod.maps.MapsProbe
 import dev.bettertripperpod.diagnostics.RideDiagnosticEvent
 import dev.bettertripperpod.diagnostics.RideDiagnostics
@@ -57,7 +57,7 @@ internal enum class PodCompassStatus {
 }
 
 /** Single foreground lifecycle for the bench and Maps link. Intents cannot carry BLE commands. */
-internal class PodHardwareService : Service() {
+internal class PodHardwareService : PodService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private lateinit var transport: PodBenchTransport
     private var connection = 0L
@@ -101,7 +101,7 @@ internal class PodHardwareService : Service() {
             addAction(Intent.ACTION_TIMEZONE_CHANGED)
         }, ContextCompat.RECEIVER_NOT_EXPORTED)
         scope.launch {
-            MapsAttachment.state.collect {
+            MapsAttachment.podGuidance.collect {
                 updateGuidance(it)
                 refreshRideCompass()
             }
@@ -193,13 +193,14 @@ internal class PodHardwareService : Service() {
         }
         connection = ++nextConnection
         updates.value = PodHardwareState(active = true)
-        transport.startRemembered(connection, presentPeer = eventPeer, expectedPeer = verifiedPeer, mayMirror = ::mayMirror)
+        transport.startRemembered(connection, presentPeer = eventPeer, expectedPeer = verifiedPeer,
+            mayMirror = ::mayMirror, mayMirrorFollowing = ::mayMirrorFollowing)
     }
 
     private fun handoffBench(verifiedPeer: String): Boolean {
         if (startedBy != BENCH) return false
         val generation = ++nextConnection
-        if (!transport.handoffToMirror(generation, verifiedPeer, ::mayMirror)) {
+        if (!transport.handoffToMirror(generation, verifiedPeer, ::mayMirror, ::mayMirrorFollowing)) {
             if (running) updates.value = updates.value.copy(status = R.string.pod_hardware_bench_in_use)
             return false
         }
@@ -212,8 +213,13 @@ internal class PodHardwareService : Service() {
 
     private fun mayMirror(peer: String, maneuver: Maneuver): Boolean =
         running && attachedTrip != null && attachedTrip == MapsAttachment.state.value.generation &&
-            MapsProbe.hasNotificationAccess(this) &&
+            MapsProbe.hasGuidanceAccess(this) &&
             MapsAttachment.allowsPodGuidance(this, maneuver) && PodHardwareEvidence.allows(this, peer, maneuver)
+
+    private fun mayMirrorFollowing(peer: String, maneuver: Maneuver): Boolean =
+        running && attachedTrip != null && attachedTrip == MapsAttachment.state.value.generation &&
+            MapsProbe.hasGuidanceAccess(this) && MapsAttachment.allowsPodFollowing(maneuver) &&
+            PodHardwareEvidence.allowsFollowing(this, peer, maneuver)
 
     private fun promote(action: String): Boolean {
         if (!foreground && !showForeground(bench = action == BENCH)) return false
@@ -252,7 +258,7 @@ internal class PodHardwareService : Service() {
     private fun armTrip(generation: Long) {
         val maps = MapsAttachment.state.value
         if (maps.generation != generation || updates.value.link?.phase != PodBenchTransport.Phase.READY ||
-            !nearbyGranted(this) || !MapsProbe.hasNotificationAccess(this) ||
+            !nearbyGranted(this) || !MapsProbe.hasGuidanceAccess(this) ||
             PodHardwareEvidence.verifiedPeer(this) == null
         ) {
             updates.value = updates.value.copy(status = R.string.pod_hardware_arm_unavailable)
@@ -266,19 +272,20 @@ internal class PodHardwareService : Service() {
             permissionWatch = scope.launch {
                 while (true) {
                     delay(1_000)
-                    if (!MapsProbe.hasNotificationAccess(this@PodHardwareService)) {
+                    if (!MapsProbe.hasGuidanceAccess(this@PodHardwareService)) {
                         onNotificationAccessLost()
                         break
                     }
                 }
             }
         }
-        updateGuidance(maps)
+        updateGuidance(MapsAttachment.podGuidance.value)
     }
 
-    private fun updateGuidance(maps: MapsTripState) {
+    private fun updateGuidance(snapshot: MapsPodGuidance) {
+        val maps = snapshot.trip
         val generation = attachedTrip ?: return
-        if (!MapsProbe.hasNotificationAccess(this)) return onNotificationAccessLost()
+        if (!MapsProbe.hasGuidanceAccess(this)) return onNotificationAccessLost()
         if (maps.generation != generation) return clearTrip(stopAttachment = false)
         val status = updates.value.status
         val maneuver = maps.guidance?.maneuver
@@ -294,7 +301,11 @@ internal class PodHardwareService : Service() {
         val nextStatus = if (output == PodOutputStatus.POD_APPROVAL_NEEDED) R.string.pod_hardware_turn_needed else
             status.takeUnless { it == R.string.pod_hardware_turn_needed }
         if (status != nextStatus) updates.value = updates.value.copy(status = nextStatus)
-        transport.setMirrorGuidance(connection, maps.guidance, maps.deadlineMillis)
+        val following = snapshot.pairedFollowing
+        transport.setMirrorGuidance(connection, maps.guidance, maps.deadlineMillis,
+            following = following?.maneuver,
+            followingValidUntilMillis = following?.let { it.observedAtMillis + MapsPodGuidance.MAX_AGE_MILLIS },
+            stillCurrent = { MapsAttachment.podGuidance.value == snapshot })
     }
 
     private fun readyForCompass(): Boolean = running && startedBy != BENCH &&
@@ -328,13 +339,14 @@ internal class PodHardwareService : Service() {
 
     private fun mayShowIdleCompass(): Boolean =
         compassEnabledForSession && readyForCompass() && attachedTrip == null && MapsAttachment.state.value.generation == null &&
-            MapsAttachment.idleCompassAllowed.value && MapsProbe.hasNotificationAccess(this) &&
+            MapsAttachment.idleCompassAllowed.value && MapsProbe.hasGuidanceAccess(this) &&
             displayPreferences.idleCompass &&
             foregroundCourse.authorized()
 
     private fun compassPermissionFailure(): CompassFailure? = when {
         !foregroundCourse.authorized() -> foregroundCourse.authorizationFailure()
-        !MapsProbe.hasNotificationAccess(this) -> CompassFailure.NOTIFICATION_ACCESS
+        !MapsProbe.hasGuidanceAccess(this) -> if (dev.bettertripperpod.integration.PodEnvironment.isEmbedded())
+            CompassFailure.MAPS_STATUS_UNAVAILABLE else CompassFailure.NOTIFICATION_ACCESS
         else -> null
     }
 
@@ -447,7 +459,8 @@ internal class PodHardwareService : Service() {
 
     private fun onNotificationAccessLost() {
         clearTrip(stopAttachment = true)
-        updates.value = updates.value.copy(status = R.string.pod_hardware_access_lost)
+        updates.value = updates.value.copy(status = if (dev.bettertripperpod.integration.PodEnvironment.isEmbedded())
+            R.string.maps_embedded_access_lost else R.string.pod_hardware_access_lost)
     }
 
     private fun onLinkState(link: PodBenchTransport.State) {
@@ -527,7 +540,7 @@ internal class PodHardwareService : Service() {
             addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
         }, PendingIntent.FLAG_IMMUTABLE)
         return Notification.Builder(this, CHANNEL)
-            .setSmallIcon(R.drawable.ic_launcher)
+            .setSmallIcon(dev.bettertripperpod.integration.PodEnvironment.notificationIcon(this))
             .setContentTitle(getString(if (bench) R.string.pod_bench_service_title else R.string.pod_hardware_title))
             .setContentText(getString(if (bench) R.string.pod_bench_service_running else R.string.pod_hardware_running))
             .setContentIntent(open)
@@ -539,8 +552,8 @@ internal class PodHardwareService : Service() {
     }
 
     companion object {
-        private const val CHANNEL = "parked-pod-session"
-        private const val NOTIFICATION_ID = 61
+        private val CHANNEL get() = dev.bettertripperpod.integration.PodEnvironment.storageName("parked-pod-session")
+        private val NOTIFICATION_ID get() = if (dev.bettertripperpod.integration.PodEnvironment.isEmbedded()) 0x42545001 else 61
         private const val BENCH = "pod.bench"
         private const val START = "pod.start"
         private const val FOREGROUND = "pod.foreground"

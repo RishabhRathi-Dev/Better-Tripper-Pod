@@ -7,7 +7,7 @@ import android.os.Bundle
 import android.provider.Settings
 import android.view.View
 import android.widget.Toast
-import androidx.activity.ComponentActivity
+import dev.bettertripperpod.integration.PodComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -76,15 +76,17 @@ import dev.bettertripperpod.ui.AppScreen
 import dev.bettertripperpod.ui.AppTheme
 import kotlinx.coroutines.launch
 
-class PodBenchActivity : ComponentActivity() {
+class PodBenchActivity : PodComponentActivity() {
     private lateinit var transport: PodBenchTransport
     private var benchState by mutableStateOf<PodBenchTransport.State?>(null)
     private var hasNearbyAccess by mutableStateOf(false)
     private var pin by mutableStateOf("")
     private var showConfirmation by mutableStateOf(false)
     private var showSymbolLibrary by mutableStateOf(false)
+    private var showFollowingSymbols by mutableStateOf(false)
     private var selectedLibrarySymbol by mutableStateOf<PodBenchSymbol?>(null)
     private var selectedBasicSample by mutableStateOf<Maneuver?>(null)
+    private var selectedFollowingSample by mutableStateOf<Maneuver?>(null)
     private var appearanceCheck by mutableStateOf<PodAppearance?>(null)
 
     private val requestNearbyAccess = registerForActivityResult(
@@ -124,6 +126,7 @@ class PodBenchActivity : ComponentActivity() {
         pin = ""
         showConfirmation = false
         showSymbolLibrary = false
+        showFollowingSymbols = false
         transport.onPause()
         super.onPause()
     }
@@ -134,7 +137,10 @@ class PodBenchActivity : ComponentActivity() {
         }
         if (state.phase != Phase.AWAITING_PIN) pin = ""
         if (state.phase != Phase.PROVISIONAL) showConfirmation = false
-        if (state.phase != Phase.READY) showSymbolLibrary = false
+        if (state.phase != Phase.READY) {
+            showSymbolLibrary = false
+            showFollowingSymbols = false
+        }
         if (!state.sampleActive) clearSelection()
         benchState = state
     }
@@ -157,6 +163,7 @@ class PodBenchActivity : ComponentActivity() {
     private fun clearSelection() {
         selectedLibrarySymbol = null
         selectedBasicSample = null
+        selectedFollowingSample = null
         appearanceCheck = null
     }
 
@@ -197,6 +204,8 @@ class PodBenchActivity : ComponentActivity() {
                     val sample = selectedLibrarySymbol?.label ?: selectedBasicSample?.let { maneuverLabel(it) }
                     Text(
                         when {
+                            selectedFollowingSample != null -> stringResource(R.string.pod_bench_following_displaying,
+                                maneuverLabel(checkNotNull(selectedFollowingSample)))
                             appearanceCheck == PodAppearance.DAY -> stringResource(R.string.pod_live_display_parked_showing_day)
                             appearanceCheck == PodAppearance.NIGHT -> stringResource(R.string.pod_live_display_parked_showing_night)
                             sample != null -> stringResource(R.string.pod_bench_library_displaying, sample)
@@ -321,6 +330,21 @@ class PodBenchActivity : ComponentActivity() {
                     Text(stringResource(R.string.pod_hardware_sample_confirm, maneuverLabel(maneuver)))
                 }
             }
+            SectionTitle(stringResource(R.string.pod_bench_following_heading))
+            Text(stringResource(R.string.pod_bench_following_instructions), style = MaterialTheme.typography.bodyMedium)
+            OutlinedButton(onClick = { showFollowingSymbols = true }, enabled = state.canUseActiveConnection, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.pod_bench_following_choose))
+            }
+            if (!state.canUseActiveConnection) Text(stringResource(R.string.pod_bench_following_reconnect))
+            state.followingSampleConfirmable?.let { review ->
+                Button(onClick = {
+                    if (!transport.confirmFollowingSampleRendering(review)) {
+                        Toast.makeText(this, R.string.pod_bench_following_confirmation_failed, Toast.LENGTH_LONG).show()
+                    }
+                }, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.pod_bench_following_confirm, maneuverLabel(review.maneuver)))
+                }
+            }
             SectionTitle(stringResource(R.string.pod_hardware_reference_heading))
             OutlinedButton(
                 onClick = { transport.requestReferenceClockSync() },
@@ -359,6 +383,42 @@ class PodBenchActivity : ComponentActivity() {
         }
         if (showConfirmation) PhysicalCueDialog()
         if (showSymbolLibrary) SymbolLibraryDialog()
+        if (showFollowingSymbols) FollowingSymbolDialog()
+    }
+
+    @Composable
+    private fun FollowingSymbolDialog() {
+        AlertDialog(
+            onDismissRequest = { showFollowingSymbols = false },
+            title = { Text(stringResource(R.string.pod_bench_following_choose)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(R.string.pod_bench_following_layout))
+                    LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 320.dp).selectableGroup()) {
+                        items(Maneuver.entries, key = { it.name }) { maneuver ->
+                            SymbolChoice(
+                                label = maneuverLabel(maneuver),
+                                selected = selectedFollowingSample == maneuver,
+                                onClick = {
+                                    if (transport.runFollowingSample(maneuver)) {
+                                        clearSelection()
+                                        selectedFollowingSample = maneuver
+                                        showFollowingSymbols = false
+                                    } else {
+                                        Toast.makeText(this@PodBenchActivity, R.string.pod_bench_library_unavailable, Toast.LENGTH_SHORT).show()
+                                    }
+                                },
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showFollowingSymbols = false }) {
+                    Text(stringResource(R.string.pod_bench_library_done))
+                }
+            },
+        )
     }
 
     @Composable

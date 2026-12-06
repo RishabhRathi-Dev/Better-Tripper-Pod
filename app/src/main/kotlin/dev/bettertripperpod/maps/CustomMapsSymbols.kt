@@ -50,7 +50,7 @@ internal object CustomMapsSymbols {
         ) return false
         val items = mappings(context)
         if (items.size >= MAX_MAPPINGS && items.none { it.key == current.key }) return false
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val prefs = context.getSharedPreferences(dev.bettertripperpod.integration.PodEnvironment.storageName(PREFS), Context.MODE_PRIVATE)
         // Approval must report persistence failure; KTX edit(commit = true) discards that result.
         @SuppressLint("UseKtx")
         val edit = prefs.edit()
@@ -61,7 +61,7 @@ internal object CustomMapsSymbols {
 
     fun mappings(context: Context): List<MapsSymbolMapping> {
         val profile = TargetMapsApproval.profile(context) ?: return emptyList()
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val prefs = context.getSharedPreferences(dev.bettertripperpod.integration.PodEnvironment.storageName(PREFS), Context.MODE_PRIVATE)
         return MapsSymbolMapping.forProfile(profile, prefs.getString(PROFILE, null), prefs.all)
     }
 
@@ -74,19 +74,19 @@ internal object CustomMapsSymbols {
 
     fun setEnabled(context: Context, key: MapsSymbolKey, enabled: Boolean) {
         val updated = MapsSymbolMapping.enabledUpdate(mappings(context), key, enabled) ?: return
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit {
+        context.getSharedPreferences(dev.bettertripperpod.integration.PodEnvironment.storageName(PREFS), Context.MODE_PRIVATE).edit {
             putString(key.encode(), updated.encode())
         }
         MapsAttachment.symbolsChanged(context)
     }
 
     fun remove(context: Context, key: MapsSymbolKey) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { remove(key.encode()) }
+        context.getSharedPreferences(dev.bettertripperpod.integration.PodEnvironment.storageName(PREFS), Context.MODE_PRIVATE).edit { remove(key.encode()) }
         MapsAttachment.symbolsChanged(context)
     }
 
     fun reset(context: Context) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { clear() }
+        context.getSharedPreferences(dev.bettertripperpod.integration.PodEnvironment.storageName(PREFS), Context.MODE_PRIVATE).edit { clear() }
         MapsAttachment.symbolsChanged(context)
     }
 }

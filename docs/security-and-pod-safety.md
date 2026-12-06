@@ -1,6 +1,6 @@
 # Better Tripper Pod security and hardware safety
 
-The companion uses the BLE link for one selected Tripper Pod's approved display and clock functions. Every write passes the same local allowlist and session checks in debug and release; neither has an arbitrary-byte console. The protocol comes from interoperability observations and firmware behavior varies. Claim compatibility only for operations and configurations that pass the physical checks below. The [roadmap](feature-roadmap.md) separates implemented features from outstanding evidence.
+The Pod code uses the BLE link for one selected Tripper Pod's approved display and clock functions. Every write passes the same local allowlist and session checks in debug and release; neither has an arbitrary-byte console. The protocol comes from interoperability observations and firmware behavior varies. Claim compatibility only for operations and configurations that pass the physical checks below. The [roadmap](feature-roadmap.md) separates implemented features from outstanding evidence. Following-arrow changes described here postdate the frozen r4 APKs and are not validated by their results; see the [full integration record](maps-full-integration.md) for current build/test status.
 
 ## App and data security
 
@@ -47,7 +47,26 @@ Use typed operations internally. The codec builds the 20-byte frame and the BLE 
 | Resume `21 00` | Once per connection initialization for an explicitly remembered device. All remaining payload bytes zero. |
 | Clock `50` | In remembered setup, or a coalesced manual/phone-time-change request on a ready remembered link before any display frame has been submitted on that connection. After a screen, defer to the next remembered setup; clearing desired guidance alone does not prove native clock mode. Bench sync requires visible controls. Use local hour `0..23`, minute `0..59`, and zero unused bytes. |
 | Keepalive `03 00` | During the observed pairing, initialization, or ready phase on the active link. Zero padding. Use the idle timer and documented setup sequence. Do not queue pings behind multiple pending operations. |
-| Navigation `10 11` | Only ready, with current validated guidance and a per-maneuver Pod rendering confirmation. The app profile covers 32 typed maneuvers listed in the resource catalog; a Maps custom mapping cannot authorize Pod rendering. Read distance unsigned big-endian: unit `01` allows `0..999`, unit `02` allows `10..65535` tenths of a kilometre. Unknown distance cannot become zero. Byte `6` is `00` or `01`; the profile allows both, while stored glyph evidence does not separately record night validation. Next icon `FF`, bytes `8..9` `FF FF`, byte `10` `41`, bottom line `FF FF FF`, and bytes `14..17` zero. |
+| Navigation `10 11` | Only ready, with current validated guidance and a per-maneuver Pod rendering confirmation. The app profile covers 32 typed maneuvers listed in the resource catalog; a Maps custom mapping cannot authorize Pod rendering. Read distance unsigned big-endian: unit `01` allows `0..999`, unit `02` allows `10..65535` tenths of a kilometre. Unknown distance cannot become zero. Byte `6` is `00` or `01`; the profile allows both, while stored glyph evidence does not separately record night validation. Byte `7` is an independently eligible following selector or `FF`; its small keep/exit selectors are `2B`/`2C`. Bytes `8..9` are `FF FF`, byte `10` is `41`, the bottom line is `FF FF FF`, and bytes `14..17` are zero. |
+
+The initial codec capability profile rejects every non-null following maneuver.
+The broader typed display profile alone does not authorize physical output:
+the current/following pair must be from the same original-age boundary and still
+current at dispatch, with live semantic approval for both cues and independent
+small-slot rendering evidence for the selected peer. Revoking either cue's
+mapping cannot be bypassed by a cached preview. Following-only loss or expiry
+blanks byte `7` while retaining eligible main guidance; main-cue loss withdraws
+the whole display. Standalone notifications do not supply following data.
+
+Version-3 hardware records keep separate main and following maneuver masks.
+Version-1/2 records migrate with no following approvals. The explicit remembered
+bench sample shows large straight/75 m in Day mode and the selected small
+candidate. Confirmation is bound to the exact completed sample and current
+link, and cannot approve the large straight glyph. An old confirmation fails
+after reselection, pause, Stop or reconnect. Small evidence requires existing
+main evidence for the same peer and cannot create initial setup eligibility.
+Neither mask proves night rendering; no target small-slot rendering has been
+established by the source changes.
 
 The broader protocol tables are reference material. They do not authorize extra operations. No firmware, DFU, factory reset, memory access, vendor diagnostic commands, characteristic probing writes, raw GATT console, or guessed icons. The only normal GATT write target is the selected Pod's verified characteristic. Bench samples share the selected-link, phase, and pacing checks in both variants. After remembered setup, the visible bench can send fixed typed library samples and the two night references below on explicit request. Their allowlist requires the complete frame, including the CRC.
 
@@ -66,7 +85,7 @@ mode and its normal eligibility gates before its first write. Stop ends the
 shared connection and cancels recovery. Selecting another Pod requires a new
 session.
 
-Expand a device profile only after reviewing the exact fields, adding positive and rejection fixtures, and observing the behavior on the target Pod. Evidence for one available icon does not extend to other icons or to both icon slots. Additional symbols require verified Maps signals and Pod renderings. A numbered roundabout also needs a known direction family and an exit from 1 to 9. Unknown or conflicting values cannot become a different maneuver. Radar, experimental screens, and populated optional fields remain disabled until their individual sources and layouts are verified.
+Enable a new live capability only after reviewing its exact fields, adding positive and rejection fixtures, and observing the behavior on the target Pod. Evidence for one available icon does not extend to other icons or to both icon slots. Additional symbols require verified Maps signals and Pod renderings. A numbered roundabout also needs a known direction family and an exit from 1 to 9. Unknown or conflicting values cannot become a different maneuver. Radar, experimental screens, secondary distance and bottom-line extras remain disabled until their individual sources and layouts are verified.
 
 Live Compass is a separate typed operation available in both builds. Visible controls authorize it for the current ready remembered session and verified Maps-idle state. GPS is the default for bag/pocket use and requires precise Location and a fresh reliable moving course (true north). Optional mounted mode requires reliable magnetic orientation, a saved mount alignment, and explicit confirmation that the mount remains unchanged for this session; samples expire after two seconds. Assisted calibration requires a parked, secured phone with its top edge pointing forward and a stable sample window; it does not infer arbitrary phone-to-bike alignment or remove magnetic interference. Previously saved manual alignments remain valid. Magnetic mode does not need Location or invent a GPS course while stationary. Select GPS before putting the phone in a bag/pocket; freely moving phone sensors cannot preserve bike heading. Link loss, pending navigation, unreadable guidance, rerouting, and stopovers suspend sampling. Link loss also revokes the magnetic mount assertion before readiness is published; automatic reconnect cannot restore it. Stop, bench mode, source change, required permission loss, or disabling Compass revokes session authorization. Ignition presence alone starts neither source. No background Location permission is requested. Day/night is a profile capability for typed navigation and Compass; validate its rendering separately on the target Pod.
 Live manual and time-change clock requests use the clock-phase guard above.

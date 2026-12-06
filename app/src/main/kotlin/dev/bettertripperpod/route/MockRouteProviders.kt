@@ -99,6 +99,6 @@ internal class MockRouteProviders(private val context: Context) {
             !preferences(context).getStringSet(PROVIDERS, emptySet()).isNullOrEmpty()
 
         private fun preferences(context: Context) =
-            context.getSharedPreferences("debugMockRoute", Context.MODE_PRIVATE)
+            context.getSharedPreferences(dev.bettertripperpod.integration.PodEnvironment.storageName("debugMockRoute"), Context.MODE_PRIVATE)
     }
 }

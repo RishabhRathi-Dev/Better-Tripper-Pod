@@ -6,11 +6,17 @@ Read the [feature status and acceptance guide](feature-roadmap.md), [Maps adapte
 
 The [logical walkthrough](logic-walkthrough.md) traces Maps and Pod authorization, callbacks, deadlines, recovery, and Stop. The [upstream comparison](upstream-comparison.md) records techniques adopted from the original projects and the differences that remain intentional.
 
+The shared source is also compiled into the isolated `:embedded` payload inside
+patched Maps. The following-arrow source work below postdates the frozen r4 APKs;
+at this update it has not yet been built or tested. The [full integration record](maps-full-integration.md)
+tracks subsequent artifacts and validation. Earlier companion and r4 results
+must not be presented as acceptance of this new output path.
+
 ## First usable build
 
 The Compose application provides Maps search, direct navigation, shared-place review, an ordered stop editor, explicit current-trip attachment, optional next-trip detection, Pod selection and pairing, live mirroring, Compass, clock controls, connection recovery, appearance, custom symbol corrections, and diagnostics. Google Maps owns routing, stops, rerouting, voice, alerts, and audio output.
 
-A live screen requires both an accepted Maps maneuver with a valid step distance and separate confirmation that the selected Pod renders that maneuver. The typed maneuver set includes straight, left, right, destination, sharp/slight/keep/exit arrows, directional U-turns, and clockwise/counterclockwise roundabout exits 1–9. A codec selector does not automatically confirm its Maps interpretation or physical rendering. Unknown input clears outgoing guidance. Next-turn and bottom-line fields remain blank.
+A live screen requires both an accepted Maps maneuver with a valid step distance and separate confirmation that the selected Pod renders that maneuver. The typed maneuver set includes straight, left, right, destination, sharp/slight/keep/exit arrows, directional U-turns, and clockwise/counterclockwise roundabout exits 1–9. A codec selector does not automatically confirm its Maps interpretation or physical rendering. Unknown current input clears outgoing guidance. An optional following maneuver from the integrated publisher needs independent small-slot approval and the same original-age boundary as the current cue. Its absence or withdrawal leaves that slot blank while preserving an eligible main cue. The standalone notification adapter supplies no following maneuver; secondary distance and bottom-line fields remain blank.
 
 The offline preparation checklist helps the rider prepare downloaded Maps areas and voice. It cannot download them, establish route availability, or prove offline audio/rendering. No external search, Places, routing, cloud account, or API-key integration is included.
 
@@ -62,6 +68,9 @@ These contracts now define implemented boundaries and should remain stable when 
 | `Maneuver` / `Guidance` | Typed supported symbol and bounded nonnegative distance. Direction and roundabout exit are explicit; unknown has no encoding. No text or Android objects reach the codec. |
 | `MapsTripSession` | Mirror generation, source key/continuity, capture order, and monotonic observation time. Newer lifecycle events invalidate older parser results. |
 | `PodCodec` / `PodWriteGuard` | Newly owned 20-byte frames with exact fields and CRC. Canonical validation does not authorize a phase, peer, or unverified symbol. |
+| `PodCommand.Navigation` / `PodFollowingManeuver` | Optional last `following` property preserves existing positional appearance calls and null-following frames. An exhaustive 32-candidate small-slot map uses `2B`/`2C` for keep/exit left/right. INITIAL rejects following; PARKED_DISPLAY admits typed candidates subject to transport authorization. |
+| `MapsPodGuidance` / `EmbeddedMapsSource` | One immutable current/following publication for the display owner. The following cue must match the current deadline's original age; live eligibility rechecks both semantic mappings. Missing following data does not invalidate current guidance. |
+| `PodHardwareRecord` / following bench confirmation | Version 3 stores separate per-peer main and following masks; older records have no following approvals. Explicit fixed straight/75 m Day samples bind confirmation to the exact completed sample/link and grant no main-slot approval. Daytime evidence is not a night-rendering certificate. |
 | `PodBenchWriteScope` | One operation in flight, a minimum 200 ms gap including setup, a 2.5 s callback deadline, and exact typed validation before Android submission. |
 | `PodBenchTransport` | Sole characteristic writer; owns selected peer, GATT generation, setup, latest display, pacing, callbacks, watchdog recovery, and bounded retry windows. Ordinary stack failures recover eligible remembered sessions; policy/profile/order failures stop them. |
 | `CompassBearing` | Moving GPS course and calibrated magnetic mounted orientation validate their own age/quality. Stationary input never pretends to have GPS speed. |

@@ -71,8 +71,10 @@ object PodCodec {
         frame[7] = BLANK
         frame.fill(BLANK, fromIndex = 11, toIndex = 14)
         when (command) {
-            is PodCommand.Navigation ->
+            is PodCommand.Navigation -> {
                 encodeNavigation(frame, icon(command.guidance.maneuver), command.guidance.distanceMeters)
+                frame[7] = command.following?.let(PodFollowingManeuver::selector) ?: BLANK
+            }
             is PodCommand.ExpandedNavigation -> encodeNavigation(frame, icon(command.maneuver), command.distanceMeters)
             is PodCommand.LanePreview -> {
                 encodeNavigation(frame, icon(Maneuver.STRAIGHT), meters = 75)

@@ -129,6 +129,15 @@ class PodConnectionPolicyTest {
     }
 
     @Test
+    fun smallSlotSamplesRequireRememberedSetupEvenWithBaselineLargeStraight() {
+        for (maneuver in Maneuver.entries) {
+            val sample = PodBenchFollowingSamples.command(maneuver)
+            assertFalse(samplePhaseAllowed(sample, rememberedSetup = false))
+            assertTrue(samplePhaseAllowed(sample, rememberedSetup = true))
+        }
+    }
+
+    @Test
     fun associationStopsDiscoveryBeforeLaunchingAndRejectsLateResultsAfterStop() {
         val requests = PodAssociationRequestScope()
         var scanning = true

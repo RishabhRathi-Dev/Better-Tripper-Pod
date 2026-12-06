@@ -13,6 +13,7 @@ import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
 import android.service.notification.StatusBarNotification
+import dev.bettertripperpod.integration.PodEnvironment
 import java.util.Locale
 import java.util.concurrent.Executors
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -113,8 +114,20 @@ internal object MapsProbe {
         context.getSystemService(NotificationManager::class.java)
             ?.isNotificationListenerAccessGranted(ComponentName(context, MapsNotificationListener::class.java)) == true
 
+    fun hasGuidanceAccess(context: Context): Boolean = if (PodEnvironment.isEmbedded()) {
+        EmbeddedMapsRuntime.installed && EmbeddedMapsRuntime.source.sourceAvailable
+    } else hasNotificationAccess(context)
+
     @Suppress("DEPRECATION")
     fun start(context: Context): Boolean {
+        if (PodEnvironment.isEmbedded()) {
+            reset()
+            startedAt = SystemClock.elapsedRealtime()
+            mapsVersion = EmbeddedMapsSource.PROFILE
+            main.postDelayed(expiration, SESSION_MILLIS)
+            publishStatus()
+            return true
+        }
         if (listener == null || !hasNotificationAccess(context)) return false
         reset()
         locale = context.resources.configuration.locales[0] ?: Locale.getDefault()
@@ -140,6 +153,11 @@ internal object MapsProbe {
     }
 
     fun readTimeline(): MapsProbeTimeline? {
+        if (PodEnvironment.isEmbedded()) {
+            if (!isRunning()) return null
+            return MapsProbeTimeline(SystemClock.elapsedRealtime() - checkNotNull(startedAt),
+                callbackSequence - callbacks.size, callbacks.toList())
+        }
         val service = listener ?: return null
         if (!canInspect(service)) return null
         return MapsProbeTimeline(
@@ -150,6 +168,12 @@ internal object MapsProbe {
     }
 
     fun inspectActiveNotifications(context: Context): Boolean {
+        if (PodEnvironment.isEmbedded()) {
+            if (!isRunning()) return false
+            activeSnapshot = MapsProbeSnapshot(EmbeddedMapsRuntime.summary())
+            publishStatus()
+            return true
+        }
         val service = listener ?: return false
         if (!canInspect(context) || snapshotInFlight) return false
 
@@ -230,6 +254,11 @@ internal object MapsProbe {
     }
 
     private fun currentStatus(): MapsProbeStatus {
+        if (PodEnvironment.isEmbedded()) {
+            return MapsProbeStatus(EmbeddedMapsRuntime.source.sourceAvailable, startedAt != null,
+                if (startedAt != null) EmbeddedMapsRuntime.summary() else "Start the probe to inspect the in-process Maps source.",
+                false, activeSnapshot)
+        }
         val running = startedAt != null
         val text = when {
             listener == null -> "Waiting for Android to connect the notification listener."
@@ -238,6 +267,15 @@ internal object MapsProbe {
             else -> describeSamples()
         }
         return MapsProbeStatus(listener != null, running, text, snapshotInFlight, activeSnapshot)
+    }
+
+    internal fun embeddedPublication(reason: String) {
+        if (!PodEnvironment.isEmbedded() || !isRunning()) return
+        callbackSequence++
+        if (callbacks.size >= MAX_CALLBACKS) callbacks.removeFirst()
+        callbacks.addLast(MapsProbeCallback(callbackSequence, SystemClock.elapsedRealtime() - checkNotNull(startedAt),
+            1, "in-process", reason, 0, null, null, null))
+        publishStatus()
     }
 
     private fun publishStatus() {
@@ -249,12 +287,14 @@ internal object MapsProbe {
     }
 
     internal fun listenerConnected(service: MapsNotificationListener) {
+        if (PodEnvironment.isEmbedded()) return
         if (listener !== service) reset()
         listener = service
         publishStatus()
     }
 
     internal fun listenerDisconnected(service: MapsNotificationListener) {
+        if (PodEnvironment.isEmbedded()) return
         if (listener === service) {
             listener = null
             stop()
@@ -262,6 +302,7 @@ internal object MapsProbe {
     }
 
     internal fun posted(service: MapsNotificationListener, notification: StatusBarNotification) {
+        if (PodEnvironment.isEmbedded()) return
         if (listener !== service || !isRunning()) return
         val now = SystemClock.elapsedRealtime()
         val elapsed = now - checkNotNull(startedAt)
@@ -278,6 +319,7 @@ internal object MapsProbe {
     }
 
     internal fun removed(service: MapsNotificationListener, notification: StatusBarNotification, reason: Int) {
+        if (PodEnvironment.isEmbedded()) return
         if (listener !== service || !isRunning()) return
         val elapsed = SystemClock.elapsedRealtime() - checkNotNull(startedAt)
         recordCallback(notification, elapsed, displayState(service), removalReason = reason)

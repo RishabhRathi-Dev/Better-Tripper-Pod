@@ -46,7 +46,7 @@ internal object TargetMapsApproval {
         if (current.source != offered.source ||
             current.guidance != offered.guidance || current.profile != offered.profile
         ) return false
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val prefs = context.getSharedPreferences(dev.bettertripperpod.integration.PodEnvironment.storageName(PREFS), Context.MODE_PRIVATE)
         // Approval must report persistence failure; KTX edit(commit = true) discards that result.
         @SuppressLint("UseKtx")
         val edit = prefs.edit()
@@ -60,7 +60,7 @@ internal object TargetMapsApproval {
 
     private fun approvedPreferences(context: Context): android.content.SharedPreferences? {
         val fingerprint = profile(context) ?: return null
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val prefs = context.getSharedPreferences(dev.bettertripperpod.integration.PodEnvironment.storageName(PREFS), Context.MODE_PRIVATE)
         return prefs.takeIf { it.getString(PROFILE, null) == fingerprint }
     }
 

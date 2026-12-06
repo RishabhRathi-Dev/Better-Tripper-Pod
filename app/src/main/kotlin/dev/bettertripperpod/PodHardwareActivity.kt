@@ -6,7 +6,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
-import androidx.activity.ComponentActivity
+import dev.bettertripperpod.integration.PodComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.IntentSenderRequest
@@ -41,7 +41,7 @@ import dev.bettertripperpod.maps.MapsProbe
 import dev.bettertripperpod.ui.AppScreen
 import dev.bettertripperpod.ui.AppTheme
 
-class PodHardwareActivity : ComponentActivity() {
+class PodHardwareActivity : PodComponentActivity() {
     private var nearby by mutableStateOf(false)
     private var verified by mutableStateOf(false)
     private var notifications by mutableStateOf(false)
@@ -67,6 +67,7 @@ class PodHardwareActivity : ComponentActivity() {
             val hardware by PodHardwareService.state.collectAsStateWithLifecycle()
             val bench by PodBenchSession.state.collectAsStateWithLifecycle()
             val maps by MapsAttachment.state.collectAsStateWithLifecycle()
+            val embeddedAvailable by MapsAttachment.embeddedSourceAvailable.collectAsStateWithLifecycle()
             AppTheme {
                 AppScreen(title = stringResource(R.string.pod_hardware_title), onBack = ::finish) {
                     val tripGeneration = maps.generation
@@ -143,7 +144,7 @@ class PodHardwareActivity : ComponentActivity() {
                     MapsTripControls(this@PodHardwareActivity, showAction = !hardware.mirrorArmed)
                     LivePodGuidanceControls(
                         this@PodHardwareActivity, hardware, bench, maps,
-                        canArm = verified && nearby && mapsAccess,
+                        canArm = verified && nearby && (if (MapsAttachment.isEmbedded) embeddedAvailable else mapsAccess),
                     )
 
                     HorizontalDivider()
@@ -189,7 +190,7 @@ class PodHardwareActivity : ComponentActivity() {
         nearby = PodHardwareService.nearbyGranted(this)
         notifications = Build.VERSION.SDK_INT < 33 ||
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
-        mapsAccess = MapsProbe.hasNotificationAccess(this)
+        mapsAccess = MapsProbe.hasGuidanceAccess(this)
         verified = PodHardwareEvidence.verifiedPeer(this) != null
         foreground = PodHardwareEvidence.foregroundEnabled(this)
         presence = PodHardwareEvidence.presence(this) != null

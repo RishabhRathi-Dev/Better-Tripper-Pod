@@ -68,6 +68,7 @@ internal fun VariantHome(activity: Activity, podContent: @Composable ColumnScope
 
     AppScreen(
         title = stringResource(R.string.app_name),
+        onBack = if (dev.bettertripperpod.integration.PodEnvironment.isEmbedded()) ({ activity.finish() }) else null,
         titleIcon = {
             val colors = MaterialTheme.colorScheme
             Surface(color = colors.primary, shape = RoundedCornerShape(9.dp)) {

@@ -133,7 +133,7 @@ internal object RideDiagnostics {
     }
 
     private fun open(app: Context) {
-        val file = File(app.noBackupFilesDir, FILE_NAME)
+        val file = File(app.noBackupFilesDir, dev.bettertripperpod.integration.PodEnvironment.storageName(FILE_NAME))
         if (target?.baseFile == file) return
         val store = AtomicFile(file)
         target = store

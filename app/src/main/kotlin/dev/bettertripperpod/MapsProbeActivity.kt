@@ -3,7 +3,7 @@ package dev.bettertripperpod
 import android.content.ActivityNotFoundException
 import android.os.Bundle
 import android.widget.Toast
-import androidx.activity.ComponentActivity
+import dev.bettertripperpod.integration.PodComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.Image
@@ -47,12 +47,16 @@ import dev.bettertripperpod.maps.TargetMapsApproval
 import dev.bettertripperpod.ui.AppScreen
 import dev.bettertripperpod.ui.AppTheme
 
-class MapsProbeActivity : ComponentActivity() {
+class MapsProbeActivity : PodComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
             AppTheme {
+                if (dev.bettertripperpod.integration.PodEnvironment.isEmbedded()) {
+                    EmbeddedMapsProbe(this, ::finish)
+                    return@AppTheme
+                }
                 val status by MapsProbe.state.collectAsStateWithLifecycle()
                 var showSnapshot by remember { mutableStateOf(false) }
                 var timeline by remember(status.running) { mutableStateOf<MapsProbeTimeline?>(null) }

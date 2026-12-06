@@ -6,6 +6,22 @@ Use **Better Tripper Pod** for the app's visible name and `betterTripperPod` for
 
 **Status:** Debug and release contain the same features: Maps search and navigation, shared-place drafts, ordered stops with explicit continuation, offline preparation, custom notification-symbol mappings, 32 typed maneuvers, GPS Compass for bag/pocket use with optional assisted magnetic calibration for a mounted phone, clock sync, connection recovery, appearance, and diagnostics. All app code and replay assets live in `app/src/main`; both variants run the same app unit tests. Live output still requires an approved Maps cue and a separate rendering confirmation for that maneuver on the selected Pod. Physical compatibility, audio, ignition, and offline behavior require target-device validation. No external API integration or API key is required; in-app Places suggestions are deferred.
 
+**Integrated Maps work (6 December 2026):** the `:embedded` module now compiles the
+same Pod screens, transport, resources and replay assets into a private payload
+inside patched Maps. Its Pod button opens those controls in the same app/process.
+The existing `:app` builds remain a regression reference. Official Google Play
+services are still the first compatibility target; MicroG is not an established
+requirement. Full live navigation and physical-device acceptance remain pending.
+Start continuation work with the [patched Maps decision and handoff](docs/patched-maps-handoff.md),
+then the [full integration record](docs/maps-full-integration.md) and
+[feature acceptance inventory](docs/maps-integration-acceptance.md).
+
+The latest source also adds guarded following-maneuver output in the secondary
+arrow slot, with separate small-slot approval for the selected Pod. These changes
+postdate the r4 APKs and evidence; at this documentation update they have not yet
+been built or tested. The full integration record above owns subsequent build and
+validation status. No physical secondary-arrow or night-rendering result is claimed.
+
 ## Build and test the preview
 
 Build with JDK 17 and the Android SDK command-line tools. Install `platforms;android-36`, `build-tools;35.0.0`, and `platform-tools` using `sdkmanager`. Set `JAVA_HOME` and `ANDROID_HOME` to those installations. Android Studio is optional. [Android command-line build guide](https://developer.android.com/build/building-cmdline)
@@ -32,7 +48,7 @@ The Android workflow checks Python tools, builds both app variants and the instr
 
 ## Roadmap and validation guides
 
-The mirror targets one selected Pod and one explicitly attached Maps trip. It mirrors verified maneuvers and distances, syncs the local 24-hour clock, and recovers a dropped connection while the session remains eligible. Optional foreground/presence connection, idle Compass, display appearance, and diagnostics are available in both builds. The small arrow and bottom line remain blank. The roadmap separates shipped code from device evidence still needed.
+The mirror targets one selected Pod and one explicitly attached Maps trip. It mirrors verified maneuvers and distances, syncs the local 24-hour clock, and recovers a dropped connection while the session remains eligible. Optional foreground/presence connection, idle Compass, display appearance, and diagnostics share the same source in both variants. The integrated source can supply a following maneuver from the same original observation as the current turn; output also requires its own selected-Pod small-slot approval. Missing or ineligible following data leaves that slot blank without suppressing a valid current turn. The standalone notification adapter supplies no following maneuver. The bottom line remains blank. The roadmap separates source implementation from build and device evidence.
 
 | Guide | What it covers |
 | --- | --- |
@@ -79,7 +95,7 @@ flowchart LR
 
 Google Maps can change its notification channel, extras, layout, and icons. Inspect standard title, text, subtext, and icon fields first, then assess reading known custom `RemoteViews` layouts if needed. Existing integrations report that the direction can live only in an arrow image and the distance to the turn can be absent from standard text fields. The trip summary's distance is distance to the destination. Test a small set of verified arrow templates or versioned resource identifiers if needed. Street names alone are insufficient for inferring direction. Gadgetbridge reports that Maps Live Updates can make its parser miss instructions. Test these layouts, report when guidance cannot be read, and leave Maps settings under the user's control. [Maps for Pebble notification analysis](https://github.com/peblum/maps-for-pebble/blob/main/docs/google-maps.md) · [StarPath implementation notes](https://github.com/LiberiFatali/starpath/blob/main/docs/IMPLEMENTATION.md) · [Gadgetbridge Maps integration](https://freeyourgadget.codeberg.page/gadgetbridge_org/basics/integrations/navigation/#google-maps)
 
-Normalize the maneuver and its distance to metres, including localized digits and units. Reserve the optional next turn and bottom line for later profiles with verified input, rendering, and explicit approval. Stop resending the old turn as soon as the active arrow or distance is unknown, Maps reroutes, or its notification disappears. A replacement window keeps the session open without resending old guidance. Use measured notification cadence and lifecycle evidence to handle long legs. A missing distance is unknown and a removed notification does not establish arrival.
+Normalize the maneuver and its distance to metres, including localized digits and units. Do not infer a following turn from a notification that lacks it: this adapter leaves the secondary slot blank. The integrated publisher has a separate atomic current/following path and slot-specific approval; bottom-line extras remain deferred. Stop resending the old turn as soon as the active arrow or distance is unknown, Maps reroutes, or its notification disappears. A replacement window keeps the session open without resending old guidance. Use measured notification cadence and lifecycle evidence to handle long legs. A missing distance is unknown and a removed notification does not establish arrival.
 
 ### Preserve the audio path
 
@@ -93,7 +109,7 @@ The companion's notification and BLE paths are local and need no network or rout
 
 Both reference implementations patch Waze to read its in-process guidance callbacks. Only the Pod protocol and connection behavior carry over to a standalone Kotlin app. The India branch adds a default roundabout mapping for left-hand traffic, makes compatible radar mode the default, and adds a 2.5 s timeout for a missing GATT write callback. The characteristic UUIDs, frame layout and CRC are shared. The upstream project reports testing on a Meteor 350 Pod with a Galaxy S23. The fork cites the same setup and provides code and fixture evidence for its changes. Its numbered roundabouts and write-timeout recovery still need a target-Pod test. [Upstream protocol at `7c4235d`](https://github.com/jnsdias/wazetripper/blob/7c4235d5c4de5a1a60aa74ea6ece0c06e9ffab07/docs/PROTOCOL.md) · [India fork change at `0f07c32`](https://github.com/Fahrudeen/wazetripper-india/commit/0f07c323ee434e4c74e1fee374e1baa117783a0b)
 
-Use the [transport guide](docs/pod-transport.md) for Android API calls and callback sequencing and the [display catalog](docs/pod-resources.md) for the full reference icon map and screen resources. The tables below cover the initial Kotlin codec. The [safety guide](docs/security-and-pod-safety.md#allowlisted-pod-operations) defines what the app may send.
+Use the [transport guide](docs/pod-transport.md) for Android API calls and callback sequencing and the [display catalog](docs/pod-resources.md) for the full reference icon map and screen resources. The tables below describe the typed navigation layout. The initial capability profile still rejects any following arrow; the broader display profile and transport impose separate slot approval. The [safety guide](docs/security-and-pod-safety.md#allowlisted-pod-operations) defines what the app may send.
 
 ### Transport and session
 
@@ -121,7 +137,7 @@ Each command is **20 bytes**. Compute CRC-16/CCITT-FALSE across bytes `0..17` wi
 | `2` | Current maneuver icon |
 | `3..5` | Distance to current maneuver, unsigned 16-bit big-endian value plus one unit byte |
 | `6` | `00` day, `01` night for the initial implementation. References also encode an intensity ramp here |
-| `7` | `FF` for no next maneuver in the first usable build |
+| `7` | Separately approved following-maneuver selector, otherwise `FF`; small keep/exit left uses `2B`, right uses `2C` |
 | `8..9` | `FF FF` for ordinary navigation |
 | `10` | `41` |
 | `11..13` | `FF FF FF` for no trip summary in the first usable build |

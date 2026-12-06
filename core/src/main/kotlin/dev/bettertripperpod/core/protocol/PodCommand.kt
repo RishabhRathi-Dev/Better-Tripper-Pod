@@ -1,6 +1,7 @@
 package dev.bettertripperpod.core.protocol
 
 import dev.bettertripperpod.core.model.Guidance
+import dev.bettertripperpod.core.model.Maneuver
 
 sealed interface PodCommand {
     data object ShowPin : PodCommand
@@ -16,6 +17,8 @@ sealed interface PodCommand {
     data class Navigation(
         val guidance: Guidance,
         override val appearance: PodAppearance = PodAppearance.DAY,
+        /** Following-slot candidate; live output needs separate approval. Null leaves the slot blank. */
+        val following: Maneuver? = null,
     ) : Display
 
     data class Compass(

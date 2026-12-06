@@ -46,6 +46,7 @@ internal fun VariantGuidance(activity: Activity) {
     val hardware by PodHardwareService.state.collectAsStateWithLifecycle()
     val bench by PodBenchSession.state.collectAsStateWithLifecycle()
     val maps by MapsAttachment.state.collectAsStateWithLifecycle()
+    val embeddedAvailable by MapsAttachment.embeddedSourceAvailable.collectAsStateWithLifecycle()
     val status = connectionLabel(hardware, bench)
     val phase = if (hardware.active) hardware.link?.phase else bench?.phase
     val signal = phase?.connectionSignal() ?: if (hardware.active) ConnectionSignal.BUSY else ConnectionSignal.IDLE
@@ -54,7 +55,8 @@ internal fun VariantGuidance(activity: Activity) {
     LivePodGuidanceControls(
         activity, hardware, bench, maps,
         canArm = PodHardwareService.nearbyGranted(activity) &&
-            MapsProbe.hasNotificationAccess(activity) && PodHardwareEvidence.verifiedPeer(activity) != null,
+            (if (MapsAttachment.isEmbedded) embeddedAvailable else MapsProbe.hasGuidanceAccess(activity)) &&
+            PodHardwareEvidence.verifiedPeer(activity) != null,
     )
     Surface(
         onClick = { activity.startActivity(Intent(activity, PodHardwareActivity::class.java)) },
@@ -83,14 +85,18 @@ internal fun VariantGuidance(activity: Activity) {
 
 @Composable
 internal fun MapsTripControls(activity: Activity, showAction: Boolean = true) {
+    if (dev.bettertripperpod.integration.PodEnvironment.isEmbedded()) {
+        EmbeddedMapsTripControls(activity, showAction)
+        return
+    }
     val state by MapsAttachment.state.collectAsStateWithLifecycle()
-    var hasAccess by remember { mutableStateOf(MapsProbe.hasNotificationAccess(activity)) }
+    var hasAccess by remember { mutableStateOf(MapsProbe.hasGuidanceAccess(activity)) }
     var settingsUnavailable by remember { mutableStateOf(false) }
     var review by remember { mutableStateOf<TargetMapsApproval.Review?>(null) }
     var reviewChanged by remember { mutableStateOf(false) }
     LifecycleResumeEffect(activity) {
         MapsAttachment.refresh()
-        hasAccess = MapsProbe.hasNotificationAccess(activity)
+        hasAccess = MapsProbe.hasGuidanceAccess(activity)
         onPauseOrDispose {}
     }
 
@@ -110,7 +116,7 @@ internal fun MapsTripControls(activity: Activity, showAction: Boolean = true) {
         if (showAction) FilledTonalButton(
             modifier = Modifier.fillMaxWidth(),
             onClick = {
-                hasAccess = MapsProbe.hasNotificationAccess(activity)
+                hasAccess = MapsProbe.hasGuidanceAccess(activity)
                 reviewChanged = false
                 when {
                     !hasAccess -> try {
@@ -166,7 +172,7 @@ internal fun MapsTripControls(activity: Activity, showAction: Boolean = true) {
 internal fun stopVariantGuidance() = MapsAttachment.stop()
 
 @Composable
-private fun guidanceStatus(state: MapsTripState): String {
+internal fun guidanceStatus(state: MapsTripState): String {
     return stringResource(when (state.phase) {
         MapsTripPhase.IDLE -> R.string.guidance_idle
         MapsTripPhase.LISTENER_UNAVAILABLE -> R.string.guidance_listener_unavailable

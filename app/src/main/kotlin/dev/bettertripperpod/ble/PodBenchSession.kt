@@ -22,6 +22,7 @@ internal object PodBenchSession {
                 observeLink?.invoke(it)
             },
             recordSample = { peer, maneuver -> PodHardwareEvidence.recordSample(app, peer, maneuver) },
+            recordFollowingSample = { peer, maneuver -> PodHardwareEvidence.recordFollowingSample(app, peer, maneuver) },
             onPodRemembered = { peer ->
                 val previous = PodHardwareEvidence.verifiedPeer(app)
                 if (previous != null && previous != peer) PodHardwareService.forgetEvidence(app, stopSession = false)

@@ -5,7 +5,7 @@ import android.content.ClipboardManager
 import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
-import androidx.activity.ComponentActivity
+import dev.bettertripperpod.integration.PodComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -27,7 +27,7 @@ import dev.bettertripperpod.diagnostics.RideDiagnostics
 import dev.bettertripperpod.ui.AppScreen
 import dev.bettertripperpod.ui.AppTheme
 
-class PodConnectionLogActivity : ComponentActivity() {
+class PodConnectionLogActivity : PodComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()

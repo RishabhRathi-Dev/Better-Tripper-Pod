@@ -8,7 +8,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import androidx.activity.ComponentActivity
+import dev.bettertripperpod.integration.PodComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
@@ -43,7 +43,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
-class PodSessionPreviewActivity : ComponentActivity() {
+class PodSessionPreviewActivity : PodComponentActivity() {
     private val model: PodSessionPreviewModel by viewModels()
     private val clockEvents = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {

@@ -1,5 +1,12 @@
 # Google Maps adapter for Kotlin
 
+**Architecture continuation:** the agreed target is a single patched Maps
+interface containing the current Pod features, using existing Google Play
+services if compatible. The current notification adapter and historical research
+below remain useful reference evidence; integrated rootless runtime validation
+is pending. Read the [patched Maps decision and handoff](patched-maps-handoff.md)
+before resuming implementation.
+
 Google Maps performs place search, routing, localization, voice and alerts.
 The first usable mirror will show a verified current maneuver and its step
 distance for one trip. The rider can select a place in Maps and attach the
@@ -461,6 +468,99 @@ Record the redacted snapshot's category, icon dimensions and digest, the
 title-field distance, and the matching arrow and step distance visible in Maps.
 Omit street and destination names, coordinates, notification keys, and device
 identifiers. A bench rendering check alone does not identify a Maps cue.
+
+### Following-turn emulator experiment
+
+On 6 December 2026, a public street replay tested two closely spaced turns on
+Android 15 with Maps `11.129.0103`, `en-US`, at 420 dpi. Maps displayed a right
+turn followed by a separate **Then left** cue. Its expanded notification and
+screen-off notification exposed only the immediate maneuver, step distance,
+road text, and trip summary. The custom compact, expanded, and heads-up
+`RemoteViews` were all absent. This is evidence for that notification profile,
+not a claim about every Maps version.
+
+A separate root-capable Google APIs emulator then tested an observation-only
+hook inside Maps, without a Maps Platform API key or BLE output. The bundled
+Maps APK had a different signing identity from the Google Play emulator's APK,
+but all eight DEX files were byte-identical. Static analysis located the
+internal navigation-state publisher and an ordered current/following-step
+link. Runtime captures demonstrated right/left advancing to left/destination
+with the screen off, followed by arrival and an explicit navigation OFF state.
+The final deviation replay changed routes twice while asleep and emitted OFF
+when active navigation was cancelled after waking the display. It produced
+116 callbacks and 116 captured navigation events, with zero hook errors.
+
+Rerouting exposed two paths. Earlier captures cleared the current/following
+pair before both replacements. In the final publisher capture, the first
+replacement supplied a new right/left pair directly, replacing left/destination
+without an intermediate recalculating event. The second replacement first
+reported recalculating with both steps absent and distance `-1`, then supplied
+the new route. The original validator failed because it required a warning
+before every replacement. Validation now checks direct replacement and explicit
+withdrawal separately, including no return to the old route, ordered following
+steps, and OFF without subsequent guidance. The cause of the direct replacement
+was not established. A future consumer must replace the whole pair when route
+identity changes and clear unusable states; it cannot rely on a recalculating
+callback always arriving first.
+
+The research hook uses the version-specific `bcpt.e(bcpd)` publisher; the
+earlier notification-observer experiment used `bdfb.a(bcpd)`. It reads current
+step `bdei.d().c` and its following link `rpw.R`. Resource identity and the
+mirror flag jointly identify left versus right. Obfuscated names, route-object
+identities, and these internal field contracts are not a stable public API or
+a durable trip identifier. The research eligibility flag is not production
+approval. In particular, Maps' `gpsReady` flag remained false while location
+updates and normal guidance continued; its own location-pending
+condition also depends on route state.
+
+The first instrumentation attempt encountered an ART native crash. The final
+publisher experiment used Frida `17.31.0` with the upstream Java bridge `7.1.0`
+fix and kept power-service queries outside the hook. No global runtime
+deoptimization or location polling timer was added to the hook.
+[Upstream Java bridge fix](https://github.com/frida-packages/frida-java-bridge/pull/410)
+
+The overhead comparison used three counterbalanced runs per condition, each
+with a 70-second screen-off measurement window after warm-up. Every run
+replayed the same 60-second GPS sequence inside that window. Process identity,
+sample timing, and replay timing checks passed for all nine runs. All 72 power
+snapshots reported `Asleep`. The table reports medians with observed ranges;
+CPU is summed process CPU milliseconds per elapsed second, and memory is
+proportional set size (PSS), summed across simultaneous process samples.
+
+| Condition | Maps + research server CPU (ms/s) | Maps + research server PSS (MiB) |
+| --- | ---: | ---: |
+| Maps alone, server absent | 41.43 (26.71–42.14) | 237.34 (235.00–238.63) |
+| Frida attached, empty script | 40.29 (32.00–41.86) | 375.67 (373.57–379.74) |
+| Frida attached, following-turn hook | 42.43 (39.43–43.29) | 376.82 (374.59–377.63) |
+
+The consistent cost was approximately 139 MiB of additional process memory,
+mostly instrumentation overhead: the Frida server alone used approximately
+120 MiB. The small difference between pooled CPU medians is not a precise
+hook-cost estimate. Maps chose different replacement routes between blocks,
+and cache, network, and run-to-run CPU variation remained despite the matching
+GPS input. Host ADB sampling also perturbed the emulator and required more
+commands when the research server was present.
+
+The three hook runs recorded 74, 73, and 72 callbacks, with zero hook errors,
+in separate counter intervals of approximately 71 seconds. The hook had no
+polling timer. Instantaneous hook-run wake-lock snapshots were zero; these
+snapshots cannot rule out transient locks or wakeups between samples. This
+measures selected emulator process work, not whole-device energy, physical
+battery drain, or the cost of a future packaged patch. It does not establish
+an additional battery percentage per hour.
+
+Final capture validation, all nine measurement validations, 19 correctness
+validator tests, seven process-measurement tests, and the aggregation self-test
+passed. Local reports are `correctness-final.json` and `overhead-final.json`
+inside the research directory below.
+
+This establishes feasibility for the recorded version and maneuvers. The hook
+is an emulator-only research artifact, not part of either application build.
+The shipped app still reads notifications and leaves the secondary arrow and
+bottom line blank. Phone compatibility, modified-APK installation, other
+maneuvers, physical battery drain, and secondary-slot rendering remain
+unverified. Local captures and tooling are retained under
+`.tooling/maps-hook-research/` and are excluded from version control.
 
 ### Simulated driving check
 

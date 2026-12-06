@@ -85,7 +85,8 @@ internal fun rememberedReferenceAllowed(readyConfirmed: Boolean, rememberedSetup
 
 /** Only the four original daytime evidence samples may run immediately after first-use confirmation. */
 internal fun samplePhaseAllowed(command: PodCommand.Display, rememberedSetup: Boolean): Boolean = rememberedSetup ||
-    command is PodCommand.Navigation && command.guidance.maneuver.isBaseline && command.appearance == PodAppearance.DAY
+    command is PodCommand.Navigation && command.guidance.maneuver.isBaseline && command.appearance == PodAppearance.DAY &&
+        command.following == null
 
 /** Withdrawing a source may synchronously drive queued work, so revoke transport ownership first. */
 internal fun endPodSession(closeTransport: () -> Unit, stopCompass: () -> Unit, clearGuidance: () -> Unit) {

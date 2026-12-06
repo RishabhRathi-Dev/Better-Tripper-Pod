@@ -26,6 +26,14 @@ internal object PodHardwareEvidence {
         return false
     }
 
+    /** A small-slot observation cannot establish main-slot or remembered-setup eligibility. */
+    @Synchronized
+    fun recordFollowingSample(context: Context, peer: String, maneuver: Maneuver): Boolean {
+        val selected = PodCompanionAssociation.from(peer, id = null) ?: return false
+        val record = current(context)?.withFollowingSample(selected.address, maneuver) ?: return false
+        return save(context, record)
+    }
+
     @Synchronized
     fun verifiedPeer(context: Context): String? = current(context)?.peer
 
@@ -34,6 +42,12 @@ internal object PodHardwareEvidence {
         val selected = PodCompanionAssociation.from(peer, id = null) ?: return false
         val record = current(context) ?: return false
         return selected.address == record.peer && (record.maneuvers and maneuver.evidenceBit()) != 0L
+    }
+
+    @Synchronized
+    fun allowsFollowing(context: Context, peer: String, maneuver: Maneuver): Boolean {
+        val selected = PodCompanionAssociation.from(peer, id = null) ?: return false
+        return current(context)?.allowsFollowing(selected.address, maneuver) == true
     }
 
     @Synchronized
@@ -123,7 +137,7 @@ internal object PodHardwareEvidence {
         null
     }
 
-    private fun file(context: Context): AtomicFile = AtomicFile(File(context.noBackupFilesDir, "pod-hardware-evidence"))
+    private fun file(context: Context): AtomicFile = AtomicFile(File(context.noBackupFilesDir, dev.bettertripperpod.integration.PodEnvironment.storageName("pod-hardware-evidence")))
 
     private const val MAX_RECORD_BYTES = 4_096L
 }
@@ -133,8 +147,16 @@ internal data class PodHardwareRecord(
     val maneuvers: Long = 0,
     val foreground: Boolean = false,
     val presence: PodCompanionAssociation? = null,
+    val followingManeuvers: Long = 0,
 ) {
     override fun toString(): String = "PodHardwareRecord"
+
+    fun withFollowingSample(selectedPeer: String, maneuver: Maneuver): PodHardwareRecord? =
+        if (selectedPeer == peer && maneuvers != 0L) copy(followingManeuvers = followingManeuvers or maneuver.evidenceBit())
+        else null
+
+    fun allowsFollowing(selectedPeer: String, maneuver: Maneuver): Boolean =
+        selectedPeer == peer && maneuvers != 0L && (followingManeuvers and maneuver.evidenceBit()) != 0L
 
     fun write(output: DataOutputStream, build: String, sdk: Int) {
         output.writeInt(VERSION)
@@ -145,28 +167,43 @@ internal data class PodHardwareRecord(
         output.writeBoolean(foreground)
         output.writeBoolean(presence != null)
         presence?.let { output.writeInt(it.id ?: 0) }
+        output.writeLong(followingManeuvers)
     }
 
     companion object {
-        private const val VERSION = 2
+        private const val VERSION = 3
         private val knownMask = (1L shl Maneuver.entries.size) - 1
 
-        fun read(input: DataInputStream, build: String, sdk: Int): PodHardwareRecord? {
+        fun read(input: DataInputStream, build: String, sdk: Int): PodHardwareRecord? = try {
+            readRecord(input, build, sdk)
+        } catch (_: IOException) {
+            null
+        }
+
+        private fun readRecord(input: DataInputStream, build: String, sdk: Int): PodHardwareRecord? {
             val version = input.readInt()
             if (version !in 1..VERSION || input.readUTF() != build || input.readInt() != sdk) return null
             val peer = PodCompanionAssociation.from(input.readUTF(), id = null)?.address ?: return null
             val mask = if (version == 1) input.readInt().toLong() else input.readLong()
             if (mask <= 0 || (mask and (if (version == 1) 15L else knownMask).inv()) != 0L) return null
-            val foreground = input.readBoolean()
-            val presence = if (input.readBoolean()) {
+            val foreground = input.readFlag() ?: return null
+            val presence = if (input.readFlag() ?: return null) {
                 val id = input.readInt()
                 if ((sdk >= 33 && id <= 0) || (sdk < 33 && id != 0)) return null
                 PodCompanionAssociation.from(peer, id.takeIf { it > 0 }) ?: return null
             } else {
                 null
             }
+            val following = if (version >= 3) input.readLong() else 0L
+            if ((following and knownMask.inv()) != 0L) return null
             if (input.read() != -1) return null
-            return PodHardwareRecord(peer, mask, foreground, presence)
+            return PodHardwareRecord(peer, mask, foreground, presence, following)
+        }
+
+        private fun DataInputStream.readFlag(): Boolean? = when (readUnsignedByte()) {
+            0 -> false
+            1 -> true
+            else -> null
         }
     }
 }

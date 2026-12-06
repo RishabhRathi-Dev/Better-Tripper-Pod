@@ -6,7 +6,7 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.provider.Settings
 import android.widget.Toast
-import androidx.activity.ComponentActivity
+import dev.bettertripperpod.integration.PodComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Arrangement
@@ -52,7 +52,7 @@ import dev.bettertripperpod.ui.AppScreen
 import dev.bettertripperpod.ui.AppTheme
 import kotlinx.coroutines.delay
 
-class RouteTestActivity : ComponentActivity() {
+class RouteTestActivity : PodComponentActivity() {
     private var mockAccess by mutableStateOf(false)
     private var notificationAccess by mutableStateOf(false)
     private var mapsInstalled by mutableStateOf(false)
@@ -90,8 +90,9 @@ class RouteTestActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         mockAccess = MockRouteReplay.hasMockAccess(this)
-        notificationAccess = MapsProbe.hasNotificationAccess(this)
-        mapsInstalled = packageManager.getLaunchIntentForPackage(MAPS_PACKAGE) != null
+        notificationAccess = MapsProbe.hasGuidanceAccess(this)
+        mapsInstalled = dev.bettertripperpod.integration.PodEnvironment.isEmbedded() ||
+            packageManager.getLaunchIntentForPackage(MAPS_PACKAGE) != null
         developerOptionsEnabled = Settings.Global.getInt(contentResolver, Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 0) != 0
         MapsProbe.checkExpiration()
     }
@@ -100,6 +101,8 @@ class RouteTestActivity : ComponentActivity() {
     private fun GpsReplay() {
         val replay by MockRouteReplay.state.collectAsStateWithLifecycle()
         val probe by MapsProbe.state.collectAsStateWithLifecycle()
+        val embeddedAvailable by dev.bettertripperpod.maps.MapsAttachment.embeddedSourceAvailable.collectAsStateWithLifecycle()
+        val guidanceAccess = if (dev.bettertripperpod.integration.PodEnvironment.isEmbedded()) embeddedAvailable else notificationAccess
         var mapsOpened by rememberSaveable { mutableStateOf(false) }
         Text(stringResource(R.string.route_gps_description))
         Text(
@@ -128,7 +131,9 @@ class RouteTestActivity : ComponentActivity() {
                 ),
             )
         }
-        if (!notificationAccess || !probe.listenerConnected) {
+        if (dev.bettertripperpod.integration.PodEnvironment.isEmbedded() && !guidanceAccess) {
+            Text(stringResource(R.string.maps_embedded_waiting))
+        } else if (!dev.bettertripperpod.integration.PodEnvironment.isEmbedded() && (!notificationAccess || !probe.listenerConnected)) {
             Text(stringResource(R.string.route_gps_notification_setup))
             OutlinedButton(
                 onClick = { openSettings(MapsProbe.notificationAccessIntent()) },
@@ -148,7 +153,7 @@ class RouteTestActivity : ComponentActivity() {
                 Text(stringResource(R.string.route_gps_cleanup))
             }
         } else if (!replay.running) {
-            val ready = mockAccess && notificationAccess && probe.listenerConnected && mapsInstalled
+            val ready = mockAccess && guidanceAccess && (dev.bettertripperpod.integration.PodEnvironment.isEmbedded() || probe.listenerConnected) && mapsInstalled
             Button(
                 onClick = {
                     mapsOpened = false

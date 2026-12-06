@@ -3,7 +3,7 @@ package dev.bettertripperpod
 import android.os.Bundle
 import android.content.Intent
 import android.view.View
-import androidx.activity.ComponentActivity
+import dev.bettertripperpod.integration.PodComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -56,7 +56,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
-class MainActivity : ComponentActivity() {
+class MainActivity : PodComponentActivity() {
     private val model: DestinationViewModel by viewModels {
         viewModelFactory { initializer { DestinationViewModel() } }
     }

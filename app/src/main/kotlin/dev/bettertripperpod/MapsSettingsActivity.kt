@@ -1,7 +1,7 @@
 package dev.bettertripperpod
 
 import android.os.Bundle
-import androidx.activity.ComponentActivity
+import dev.bettertripperpod.integration.PodComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.Image
@@ -45,7 +45,7 @@ import dev.bettertripperpod.ui.AppScreen
 import dev.bettertripperpod.ui.AppTheme
 
 /** Observations stay in memory; saved corrections contain no route text or destination. */
-class MapsSettingsActivity : ComponentActivity() {
+class MapsSettingsActivity : PodComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -54,6 +54,10 @@ class MapsSettingsActivity : ComponentActivity() {
 
     @Composable
     private fun Settings() {
+        if (dev.bettertripperpod.integration.PodEnvironment.isEmbedded()) {
+            EmbeddedMapsSettings(this, ::finish)
+            return
+        }
         var revision by remember { mutableIntStateOf(0) }
         var message by remember { mutableStateOf<Int?>(null) }
         var offered by remember { mutableStateOf<CustomMapsSymbols.Review?>(null) }

@@ -2,7 +2,7 @@ package dev.bettertripperpod
 
 import android.content.Intent
 import android.os.Bundle
-import androidx.activity.ComponentActivity
+import dev.bettertripperpod.integration.PodComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.Canvas
@@ -41,7 +41,7 @@ import dev.bettertripperpod.ui.AppTheme
 import dev.bettertripperpod.ui.AppearanceMode
 import dev.bettertripperpod.ui.appAppearance
 
-class AppearanceActivity : ComponentActivity() {
+class AppearanceActivity : PodComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()

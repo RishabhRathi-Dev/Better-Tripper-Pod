@@ -34,6 +34,13 @@ internal object MapsAttachment {
     private val session = MapsTripSession(maxGuidanceAgeMillis = GUIDANCE_AGE_MILLIS)
     private val mutableState = MutableStateFlow(session.state)
     val state = mutableState.asStateFlow()
+    private val mutablePodGuidance = MutableStateFlow(MapsPodGuidance(session.state))
+    val podGuidance = mutablePodGuidance.asStateFlow()
+    private val mutableFollowing = MutableStateFlow<EmbeddedFollowing?>(null)
+    val following = mutableFollowing.asStateFlow()
+    private val mutableEmbeddedSourceAvailable = MutableStateFlow(false)
+    val embeddedSourceAvailable = mutableEmbeddedSourceAvailable.asStateFlow()
+    val isEmbedded: Boolean get() = dev.bettertripperpod.integration.PodEnvironment.isEmbedded()
     private val mutableIdleCompassAllowed = MutableStateFlow(false)
     val idleCompassAllowed = mutableIdleCompassAllowed.asStateFlow()
     val fakeDisplay = FakeGuidanceSink()
@@ -62,6 +69,11 @@ internal object MapsAttachment {
     fun attach(context: Context): TargetMapsApproval.Review? = attachCurrent(context, expectedNextSource = null)
 
     private fun attachCurrent(context: Context, expectedNextSource: String?): TargetMapsApproval.Review? {
+        if (isEmbedded) {
+            EmbeddedMapsRuntime.source.attach(SystemClock.elapsedRealtime())
+            embeddedChanged()
+            return null
+        }
         if (expectedNextSource == null) cancelNextTripWatch()
         refresh()
         if (session.state.generation != null) return null
@@ -119,6 +131,11 @@ internal object MapsAttachment {
     }
 
     fun stop() {
+        if (isEmbedded) {
+            EmbeddedMapsRuntime.source.stop()
+            embeddedChanged()
+            return
+        }
         cancelNextTripWatch()
         postClocks.reset()
         session.stop()
@@ -126,6 +143,7 @@ internal object MapsAttachment {
     }
 
     fun allowsPodGuidance(context: Context, maneuver: Maneuver): Boolean {
+        if (isEmbedded) return EmbeddedMapsRuntime.source.allows(maneuver, SystemClock.elapsedRealtime())
         val current = state.value
         if (current.guidance?.maneuver != maneuver || current.deadlineMillis?.let { it > SystemClock.elapsedRealtime() } != true) {
             return false
@@ -138,7 +156,11 @@ internal object MapsAttachment {
             (current == verifiedPhoneState && EmulatorMapsProfile.matchesVerifiedPhone(context))
     }
 
+    fun allowsPodFollowing(maneuver: Maneuver): Boolean =
+        isEmbedded && EmbeddedMapsRuntime.source.allowsFollowing(maneuver, SystemClock.elapsedRealtime())
+
     fun currentTurnForReview(context: Context): TargetMapsApproval.Review? {
+        if (isEmbedded) return null
         val service = listener ?: return null
         if (!MapsProbe.hasNotificationAccess(context)) return null
         val candidates = service.activeMapsNotifications(MAX_SNAPSHOT_NOTIFICATIONS + 1) ?: return null
@@ -149,6 +171,7 @@ internal object MapsAttachment {
     }
 
     fun confirmPhoneTurn(context: Context, offered: TargetMapsApproval.Review): Boolean {
+        if (isEmbedded) return false
         refresh()
         val current = currentTurnForReview(context) ?: return false
         val generation = session.state.generation
@@ -170,6 +193,11 @@ internal object MapsAttachment {
     }
 
     fun refresh(diagnosticsContext: Context? = appContext) {
+        if (isEmbedded) {
+            EmbeddedMapsRuntime.source.advanceTime(SystemClock.elapsedRealtime())
+            embeddedChanged()
+            return
+        }
         val app = appContext
         if (app != null && !MapsProbe.hasNotificationAccess(app)) stop()
         if (nextTripContext?.let { !MapsProbe.hasNotificationAccess(it) } == true) cancelNextTripWatch()
@@ -178,12 +206,14 @@ internal object MapsAttachment {
     }
 
     fun listenerConnected(service: MapsNotificationListener) {
+        if (isEmbedded) return
         listener?.takeIf { it !== service }?.let(::listenerDisconnected)
         listener = service
         refreshCompassEligibility()
     }
 
     fun listenerDisconnected(service: MapsNotificationListener) {
+        if (isEmbedded) return
         if (listener !== service) return
         listener = null
         cancelNextTripWatch()
@@ -197,6 +227,7 @@ internal object MapsAttachment {
     }
 
     fun posted(service: MapsNotificationListener, notification: StatusBarNotification) {
+        if (isEmbedded) return
         if (listener !== service) return
         if (compassContext != null) {
             if (notification.notification.mightBeActiveNavigation()) {
@@ -230,6 +261,7 @@ internal object MapsAttachment {
     }
 
     fun removed(service: MapsNotificationListener, key: String) {
+        if (isEmbedded) return
         if (listener !== service) return
         if (compassContext != null) {
             // Android's active list can still include the removal during the callback.
@@ -245,11 +277,20 @@ internal object MapsAttachment {
     }
 
     fun watchIdleCompass(context: Context, enabled: Boolean) {
+        if (isEmbedded) {
+            mutableIdleCompassAllowed.value = enabled && EmbeddedMapsRuntime.source.idleCompassAllowed
+            return
+        }
         compassContext = (context.applicationContext as Application).takeIf { enabled }
         refreshCompassEligibility()
     }
 
     fun watchNextTrip(context: Context): Boolean {
+        if (isEmbedded) {
+            val armed = EmbeddedMapsRuntime.source.watchNextTrip(SystemClock.elapsedRealtime())
+            embeddedChanged()
+            return armed
+        }
         if (session.state.generation != null) return false
         val app = context.applicationContext as Application
         val access = MapsProbe.hasNotificationAccess(app)
@@ -263,6 +304,11 @@ internal object MapsAttachment {
     }
 
     fun cancelNextTripWatch() {
+        if (isEmbedded) {
+            EmbeddedMapsRuntime.source.cancelNextTripWatch()
+            embeddedChanged()
+            return
+        }
         nextTripWatch.stop()
         nextTripContext = null
         mutableWatchingNextTrip.value = false
@@ -270,6 +316,11 @@ internal object MapsAttachment {
 
     /** User confirms that the current leg ended at an intermediate stop, not a new trip. */
     fun pauseAtStop(): Boolean {
+        if (isEmbedded) {
+            val paused = EmbeddedMapsRuntime.source.pauseAtStop(SystemClock.elapsedRealtime())
+            embeddedChanged()
+            return paused
+        }
         refresh()
         val generation = session.state.generation ?: return false
         val key = sourceKey ?: return false
@@ -287,6 +338,7 @@ internal object MapsAttachment {
         internal val profile: String,
         internal val bitmap: dev.bettertripperpod.core.maps.RecordedEmulatorMapsProfile.Bitmap?,
         internal val observedAtMillis: Long,
+        internal val embedded: EmbeddedContinuationReview? = null,
     ) {
         internal fun stillMatches(source: String, profile: String?, cue: EmulatorMapsProfile.Cue): Boolean =
             this.source == source && this.profile == profile && this.bitmap == cue.bitmap &&
@@ -294,6 +346,11 @@ internal object MapsAttachment {
     }
 
     fun continuationForReview(context: Context): ContinuationReview? {
+        if (isEmbedded) {
+            val review = EmbeddedMapsRuntime.source.continuationReview(SystemClock.elapsedRealtime()) ?: return null
+            return ContinuationReview(review.guidance, review.generation, review.sourceSession,
+                EmbeddedMapsSource.PROFILE, null, review.observedAtMillis, review)
+        }
         refresh()
         val generation = session.state.generation ?: return null
         if (session.state.phase !in setOf(MapsTripPhase.PAUSED_AT_STOP, MapsTripPhase.RECOVERING)) return null
@@ -306,6 +363,12 @@ internal object MapsAttachment {
 
     /** Continuity is asserted by the rider; a matching/reused notification key is never sufficient. */
     fun confirmContinuation(context: Context, offered: ContinuationReview): Boolean {
+        if (isEmbedded) {
+            val review = offered.embedded ?: return false
+            val accepted = EmbeddedMapsRuntime.source.confirmContinuation(review, SystemClock.elapsedRealtime())
+            embeddedChanged()
+            return accepted
+        }
         if (!freshMapsObservation(offered.observedAtMillis, SystemClock.elapsedRealtime())) return false
         val current = continuationForReview(context) ?: return false
         if (current.generation != offered.generation || current.source != offered.source ||
@@ -333,12 +396,14 @@ internal object MapsAttachment {
     }
 
     fun customSymbolForReview(context: Context): CustomMapsSymbols.Review? {
+        if (isEmbedded) return null
         val source = activeNavigation(context) ?: return null
         val observed = publicationTime(source) ?: return null
         return CustomMapsSymbols.review(context, source, observed)
     }
 
     fun saveCustomSymbol(context: Context, offered: CustomMapsSymbols.Review, maneuver: Maneuver): Boolean {
+        if (isEmbedded) return false
         val current = customSymbolForReview(context) ?: return false
         if (!CustomMapsSymbols.save(context, current, offered, maneuver)) return false
         symbolsChanged(context)
@@ -346,6 +411,11 @@ internal object MapsAttachment {
     }
 
     fun symbolsChanged(context: Context) {
+        if (isEmbedded) {
+            EmbeddedMapsRuntime.source.approvalChanged(SystemClock.elapsedRealtime())
+            embeddedChanged()
+            return
+        }
         val generation = session.state.generation ?: return
         val key = sourceKey ?: return
         clearPending()
@@ -464,7 +534,7 @@ internal object MapsAttachment {
     }
 
     private fun publish(diagnosticsContext: Context? = appContext) {
-        val current = session.state
+        val current = if (isEmbedded) EmbeddedMapsRuntime.source.state else session.state
         if (verifiedPhoneState != current) verifiedPhoneState = null
         if (customCueState != current) {
             customCueState = null
@@ -485,11 +555,29 @@ internal object MapsAttachment {
             Log.i(LOG_TAG, "State phase=${current.phase} reason=${current.unavailableReason ?: "NONE"}")
         }
         mutableState.value = current
+        mutablePodGuidance.value = MapsPodGuidance(current, if (isEmbedded) EmbeddedMapsRuntime.source.following else null)
         main.removeCallbacks(deadline)
         current.deadlineMillis?.let {
             main.postDelayed(deadline, (it - SystemClock.elapsedRealtime()).coerceAtLeast(0))
         }
     }
+
+    internal fun embeddedChanged() {
+        if (!isEmbedded) return
+        mutableEmbeddedSourceAvailable.value = EmbeddedMapsRuntime.installed && EmbeddedMapsRuntime.source.sourceAvailable
+        mutableFollowing.value = EmbeddedMapsRuntime.source.following
+        mutableIdleCompassAllowed.value = EmbeddedMapsRuntime.source.idleCompassAllowed
+        mutableWatchingNextTrip.value = EmbeddedMapsRuntime.source.watchingNextTrip
+        publish(EmbeddedMapsRuntime.diagnosticsContext)
+    }
+
+    fun embeddedCurrentTurnForReview(): EmbeddedTurnReview? = if (isEmbedded) EmbeddedMapsRuntime.review() else null
+    fun confirmEmbeddedTurn(review: EmbeddedTurnReview, maneuver: Maneuver): Boolean =
+        isEmbedded && EmbeddedMapsRuntime.confirm(review, maneuver)
+    fun embeddedMappings(): List<EmbeddedSymbolMapping> = if (isEmbedded) EmbeddedMapsRuntime.mappings() else emptyList()
+    fun setEmbeddedMappingEnabled(key: String, enabled: Boolean): Boolean = isEmbedded && EmbeddedMapsRuntime.setEnabled(key, enabled)
+    fun removeEmbeddedMapping(key: String): Boolean = isEmbedded && EmbeddedMapsRuntime.remove(key)
+    fun resetEmbeddedMappings(): Boolean = isEmbedded && EmbeddedMapsRuntime.reset()
 
     private fun clearPending() {
         pending = null

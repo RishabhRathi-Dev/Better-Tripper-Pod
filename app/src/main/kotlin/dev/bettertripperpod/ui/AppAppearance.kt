@@ -81,7 +81,7 @@ internal object AppAppearancePreferences {
 
     fun observe(context: Context): StateFlow<AppAppearance> {
         if (!::preferences.isInitialized) {
-            preferences = context.applicationContext.getSharedPreferences("appearance", Context.MODE_PRIVATE)
+            preferences = context.applicationContext.getSharedPreferences(dev.bettertripperpod.integration.PodEnvironment.storageName("appearance"), Context.MODE_PRIVATE)
             val stored = preferences.all
             settings.value = AppAppearance.fromIds(stored[MODE] as? String, stored[PALETTE] as? String)
         }
@@ -96,7 +96,7 @@ internal object AppAppearancePreferences {
             putString(PALETTE, appearance.theme.id)
         }
         settings.value = appearance
-        if (previous.mode != appearance.mode) {
+        if (previous.mode != appearance.mode && !dev.bettertripperpod.integration.PodEnvironment.isEmbedded()) {
             context.getSystemService(UiModeManager::class.java)?.setApplicationNightMode(appearance.mode.platformMode)
         }
     }
