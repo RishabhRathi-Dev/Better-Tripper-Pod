@@ -312,8 +312,37 @@ CPH2401 phone. The resumable USB transfer verified the whole APK SHA-256 on the
 phone before installation. Android reported `Success` and `arm64-v8a` with the
 expected package and version. The Maps launcher opened, and tapping its actual
 Pod button resumed the embedded MainActivity in the same app. This first phone
-smoke confirms installation and UI entry. Live navigation and physical Pod
-output remain untested.
+smoke confirms installation and UI entry.
+
+After installation, the user reported seeing traffic feedback in the patched
+Maps app on the phone. This records the observed traffic UI. Live route
+selection, rerouting and spoken prompts still lack a matched stock comparison.
+
+**Physical follow-up, 6 December 2026.** The rider reported that the main arrow
+failed. Prioritize main-arrow reliability and rendering before the small arrow.
+The [full pasted ride log](maps-phone-ride-log-2026-12-06.md) shows initial
+pairing reaching ready, Android completing
+parked sample writes, and the remembered link reconnecting after a drop. During
+live guidance, Android completed straight-arrow display writes at 21:40:36
+and 21:42:11. Maps then reported source lost at 21:40:53 and invalid distance
+at 21:42:15, respectively. The app withdrew the display before the ensuing
+Bluetooth failures. Later, Maps repeatedly alternated between rerouting, source
+lost, invalid distance and phone approval required. Android's write callback
+does not establish what the Pod rendered. The log does not distinguish a
+missing or incorrect main arrow from an arrow that briefly appeared and then
+vanished. On resumption, establish which happened and correlate the first
+withdrawal with the Maps source state. Keep stale and invalid cues blocked.
+
+After the main arrow passes, test the small following arrow. While parked, use the
+Pod bench to confirm one large symbol on the selected Pod, reconnect the
+remembered Pod, and open **Verify the small following arrow**. First try left
+and right with **Choose following-turn sample**. Each sample should show a
+large straight arrow at 75 m and the selected small arrow. Record a small-slot
+approval only if that exact glyph appears. In a later authorized attached trip,
+check that the small arrow shows the maneuver after the main arrow, changes
+with a route replacement, and becomes blank when the following cue is absent.
+Repeat the established main-arrow, distance, reconnect, clock, Compass,
+screen-off and route-end cases on the same release as physical regressions.
 
 ## Compatibility and measurement limits
 
