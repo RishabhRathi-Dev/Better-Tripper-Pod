@@ -27,6 +27,53 @@ internal enum class PodOutputStatus {
     ARMED, ARM_REJECTED, WAITING_FOR_CUE, MAPS_APPROVAL_NEEDED, POD_APPROVAL_NEEDED, ELIGIBLE, DISARMED,
 }
 
+internal enum class FollowingPreviewStatus {
+    AVAILABLE, MISSING_FROM_MAPS, UNREADABLE, NOT_AFTER_CURRENT, UNRECOGNIZED, WAITING_FOR_CURRENT,
+}
+
+/** Only fixed drawable tokens and bounded maneuver metadata can enter the local ride log. */
+internal data class MapsArrowDiagnostic private constructor(
+    val drawable: String, val mirrored: Boolean, val type: Int?, val side: Int?, val subtype: Int?,
+    val exit: Int?, val drivingSide: Int?,
+) {
+    fun describe(): String = buildString {
+        append(drawable)
+        if (mirrored) append(" mirrored")
+        append(" (type=${type ?: "?"}, side=${side ?: "?"}, subtype=${subtype ?: "?"}")
+        exit?.let { append(", exit=$it") }
+        drivingSide?.let { append(", driving side=$it") }
+        append(")")
+    }
+
+    companion object {
+        private val DRAWABLES = setOf(
+            "da_turn_unknown", "ic_depart", "ic_arrive_right", "ic_place", "ic_straight", "ic_turn_right",
+            "ic_turn_slight_right", "ic_turn_sharp_right", "ic_merge_slight_right", "ic_merge_right", "ic_merge",
+            "ic_u_turn", "da_turn_ferry", "ic_roundabout", "ic_roundabout_exit", "ic_roundabout_left",
+            "ic_roundabout_right", "ic_roundabout_sharp_left", "ic_roundabout_sharp_right", "ic_roundabout_slight_left",
+            "ic_roundabout_slight_right", "ic_roundabout_straight", "ic_roundabout_u_turn",
+        )
+
+        fun from(drawable: String, mirrored: Boolean, type: String, side: String, subtype: String,
+            exit: Int?, drivingSide: String?): MapsArrowDiagnostic = MapsArrowDiagnostic(
+            drawable.takeIf { it in DRAWABLES } ?: "other artwork", mirrored,
+            type.toIntOrNull()?.takeIf { it in 0..31 }, side.toIntOrNull()?.takeIf { it in 0..3 },
+            subtype.toIntOrNull()?.takeIf { it in 0..8 }, exit?.takeIf { it in 1..9 },
+            drivingSide?.toIntOrNull()?.takeIf { it in 1..2 },
+        )
+    }
+}
+
+/** The two selector bytes, never a raw frame or a route distance. */
+internal data class PodArrowDiagnostic(val main: Maneuver, val following: Maneuver?, val mainSelector: Byte, val followingSelector: Byte) {
+    fun describe(): String = "main=${main.arrowLabel()} (${mainSelector.hex()}) · " +
+        "following=${following?.arrowLabel() ?: "blank"} (${followingSelector.hex()})"
+
+    private fun Byte.hex(): String = (toInt() and 0xff).toString(16).padStart(2, '0').uppercase()
+}
+
+private fun Maneuver.arrowLabel(): String = name.lowercase().replace('_', ' ')
+
 internal sealed interface RideDiagnosticEvent {
     data object Marker : RideDiagnosticEvent
     data class Transport(val entry: PodTransportTimelineEntry) : RideDiagnosticEvent
@@ -42,11 +89,16 @@ internal sealed interface RideDiagnosticEvent {
         val bitmapHeight: Int?,
         val bitmapDigest: String?,
     ) : RideDiagnosticEvent
+    data class MapsArrows(
+        val main: MapsArrowDiagnostic?, val following: MapsArrowDiagnostic?, val currentCue: Maneuver?,
+        val preview: Maneuver?, val previewStatus: FollowingPreviewStatus,
+    ) : RideDiagnosticEvent
     data class Compass(val status: PodCompassStatus, val reason: CompassFailure? = null) : RideDiagnosticEvent
     data class Output(val status: PodOutputStatus, val maneuver: Maneuver? = null) : RideDiagnosticEvent
     data class Appearance(val preference: PodAppearancePreference) : RideDiagnosticEvent
+    data class DisplaySubmitted(val category: PodWriteCategory, val appearance: PodAppearance, val arrows: PodArrowDiagnostic) : RideDiagnosticEvent
     data class DisplayCompleted(
-        val category: PodWriteCategory, val appearance: PodAppearance, val maneuver: Maneuver?,
+        val category: PodWriteCategory, val appearance: PodAppearance, val arrows: PodArrowDiagnostic?,
     ) : RideDiagnosticEvent
 
     fun describe(): String = when (this) {
@@ -64,11 +116,14 @@ internal sealed interface RideDiagnosticEvent {
                 append(" · ${bitmapWidth}×${bitmapHeight} · SHA-256 $bitmapDigest")
             }
         }
+        is MapsArrows -> "Maps arrows · main=${main?.describe() ?: "none"} → ${currentCue?.arrowLabel() ?: "unavailable"} · " +
+            "following=${following?.describe() ?: "none"} → ${preview?.arrowLabel() ?: previewStatus.label()}"
         is Compass -> "Compass · ${status.label()}" + (reason?.let { " · ${it.label()}" } ?: "")
         is Output -> "Pod guidance · ${status.label()}" + (maneuver?.let { " · ${it.label()}" } ?: "")
         is Appearance -> "Pod appearance preference · ${preference.label()}"
+        is DisplaySubmitted -> "Submitted ${category.label} write · ${appearance.label()} · ${arrows.describe()}"
         is DisplayCompleted -> "Android completed ${category.label} write · ${appearance.label()}" +
-            (maneuver?.let { " · ${it.label()}" } ?: "")
+            (arrows?.let { " · ${it.describe()}" } ?: "")
     }
 
     private fun Enum<*>.label(): String = name.lowercase().replace('_', ' ')

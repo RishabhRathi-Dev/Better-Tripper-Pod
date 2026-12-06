@@ -8,6 +8,9 @@ import dev.bettertripperpod.core.model.Guidance
 import dev.bettertripperpod.core.model.GuidanceReading
 import dev.bettertripperpod.core.model.GuidanceUnavailableReason
 import dev.bettertripperpod.core.model.Maneuver
+import dev.bettertripperpod.diagnostics.FollowingPreviewStatus
+import dev.bettertripperpod.diagnostics.MapsArrowDiagnostic
+import dev.bettertripperpod.diagnostics.RideDiagnosticEvent
 import kotlin.math.roundToInt
 
 /** The symbol identity includes semantic discriminators; route text and location are never retained. */
@@ -50,6 +53,7 @@ internal data class EmbeddedMapsPublication(
     val locationPending: Boolean = false,
     val error: String? = null,
     val observedAtNanos: Long = observedAtMillis * 1_000_000,
+    val followingUnreadable: Boolean = false,
 )
 
 internal data class EmbeddedFollowing(val maneuver: Maneuver, val step: EmbeddedMapsStep, val observedAtMillis: Long)
@@ -375,6 +379,25 @@ internal class EmbeddedMapsSource(
         val maneuver = approved(next)?.takeIf(next::permitsMapping) ?: return
         following = EmbeddedFollowing(maneuver, next, input.observedAtMillis)
     }
+
+    fun arrowDiagnostic(): RideDiagnosticEvent.MapsArrows? {
+        if (state.generation == null) return null
+        val input = latest ?: return null
+        val main = input.current
+        val next = input.following
+        val preview = following?.maneuver
+        val status = when {
+            preview != null -> FollowingPreviewStatus.AVAILABLE
+            input.followingUnreadable -> FollowingPreviewStatus.UNREADABLE
+            next == null -> FollowingPreviewStatus.MISSING_FROM_MAPS
+            main != null && next.index <= main.index -> FollowingPreviewStatus.NOT_AFTER_CURRENT
+            state.guidance == null || !latestUsable -> FollowingPreviewStatus.WAITING_FOR_CURRENT
+            else -> FollowingPreviewStatus.UNRECOGNIZED
+        }
+        return RideDiagnosticEvent.MapsArrows(main?.toDiagnostic(), next?.toDiagnostic(), state.guidance?.maneuver, preview, status)
+    }
+
+    private fun EmbeddedMapsStep.toDiagnostic() = MapsArrowDiagnostic.from(drawable, mirrored, type, side, subtype, roundaboutExit, drivingSide)
 
     private fun validNavigation(input: EmbeddedMapsPublication): Boolean = input.mode == 2 && input.error == null &&
         !input.rerouting && !input.newRouteRequested && !input.completed && !input.destinationReached &&

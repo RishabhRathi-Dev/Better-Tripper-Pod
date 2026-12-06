@@ -65,6 +65,7 @@ internal object MapsAttachment {
     private var customCueState: MapsTripState? = null
     private var customCueMapping: MapsSymbolMapping? = null
     private var lastCueDiagnostic: RideDiagnosticEvent.MapsCue? = null
+    private var lastEmbeddedArrows: RideDiagnosticEvent.MapsArrows? = null
 
     fun attach(context: Context): TargetMapsApproval.Review? = attachCurrent(context, expectedNextSource = null)
 
@@ -553,6 +554,13 @@ internal object MapsAttachment {
                 RideDiagnostics.record(it, RideDiagnosticEvent.MapsState(current.phase, current.unavailableReason))
             }
             Log.i(LOG_TAG, "State phase=${current.phase} reason=${current.unavailableReason ?: "NONE"}")
+        }
+        if (isEmbedded) {
+            val arrows = EmbeddedMapsRuntime.source.arrowDiagnostic()
+            if (arrows != lastEmbeddedArrows) {
+                if (arrows != null) diagnosticsContext?.let { RideDiagnostics.record(it, arrows) }
+                lastEmbeddedArrows = arrows
+            }
         }
         mutableState.value = current
         mutablePodGuidance.value = MapsPodGuidance(current, if (isEmbedded) EmbeddedMapsRuntime.source.following else null)

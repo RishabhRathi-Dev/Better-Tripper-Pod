@@ -358,6 +358,17 @@ under `.tooling/maps-rootless/output/`, SHA-256
 `b4fbd1f1ab3469c959a88fd1645a9c46d261fd0f79271e31af93e77a6df68b35`.
 R6 still needs physical rendering and live guidance verification on the phone.
 
+The follow-up diagnostics build adds `Maps arrows`, `Submitted Maps display
+write` and `Android completed Maps display write` entries in **Pod → Tests and
+diagnostics → Ride diagnostics**. The first row reports what Maps supplied for
+each slot and the resulting preview. It distinguishes an absent or unreadable
+following step, a non-following step index, an unrecognized symbol, and a cue
+waiting for usable current guidance. The write rows report the actual main and
+following selectors. `FF` means the app sent an empty following slot. Android's
+completion callback provides no evidence of physical rendering. Unchanged arrow
+pairs are coalesced, and the log includes no route text, distances, coordinates,
+peer addresses or complete frames.
+
 After the main arrow passes, test the small following arrow. While parked, use the
 Pod bench to confirm one large symbol on the selected Pod, reconnect the
 remembered Pod, and open **Verify the small following arrow**. First try left

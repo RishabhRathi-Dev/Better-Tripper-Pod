@@ -26,11 +26,14 @@ internal object EmbeddedMapsSnapshotParser {
         val routeGeneration = number("routeGeneration")
         val meters = (root["metersToCurrent"] as? Number)?.toDouble() ?: error("distance")
         check(meters.isFinite())
+        val rawFollowing = root["following"]
+        val following = runCatching { step(rawFollowing) }.getOrNull()
         EmbeddedMapsPublication(profile, session, sequence, observedNanos / 1_000_000, mode,
             routeGeneration, routeId, meters, runCatching { step(root["current"]) }.getOrNull(),
-            runCatching { step(root["following"]) }.getOrNull(),
+            following,
             bool("rerouting"), bool("newRouteRequested"), bool("destinationReached"), bool("completed"),
-            bool("onRoute"), bool("locationPending"), reason, observedNanos)
+            bool("onRoute"), bool("locationPending"), reason, observedNanos,
+            followingUnreadable = rawFollowing != null && following == null)
     }.getOrNull()
 
     private fun step(value: Any?): EmbeddedMapsStep? {

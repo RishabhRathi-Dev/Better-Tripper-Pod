@@ -4,6 +4,7 @@ import dev.bettertripperpod.core.maps.MapsTripPhase
 import dev.bettertripperpod.core.model.Guidance
 import dev.bettertripperpod.core.model.GuidanceUnavailableReason
 import dev.bettertripperpod.core.model.Maneuver
+import dev.bettertripperpod.diagnostics.FollowingPreviewStatus
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -69,6 +70,28 @@ class EmbeddedMapsSourceTest {
         assertNull(source.following)
         assertTrue(source.allows(Maneuver.RIGHT, 200))
         assertFalse(source.allowsFollowing(Maneuver.LEFT, 200))
+    }
+
+    @Test fun arrowDiagnosticsDistinguishMissingFollowingFromRejectedPreview() {
+        val source = guiding()
+        assertEquals(Maneuver.LEFT, source.arrowDiagnostic()?.preview)
+        val cases = listOf(
+            publication(2).copy(following = null) to FollowingPreviewStatus.MISSING_FROM_MAPS,
+            publication(3).copy(following = null, followingUnreadable = true) to FollowingPreviewStatus.UNREADABLE,
+            publication(4).copy(following = left.copy(index = right.index)) to FollowingPreviewStatus.NOT_AFTER_CURRENT,
+            publication(5).copy(following = left.copy(drawable = "da_turn_unknown")) to FollowingPreviewStatus.UNRECOGNIZED,
+            publication(6).copy(metersToCurrent = -1.0) to FollowingPreviewStatus.WAITING_FOR_CURRENT,
+        )
+        for ((input, expected) in cases) {
+            source.accept(input, input.observedAtMillis, input.observedAtMillis)
+            val report = checkNotNull(source.arrowDiagnostic())
+            assertEquals(expected, report.previewStatus)
+            assertNull(report.preview)
+            assertEquals(input.following != null, report.following != null)
+            if (expected != FollowingPreviewStatus.WAITING_FOR_CURRENT) assertEquals(Maneuver.RIGHT, report.currentCue)
+        }
+        source.stop()
+        assertNull(source.arrowDiagnostic())
     }
 
     @Test fun directRerouteReplacesWholePairWithinAttachment() {

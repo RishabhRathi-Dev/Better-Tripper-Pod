@@ -18,6 +18,9 @@ class EmbeddedMapsSnapshotParserTest {
         val text = fixture().replace("\"index\":2", "\"index\":\"bad\"")
         val value = EmbeddedMapsSnapshotParser.parse(text)!!
         assertNotNull(value.current); assertNull(value.following)
+        assertTrue(value.followingUnreadable)
+        val missing = EmbeddedMapsSnapshotParser.parse(fixture().substringBefore(",\"following\"") + "}")!!
+        assertNotNull(missing.current); assertNull(missing.following); assertFalse(missing.followingUnreadable)
         assertNotNull(EmbeddedMapsSnapshotParser.parse(fixture().replace("\"valid\":true", "\"valid\":false"))?.current)
     }
 

@@ -39,6 +39,7 @@ import dev.bettertripperpod.core.protocol.PodCommand
 import dev.bettertripperpod.core.protocol.PodProfile
 import dev.bettertripperpod.diagnostics.RideDiagnosticEvent
 import dev.bettertripperpod.diagnostics.RideDiagnostics
+import dev.bettertripperpod.diagnostics.PodArrowDiagnostic
 import java.io.File
 import java.io.IOException
 import java.time.LocalTime
@@ -115,6 +116,7 @@ internal class PodBenchTransport(
         var readyAt: Long? = null
         var lastSubmittedWrite: PodWriteCategory? = null
         var lastSubmittedAppearance: PodAppearance? = null
+        var lastSubmittedArrows: RideDiagnosticEvent.DisplaySubmitted? = null
         var pendingDisplayResult: RideDiagnosticEvent.DisplayCompleted? = null
         var lastReportedDisplay: RideDiagnosticEvent.DisplayCompleted? = null
         val writeHistory = PodWriteHistory()
@@ -309,6 +311,7 @@ internal class PodBenchTransport(
         active.compassPolicy = PodDisplayPolicy()
         active.compassRefresh.select(null)
         active.lastReportedDisplay = null
+        active.lastSubmittedArrows = null
         mode = nextMode
         trace(PodTransportEvent.MODE_HANDOFF, active = active)
         setPhase(Phase.READY)
@@ -562,6 +565,7 @@ internal class PodBenchTransport(
         ) return false
         active.benchDisplay.select(command, expiresAt)
         active.lastReportedDisplay = null
+        active.lastSubmittedArrows = null
         trace(PodTransportEvent.SAMPLE_STARTED)
         publish()
         drive(active)
@@ -935,6 +939,8 @@ internal class PodBenchTransport(
 
     private fun traceMirrorWithdrawal(active: Link, hadDisplay: Boolean, session: PodMirrorWriteState) {
         if (hadDisplay && session.displayDeadline == null && active.phase == Phase.READY) {
+            active.lastSubmittedArrows = null
+            active.lastReportedDisplay = null
             trace(PodTransportEvent.MAPS_DISPLAY_WITHDRAWN, active = active)
         }
     }
@@ -1056,8 +1062,16 @@ internal class PodBenchTransport(
                 }
                 active.lastSubmittedWrite = category
                 active.lastSubmittedAppearance = appearance
+                val arrows = (command as? PodCommand.Navigation)?.let {
+                    PodArrowDiagnostic(it.guidance.maneuver, it.following, frame[2], frame[7])
+                }
+                val submitted = if (arrows != null && appearance != null) RideDiagnosticEvent.DisplaySubmitted(category, appearance, arrows) else null
+                if (submitted != active.lastSubmittedArrows) {
+                    if (submitted != null) RideDiagnostics.record(app, submitted)
+                    active.lastSubmittedArrows = submitted
+                }
                 active.pendingDisplayResult = appearance?.let {
-                    RideDiagnosticEvent.DisplayCompleted(category, it, (command as? PodCommand.Navigation)?.guidance?.maneuver)
+                    RideDiagnosticEvent.DisplayCompleted(category, it, arrows)
                 }
                 wakeAt(active, checkNotNull(active.writes.pending).expiresAt)
             }
