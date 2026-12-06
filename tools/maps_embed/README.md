@@ -39,7 +39,12 @@ a separate application. Build success is not runtime or physical-Pod acceptance.
   [ResourcesProvider](https://developer.android.com/reference/android/content/res/loader/ResourcesProvider)
 - The payload's uncompressed native libraries remain within its APK. The loader
   selects a supported ABI and supplies the APK native-library search path. The
-  x86_64-only Maps input remains unsuitable for a physical ARM phone.
+  lab Maps input is x86-64. For a phone, `prepare_arm_host.py` takes the pinned
+  original ARM and x86-64 APKs and the verified x86-64 compatibility baseline.
+  It verifies both original signers and all three hashes, confirms equality of
+  non-native stock contents outside signatures, and verifies the reviewed
+  changes and original ARM libraries in the signed output. Pass its APK and
+  reported SHA-256 to `build.py` with the prepared release donor.
 
 The host loads the Pod payload on first Pod entry or a declared Pod component
 start. Before that, the compiled publisher retains one bounded latest JSON

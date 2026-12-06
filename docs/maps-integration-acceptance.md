@@ -416,15 +416,16 @@ install/hash verification and before the selected launcher; support services
 and measured windows remain untouched. Its SHA-256 is
 `aaa8e51aa110cd74abfa87f3f7f26e0c29b8d3ab1385a5b6b344b396ec56fbb2`.
 All 59 measurement tests pass, including a stateful regression that the archived
-old driver fails. The unchanged r4 config requires a separate new nine-trial
-output; the rejected attempt and its original sources remain preserved.
+old driver fails. The replacement campaign passed all nine trials under the
+unchanged r4 config. See the [integration record](maps-full-integration.md) for
+the idle results and limits. The rejected attempt remains preserved.
 
 ## Following-arrow software completion after the r4 checkpoint
 
 The frozen r4 artifacts and their idle measurement campaign predate the new
 following-arrow transport changes. They do not validate or measure this later
-source. Read-only review found no blocking issue in the proposed path; the new
-tests have been inspected but have not yet run while the campaign is active.
+source. R5 passed shared unit tests, both variants' lint and build checks, and
+292 debug emulator assertions using synthetic guidance with zero hardware commands.
 
 The typed navigation command carries an optional following maneuver. Its
 default remains blank, and the INITIAL profile rejects every non-null following
@@ -445,13 +446,13 @@ connection can submit a fixed large-straight/75-metre/day sample with a selected
 small glyph; a successful callback only enables a rider review. That review is
 bound to the current sample and connection, and reselecting, pausing or losing
 the connection invalidates it. Neither slot's evidence approves the other.
-Build, variant parity, emulator/fake-transport regression checks and eventual
-parked physical rendering are distinct remaining gates for this change.
+Build, variant parity, and the synthetic emulator checks passed. Actual parked
+rendering on the selected Pod remains a separate gate.
 
 ## Physical acceptance after emulator completion
 
-Prepare an ARM-compatible artifact only after the completed implementation and
-emulator gates. Use the parked hardware checklist for actual selected-peer
+An ARM-compatible release is built and independently checked. The user authorized
+APK installation on the connected phone. Use the parked hardware checklist for actual selected-peer
 pairing, rendering approval for each used glyph/slot, reconnect/ignition,
 native-clock recovery, GPS bag/pocket behavior, secured magnetic calibration,
 voice/headset routing and paired power measurements. Hardware following-arrow

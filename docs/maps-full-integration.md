@@ -4,17 +4,18 @@ The user requested all existing features be integrated first, then emulator
 testing, with the actual device later. This record supersedes the migration
 status in the earlier [rootless prototype record](rootless-integrated-prototype.md).
 The [feature inventory](maps-integration-acceptance.md) remains the acceptance
-checklist. No physical-phone installation or Pod writes are authorized in this
-phase. The navigation-data notice remains pending by the user's explicit choice.
+checklist. The user later authorized installing the completed release or debug
+build on the connected phone. That request covers APK installation. Live-route
+consent and physical Pod delivery remain separate gates.
 
-**Last validated checkpoint:** identity r4 contains the shared existing Pod implementation
+**Earlier checkpoint:** identity r4 contains the shared existing Pod implementation
 inside Maps. Its debug/release structural checks and the guarded emulator checks
 listed below pass. Official Play services support anonymous search/cards/tiles;
 MicroG is not required for that tested path. Hardware delivery, the physical
 following-arrow slot, and live navigation/traffic/voice equivalence are not yet
 accepted. Earlier r2/r3 findings below are preserved history, not unresolved r4
-startup or publisher-order defects. The following-arrow software extension
-below is newer than r4 and awaits its own rebuilt-artifact checks.
+startup or publisher-order defects. R5 adds the following-arrow path and an
+ARM release. See the r5 validation below for the current checkpoint.
 
 ## Implementation
 
@@ -243,7 +244,7 @@ All these runs retain denied Bluetooth access and zero hardware commands.
 No physical phone or ARM Maps artifact was used. Real navigation, traffic,
 voice, prolonged Doze and actual Pod delivery remain separate acceptance gates.
 
-## Following-arrow software extension (awaiting rebuilt checks)
+## Following-arrow software extension and r5 builds
 
 The final feature review distinguished preserved existing features from the
 new following-arrow objective: r4 had source data and a preview, but no optional
@@ -276,14 +277,35 @@ small slot. The existing scheduler includes the following expiry; it adds no
 polling service, timer or catch-up queue. Connection generation, exact peer,
 CRC/typed frame guard, write pacing and callback watchdog remain in force.
 
-New pure tests cover slot encoding/CRC and INITIAL denial, evidence migration,
-stale parked confirmations, pair age/authorization, zero-write dispatch races,
-independent withdrawal and retry behavior. These tests have been written but
-not run yet; the r4 benchmark uses its unchanged frozen APK while review
-finishes. No build or device activity is mixed into that measurement.
+The full r5 Gradle run passed 86 core tests, 203 tests in each app and payload
+variant, debug/release lint, builds and the independent payload parity check.
+The new tests cover slot encoding and CRC, INITIAL denial, evidence migration,
+stale parked confirmations, pair age, zero-write dispatch races, independent
+withdrawal and retry behavior. The guarded Android 15 debug harness v14 passed
+292 assertions with Bluetooth permissions denied and zero hardware commands.
+The added assertions exercise synthetic current/following pairs, original
+deadlines, independent approval, revocation, byte 7 and blank fallback.
+The matching x86-64 release passed 138 UI/runtime checks, 26 native idle checks,
+and 36 native dispatch checks using two synthetic OFF inputs. Those results
+are recorded separately from the debug guidance tests.
 Actual small-slot meaning, Day/Night rendering and distance-dependent firmware
 visibility still require the later physical phase. No new bottom-line field,
 small-distance encoding or inferred following turn is introduced.
+
+The ARM release was built from a verified original Google-signed ARM Maps APK
+at the same version and code as the x86-64 lab build. The ARM preparation step
+proved all 5,494 non-native, non-signature stock entries are byte-identical to
+the lab input, including the manifest, resources and all eight DEX files. It
+reused the reviewed compatibility delta and preserved all 14 ARM libraries.
+The independently checked output retains all 58,827 compatibility host classes
+and 316,700 host methods apart from the two reviewed Pod method edits.
+
+| R5 artifact under `.tooling/maps-rootless/output/` | SHA-256 |
+| --- | --- |
+| `maps-integrated-debug-identity-r5.apk` | `96d8c0592366119e3f0ae7ea0bdf3bcac1bff30bfcc6b2faacad83bcfb84c683` |
+| `maps-integrated-release-identity-r5.apk` | `f053b49d6a4a29ee849de96f835e5c320f84718b2495887adeb0687850890b11` |
+| `maps-integrated-release-identity-r5-arm64.apk` | `489d2ba28b818d3535b9fae88177b2b3e2bc1943b23b52ee1a46e8935f0e6c06` |
+| `maps-embedded-acceptance-tests-v14.apk` | `edaff3e9133a79dcfe0cb2824e77df43451335d2ca2b1bd4191b4477e0a6aef6` |
 
 ## Compatibility and measurement limits
 
@@ -348,12 +370,16 @@ driver SHA-256 is
 `aaa8e51aa110cd74abfa87f3f7f26e0c29b8d3ab1385a5b6b344b396ec56fbb2`.
 The unchanged stock comparison configuration SHA-256 is
 `069f231725090218d94698cbe43af92528ca9033ddb272d95284f9d3bad78715`.
-A fresh nine-trial campaign uses
-`measurement/payload-release-identity-r4-stock-idle-attempt2/`; its data must
-not be mixed with the earlier driver or invalid attempt.
+The second campaign in `measurement/payload-release-identity-r4-stock-idle-attempt2/`
+completed all nine valid trials. Median whole-setup PSS was 383.42 MiB for
+stock, 415.50 MiB for r4 with Pod closed, and 418.75 MiB after opening Pod.
+Matched-block CPU differences versus stock were +7.29 ms/s with Pod closed
+(range −3.43 to +23.29) and +3.43 ms/s with Pod open (range −7.43 to +12.43).
+The summary retains per-UID support services, raw samples and observer timing.
+This is r4 screen-off idle evidence. Battery life, active navigation and r5
+performance remain unmeasured.
 
 Live screen-off navigation, real reroutes/arrival, traffic/online routing, voice
 against stock and navigation overhead still require separate validation. The
-pending notice must not be accepted, bypassed, or inferred accepted from the
-user's feature-integration instruction. No ARM phone APK should be prepared
-until the implementation and emulator acceptance gates are satisfied.
+notice remains pending by the user's choice. Actual Bluetooth delivery and
+small-slot rendering require separate Pod testing.

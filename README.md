@@ -16,11 +16,10 @@ Start continuation work with the [patched Maps decision and handoff](docs/patche
 then the [full integration record](docs/maps-full-integration.md) and
 [feature acceptance inventory](docs/maps-integration-acceptance.md).
 
-The latest source also adds guarded following-maneuver output in the secondary
-arrow slot, with separate small-slot approval for the selected Pod. These changes
-postdate the r4 APKs and evidence; at this documentation update they have not yet
-been built or tested. The full integration record above owns subsequent build and
-validation status. No physical secondary-arrow or night-rendering result is claimed.
+R5 adds guarded following-maneuver output in the secondary arrow slot, with
+separate approval for each small arrow on the selected Pod. The debug emulator
+checks passed using synthetic guidance. The r5 ARM release and remaining
+physical rendering checks are recorded in the full integration record above.
 
 ## Build and test the preview
 
