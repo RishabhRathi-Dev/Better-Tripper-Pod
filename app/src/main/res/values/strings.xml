@@ -3,7 +3,6 @@
     <string name="app_name">Better Tripper Pod</string>
     <string name="back">Back</string>
     <string name="navigation_heading">Find a destination</string>
-    <string name="navigation_description">Choose a place or plan stops in Google Maps.</string>
     <string name="destination_label">Place, address, or coordinates</string>
     <string name="search_maps">Search in Google Maps</string>
     <string name="direct_navigation_heading">Direct navigation</string>
@@ -14,6 +13,4 @@
     <string name="invalid_search_query">Enter a place or address up to 200 characters.</string>
     <string name="invalid_destination">Enter a short address or valid latitude and longitude.</string>
     <string name="maps_unavailable">Install or enable Google Maps to continue.</string>
-    <string name="pod_status_heading">Tripper Pod</string>
-    <string name="pod_status_description">Live Pod mirroring is pending phone and hardware validation.</string>
 </resources>

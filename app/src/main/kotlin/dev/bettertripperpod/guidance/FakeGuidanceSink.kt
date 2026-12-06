@@ -4,6 +4,7 @@ import dev.bettertripperpod.core.model.Guidance
 import dev.bettertripperpod.core.protocol.PodCodec
 import dev.bettertripperpod.core.protocol.PodCommand
 import dev.bettertripperpod.core.protocol.PodWriteGuard
+import dev.bettertripperpod.core.protocol.PodProfile
 
 internal fun interface GuidanceSink {
     fun setGuidance(guidance: Guidance?)
@@ -24,7 +25,9 @@ internal class FakeGuidanceSink : GuidanceSink {
     class Snapshot internal constructor(val guidance: Guidance?, val revision: Long) {
         private val frame = guidance?.let { step ->
             val command = PodCommand.Navigation(step)
-            PodCodec.encode(command).also { check(PodWriteGuard.allows(command, it)) }
+            PodCodec.encode(command, PodProfile.PARKED_DISPLAY).also {
+                check(PodWriteGuard.allows(command, it, PodProfile.PARKED_DISPLAY))
+            }
         }
 
         fun copyFrame(): ByteArray? = frame?.copyOf()

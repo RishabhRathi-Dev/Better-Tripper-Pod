@@ -16,12 +16,30 @@ sealed interface DisplayRoute {
     data class Navigating(val guidance: Guidance, val observedAtMillis: Long) : DisplayRoute
 }
 
+sealed interface CompassBearing {
+    val degrees: Double
+    val observedAtMillis: Long
+    fun qualityAt(nowMillis: Long): BearingQuality
+    fun isReliableAt(nowMillis: Long): Boolean = qualityAt(nowMillis) == BearingQuality.RELIABLE
+}
+
 data class MovingBearing(
-    val degrees: Double,
+    override val degrees: Double,
     val speedMetersPerSecond: Double,
     val accuracyDegrees: Double,
-    val observedAtMillis: Long,
-)
+    override val observedAtMillis: Long,
+) : CompassBearing {
+    override fun qualityAt(nowMillis: Long): BearingQuality = when {
+        observedAtMillis !in 0..nowMillis || nowMillis - observedAtMillis >= 3_000L -> BearingQuality.STALE
+        degrees !in 0.0..<360.0 || !speedMetersPerSecond.isFinite() || speedMetersPerSecond < 0.0 ||
+            !accuracyDegrees.isFinite() || accuracyDegrees < 0.0 -> BearingQuality.INVALID
+        speedMetersPerSecond < 2.0 -> BearingQuality.LOW_SPEED
+        accuracyDegrees > 25.0 -> BearingQuality.INACCURATE
+        else -> BearingQuality.RELIABLE
+    }
+}
+
+enum class BearingQuality { RELIABLE, STALE, INVALID, LOW_SPEED, INACCURATE }
 
 sealed interface PodDisplayState {
     data object Disconnected : PodDisplayState
@@ -53,7 +71,7 @@ class PodDisplayPolicy {
         route: DisplayRoute,
         compassEnabled: Boolean,
         locationAuthorized: Boolean,
-        bearing: MovingBearing?,
+        bearing: CompassBearing?,
         appearance: PodAppearance,
         nowMillis: Long,
     ): PodDisplayState {
@@ -67,7 +85,7 @@ class PodDisplayPolicy {
             }
         }
 
-        if (bearing == null || !isReliable(bearing, nowMillis)) {
+        if (bearing == null || bearing.observedAtMillis < earliestBearingAt || !bearing.isReliableAt(nowMillis)) {
             clearCompass(nowMillis)
             return PodDisplayState.NativeClock
         }
@@ -79,11 +97,6 @@ class PodDisplayPolicy {
         earliestBearingAt = bearing.observedAtMillis
         return PodDisplayState.Active(PodCommand.Compass(sector, appearance))
     }
-
-    private fun isReliable(bearing: MovingBearing, nowMillis: Long): Boolean =
-        bearing.observedAtMillis >= earliestBearingAt && isFresh(bearing.observedAtMillis, nowMillis, MAX_BEARING_AGE_MS) &&
-            bearing.degrees in 0.0..<360.0 && bearing.speedMetersPerSecond.isFinite() &&
-            bearing.speedMetersPerSecond >= MIN_SPEED_METERS_PER_SECOND && bearing.accuracyDegrees in 0.0..MAX_ACCURACY_DEGREES
 
     private fun clearCompass(nowMillis: Long) {
         previousSector = null
@@ -102,9 +115,6 @@ class PodDisplayPolicy {
         const val SECTOR_DEGREES = 45.0
         const val HALF_SECTOR = SECTOR_DEGREES / 2
         const val HYSTERESIS_DEGREES = 5.0
-        const val MIN_SPEED_METERS_PER_SECOND = 2.0
-        const val MAX_ACCURACY_DEGREES = 25.0
-        const val MAX_BEARING_AGE_MS = 3_000L
         const val MAX_GUIDANCE_AGE_MS = 30_000L
     }
 }

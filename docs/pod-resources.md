@@ -2,13 +2,26 @@
 
 The Royal Enfield Tripper Pod is a round color TFT with firmware-rendered arrows, digits, labels, and status screens. Better Tripper Pod sends numeric values, icon selectors, and a day/night flag. The reviewed references do not expose a way to upload fonts, bitmaps, arbitrary text, or color palettes. This catalog covers the resources documented by Royal Enfield or identified by the two reference implementations. It is not a complete inventory of private firmware assets, and it does not cover the Tripper Dash or the motorcycle's main instrument cluster. [Royal Enfield Meteor 350 guide](https://www.royalenfield.com/in/en/support/digital-quickstart/meteor350/rider/) · [Upstream Pod protocol](https://github.com/jnsdias/wazetripper/blob/7c4235d5c4de5a1a60aa74ea6ece0c06e9ffab07/docs/PROTOCOL.md)
 
-**Evidence:** A vendor manual documents stock behavior. A hardware capture establishes the bytes used on one setup, and a display observation establishes what rendered there. A software fixture checks which bytes a reference generates. The upstream icon table supplies labels, while its mapping section qualifies some of them as likely. The [release write allowlist](security-and-pod-safety.md#allowlisted-pod-operations) is the source for live Android writes. This catalog enumerates known meanings, candidates, and unknown values without adding permissions to send them.
+**Evidence:** A vendor manual documents stock behavior. A hardware capture establishes the bytes used on one setup, and a display observation establishes what rendered there. A software fixture checks which bytes a reference generates. The upstream icon table supplies labels, while its mapping section qualifies some of them as likely. The [shared write allowlist](security-and-pod-safety.md#allowlisted-pod-operations) is the source for live Android writes in both debug and release. This catalog enumerates known meanings, candidates, and unknown values without granting permission to send them merely because they are listed.
 
 ## Navigation icons
 
 In the `10 11` navigation frame, byte `2` selects the large current maneuver and byte `7` selects the small following maneuver. These are hexadecimal selectors and their slot matters. Royal Enfield's Meteor 350 guide describes the secondary arrow appearing when the current turn is under 100 m and a subsequent maneuver is available. Treat that as official-app display behavior until the target Pod shows whether code, firmware, or both enforce it. [Manufacturer layout example](https://flyingflea.royalenfield.com/content/dam/open-pdf/royal-enfield-meteor_350-dual-discs-non-abs-owners-manual.pdf#page=39) · [Upstream icon table and mappings](https://github.com/jnsdias/wazetripper/blob/7c4235d5c4de5a1a60aa74ea6ece0c06e9ffab07/docs/PROTOCOL.md#L171-L227)
 
-The first release can send only the four initial current maneuvers for a verified Pod, with `FF` in the next slot and `FF FF FF` in the bottom line. The rows below describe the full `00`–`FF` selector space in the reviewed evidence. A listed glyph, fixture, or range is separate from support in the app.
+The application implements 32 typed live maneuver candidates: the four baseline symbols, ten directional sharp/slight/keep/exit/U-turn symbols, and eighteen numbered roundabouts. A live write requires a supported Maps cue (or a confirmed profile-scoped correction), valid step distance, and separate rider-confirmed rendering of that exact glyph on the selected Pod. A successful Android write callback is not rendering evidence. The next slot stays `FF` and the bottom line `FF FF FF`. These requirements and features are identical in debug and release.
+
+| Typed live group | Current-slot selectors | Input and physical gate |
+| --- | --- | --- |
+| Destination, straight, left, right | `00`, `09`, `14`, `15` | Accepted semantic cue and per-glyph Pod confirmation |
+| Sharp left/right, slight left/right | `16`, `17`, `18`, `19` | Specific direction; a generic left/right correction does not imply these |
+| Keep left/right, exit left/right | `28`, `27`, `2E`, `2D` | Verified large-slot meaning, independent of reference small-arrow codes |
+| Clockwise/counterclockwise U-turn | `1A`, `3D` | Explicit direction; a generic U-turn is insufficient |
+| Clockwise roundabout exits 1–9 | `0B`–`13` | Explicit direction and exit, plus confirmation of that numbered glyph |
+| Counterclockwise roundabout exits 1–9 | `32`–`3A` | Explicit direction and exit, plus confirmation of that numbered glyph |
+
+The baseline codec profile remains restricted to four day-mode symbols. The active display profile permits the typed groups above and Day/Night; the physical transport still applies the per-peer, per-glyph evidence and phase checks. Legacy `ExpandedNavigation` and lane-preview commands remain restricted to their explicit parked-reference path rather than authorizing arbitrary live selectors.
+
+The rows below describe the full `00`–`FF` selector space in the reviewed evidence. Catalog-only glyphs, unnumbered roundabouts, optional small arrows, status screens, and unassigned values are not automatically added to the live maneuver set. A reference fixture remains distinct from demonstrated behavior on the user's Pod.
 
 | Hex | Meaning in the reference | Evidence or slot restriction |
 | --- | --- | --- |
@@ -51,11 +64,13 @@ The upstream untested ranges overlap selectors reported elsewhere in the same re
 
 ## Compass symbols
 
-Compass is a later idle screen with `10 11 41` at bytes `0..2`. Its template sets byte `6` to the day/night flag, byte `7` to `FF`, bytes `11..13` to `FF FF FF`, and byte `14` to the heading. Bytes `3..5`, `8..10`, and `15..17` are zero. The ordinary CRC follows at `18..19`. Use a separate typed operation and wait for profile approval. Directions select firmware arrows by sector. [Compass layout, heading checks, and fixture](feature-roadmap.md#2-compass-in-idle-mode)
+Compass is an implemented separate idle-screen operation with `10 11 41` at bytes `0..2`. Its template sets byte `6` to the Day/Night flag, byte `7` to `FF`, bytes `11..13` to `FF FF FF`, and byte `14` to the heading. Bytes `3..5`, `8..10`, and `15..17` are zero. The ordinary CRC follows at `18..19`. Only an eligible ready connection with verified Maps idle state and an explicitly enabled reliable heading source may submit it. Directions select firmware arrows by sector. [Compass layout, heading checks, and fixture](feature-roadmap.md#2-compass-in-idle-mode)
 
 | Direction | N | NE | E | SE | S | SW | W | NW |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Byte `14` | `10` | `50` | `20` | `70` | `40` | `80` | `30` | `60` |
+
+GPS course is the default for bag/pocket use; an explicit source choice is preserved. Optional mounted magnetic mode offers assisted alignment without a typed heading, relying on a parked, secured phone whose top edge points forward. Magnetic heading uses persisted phone-to-bike alignment and a separate confirmation against the currently ready connection. It refers to magnetic north. Rotation-vector sources require high sensor status and reported heading uncertainty no greater than 15°; the magnetometer/accelerometer fallback uses distinct qualitative checks without claiming a numeric angular bound. All magnetic sources require samples younger than 2 s and unchanged mount tilt. Missing, stale, inaccurate, near-vertical, or unconfirmed orientation withdraws the screen without starting GPS. Calibration is not a physical rendering observation. Check magnetic interference, mount alignment, screen-lock delivery, all sectors, Day/Night, and native-clock fallback on the target phone and Pod. [Android rotation-vector reference](https://developer.android.com/reference/android/hardware/SensorEvent) · [Implemented source checks](feature-roadmap.md#2-compass-in-idle-mode)
 
 ## Digits, units, and fixed characters
 
@@ -68,7 +83,7 @@ The display formats binary values in its own font. `0`–`9`, decimal separators
 | Time remaining | Navigation `11..13`. `[hours, minutes, 00]` in the reference | The Pod formats the numeric duration. Eight minutes is `00 08 00` |
 | ETA | Navigation `11..13`. `[hour, minute, 00]`. 24h hour is `0..23`. The reference's 12h hour is modulo 12 with `40` for AM or `80` for PM ORed in | For example, 17:28 encodes `11 1C 00` in 24h or `85 1C 00` in 12h. This is a numeric format, not permission to send letters |
 | Blank bottom line | Navigation `11..13 = FF FF FF` | Absent optional data. There is no general-purpose blank-screen command |
-| Native clock | `50` with hour and minute at bytes `1..2`. The approved setup form uses 24h hours `0..23`. The reference 12h format uses `1..12` with `40` added for AM and no bit for PM | Sets the time value. The Pod controls clock mode and appearance independently |
+| Native clock | `50` with hour and minute at bytes `1..2`. Setup and eligible manual/time-change sync use 24h hours `0..23`. The reference 12h format uses `1..12` with `40` added for AM and no bit for PM | Sets time; it does not clear a screen. Coalesced live requests wait for the native-clock phase or next setup. The Pod controls clock mode/appearance independently |
 | Pairing PIN | `21 01` asks the Pod to show its generated PIN. Command `20` carries the user-entered digits as ASCII in `1..6` with zero padding when applicable | The vendor documents six displayed digits. Preserve leading zeros and enforce the verified device profile's length. These bytes are for the pairing exchange |
 
 The references do not expose street names, destinations as text, free-form messages, custom fonts, emoji, or Unicode codepoints on the Pod. Keep those in the phone UI where appropriate.
@@ -79,7 +94,7 @@ The references do not expose street names, destinations as text, free-form messa
 | --- | --- | --- |
 | Day background | Royal Enfield describes a bright white display | Byte `6 = 00` in an approved navigation frame or a separately approved Compass frame |
 | Night background | Royal Enfield describes a dark display. Exact RGB and brightness are unspecified | Byte `6 = 01` in the same screen types. Validate the visual change per Pod profile |
-| Distance-dependent arrow fill or emphasis | Royal Enfield describes an arrow filling as the turn approaches. The upstream codec labels part of byte `6` as intensity. The reference values below are not a calibrated palette or verified visual levels | Reference only. Use the approved `00`/`01` values in the initial implementation |
+| Distance-dependent arrow fill or emphasis | Royal Enfield describes an arrow filling as the turn approaches. The upstream codec labels part of byte `6` as intensity. The reference values below are not a calibrated palette or verified visual levels | Reference only. The application uses the approved `00`/`01` values |
 | Orange and green helmet graphics | The vendor's startup and pairing flow names these colors | Firmware state graphics. No independent color or bitmap control was found |
 | Other foreground/background colors | Official images show warm-colored arrows. Exact colors for glyphs, panels, brand marks, and overlays are unspecified and should not be sampled as normative RGB | There is no confirmed RGB field, brightness command, or uploadable palette in the reviewed path. Phone themes are independent. [Official Meteor 350 product image](https://www.royalenfield.com/content/dam/royal-enfield/india/motorcycles/specifications/royal-enfield-meteor-350-technical-specifications.pdf#page=5) |
 
@@ -89,6 +104,8 @@ Upstream encodes the following byte `6` values by **distance to the current mane
 | --- | --- | --- | --- | --- | --- | --- |
 | Reference day | `50` | `40` | `30` | `20` | `10` | `00` |
 | Reference night | `51` | `41` | `31` | `21` | `11` | `01` |
+
+**Day**, **Night**, and **By local time** are implemented independently of app palettes. The time option selects Day at 06:00–17:59 and Night otherwise. The active profile admits only byte `6 = 00/01` on eligible navigation or Compass; it does not provide arbitrary intensity or color control. Current per-glyph Pod records establish the rider's daytime sample confirmation, not a separate persisted night-mode certificate. Collect Day/Night rendering evidence for every supported screen/glyph before claiming that combination. Changing appearance while native-clock-only or disconnected emits no display frame.
 
 ## Native screens and overlays
 

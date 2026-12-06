@@ -130,7 +130,7 @@ class PodCodecTest {
             Maneuver.RIGHT to 0x15,
             Maneuver.DESTINATION to 0x00,
         )
-        assertEquals(icons.keys, Maneuver.entries.toSet())
+        assertEquals(icons.keys, Maneuver.entries.filter { it.isBaseline }.toSet())
         for ((maneuver, icon) in icons) {
             val command = PodCommand.Navigation(Guidance(maneuver, 100))
             val frame = PodCodec.encode(command)

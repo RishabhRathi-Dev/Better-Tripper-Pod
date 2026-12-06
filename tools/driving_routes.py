@@ -8,7 +8,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-ROUTE_ASSETS = ROOT / "app" / "src" / "debug" / "assets" / "gps-replay"
+ROUTE_ASSETS = ROOT / "app" / "src" / "main" / "assets" / "gps-replay"
 EARTH_RADIUS_M = 6_371_008.8
 MAX_ROUTE_LENGTH_M = 5_000
 MAX_FIXES = 10_000

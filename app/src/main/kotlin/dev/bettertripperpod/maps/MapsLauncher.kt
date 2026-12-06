@@ -78,6 +78,9 @@ object MapsLauncher {
         return openMaps(activity, uri.toUri())
     }
 
+    internal fun openSharedPlace(activity: Activity, url: String): MapsLaunchResult =
+        if (SharedPlaceImport.allowedUrl(url)) openMaps(activity, url.toUri()) else MapsLaunchResult.InvalidDestination
+
     internal fun searchUri(rawQuery: String): String? {
         if (rawQuery.length > MAX_QUERY_LENGTH || rawQuery.any(Char::isISOControl)) return null
         val query = rawQuery.trim()

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pod_hardware_sync_clock">Sync clock</string>
+    <string name="pod_hardware_sync_clock_help">Uses your phone’s local time. Phone time and timezone changes are also synced automatically.</string>
+    <string name="pod_hardware_sync_clock_pending">Clock sync is queued. It will run in native clock mode or during the next connection setup.</string>
+</resources>

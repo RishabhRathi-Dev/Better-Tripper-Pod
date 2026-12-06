@@ -1,6 +1,7 @@
 package dev.bettertripperpod
 
 import android.os.Bundle
+import android.content.Intent
 import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -20,6 +21,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -46,6 +48,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import dev.bettertripperpod.maps.MapsLaunchResult
 import dev.bettertripperpod.maps.MapsLauncher
 import dev.bettertripperpod.maps.MapsTravelMode
+import dev.bettertripperpod.maps.SharedPlaceImport
 import dev.bettertripperpod.ui.AppTheme
 import dev.bettertripperpod.ui.RouteEditorScreen
 import dev.bettertripperpod.ui.RouteEditorViewModel
@@ -64,10 +67,41 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         window.decorView.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
         window.decorView.importantForContentCapture = View.IMPORTANT_FOR_CONTENT_CAPTURE_NO_EXCLUDE_DESCENDANTS
+        if (savedInstanceState == null) receiveShare(intent)
         setContent {
             val state by model.state.collectAsStateWithLifecycle()
             AppTheme {
-                BackHandler(enabled = state.editingRoute) { model.setEditingRoute(false) }
+                state.sharedPlace?.let { draft ->
+                    AlertDialog(
+                        onDismissRequest = model::dismissShare,
+                        title = { Text(stringResource(R.string.shared_place_title)) },
+                        text = { Text(draft.place ?: stringResource(R.string.shared_place_opaque)) },
+                        confirmButton = {
+                            TextButton(onClick = {
+                                if (draft.place != null) model.useSharedPlace() else {
+                                    val result = draft.mapsUrl?.let { MapsLauncher.openSharedPlace(this@MainActivity, it) }
+                                        ?: MapsLaunchResult.InvalidDestination
+                                    if (result == MapsLaunchResult.Opened) stopVariantGuidance()
+                                    model.setShareLaunchResult(result)
+                                }
+                            }) { Text(stringResource(if (draft.place != null) R.string.shared_place_use else R.string.shared_place_open)) }
+                        },
+                        dismissButton = { TextButton(onClick = model::dismissShare) { Text(stringResource(R.string.shared_place_cancel)) } },
+                    )
+                }
+                state.shareError?.let { error ->
+                    AlertDialog(
+                        onDismissRequest = model::dismissShare,
+                        title = { Text(stringResource(R.string.shared_place_title)) },
+                        text = { Text(stringResource(error)) },
+                        confirmButton = {
+                            TextButton(onClick = model::dismissShare) { Text(stringResource(android.R.string.ok)) }
+                        },
+                    )
+                }
+                BackHandler(enabled = state.editingRoute && state.sharedPlace == null && state.shareError == null) {
+                    model.setEditingRoute(false)
+                }
                 if (state.editingRoute) {
                     RouteEditorScreen(
                         model = routeEditor,
@@ -86,12 +120,37 @@ class MainActivity : ComponentActivity() {
                                 onStart = ::startNavigation,
                                 onPlanRoute = { model.setEditingRoute(true) },
                             )
-                            VariantPodStatus()
+                            OfflinePreparation()
                         }
                     }
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        receiveShare(intent)
+    }
+
+    private fun receiveShare(incoming: Intent) {
+        if (incoming.action != Intent.ACTION_SEND || incoming.type != "text/plain") return
+        val shared = runCatching {
+            val clip = incoming.clipData
+            val count = clip?.itemCount ?: 0
+            val attachment = count > 4 || (0 until count).any { index ->
+                val item = checkNotNull(clip).getItemAt(index)
+                item.uri != null || item.intent != null
+            }
+            if (!SharedPlaceImport.acceptsTextPayload(incoming.hasExtra(Intent.EXTRA_STREAM), count, attachment)) null
+            else incoming.getCharSequenceExtra(Intent.EXTRA_TEXT)?.takeIf { it.length <= 4_096 }?.toString()
+        }.getOrNull()
+        // Keep only the reviewed draft in memory, not the original external payload on the activity.
+        incoming.replaceExtras(null as Bundle?)
+        incoming.clipData = null
+        incoming.setDataAndType(null, null)
+        model.offerShare(shared?.let(SharedPlaceImport::parse))
     }
 
     private fun openSearch() {
@@ -119,6 +178,8 @@ internal data class DestinationUiState(
     val mode: MapsTravelMode = MapsTravelMode.Driving,
     val errorMessage: Int? = null,
     val editingRoute: Boolean = false,
+    val sharedPlace: SharedPlaceImport.Draft? = null,
+    val shareError: Int? = null,
 )
 
 internal class DestinationViewModel : ViewModel() {
@@ -130,6 +191,27 @@ internal class DestinationViewModel : ViewModel() {
     fun setMode(mode: MapsTravelMode) = mutableState.update { it.copy(mode = mode) }
 
     fun setEditingRoute(editing: Boolean) = mutableState.update { it.copy(editingRoute = editing) }
+
+    fun offerShare(draft: SharedPlaceImport.Draft?) = mutableState.update {
+        it.copy(sharedPlace = draft, shareError = if (draft == null) R.string.shared_place_invalid else null)
+    }
+
+    fun dismissShare() = mutableState.update { it.copy(sharedPlace = null, shareError = null) }
+
+    fun useSharedPlace() = mutableState.update {
+        val place = it.sharedPlace?.place ?: return@update it
+        it.copy(query = place, sharedPlace = null, shareError = null, editingRoute = false, errorMessage = null)
+    }
+
+    fun setShareLaunchResult(result: MapsLaunchResult) = mutableState.update {
+        val error = when (result) {
+            MapsLaunchResult.Opened -> null
+            MapsLaunchResult.InvalidDestination -> R.string.shared_place_invalid
+            MapsLaunchResult.RouteTooLong -> R.string.route_editor_too_long
+            MapsLaunchResult.Unavailable -> R.string.maps_unavailable
+        }
+        it.copy(sharedPlace = null, shareError = error)
+    }
 
     fun setLaunchResult(result: MapsLaunchResult, invalidMessage: Int) {
         val message = when (result) {

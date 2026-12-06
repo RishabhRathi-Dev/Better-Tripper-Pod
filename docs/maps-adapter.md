@@ -7,7 +7,7 @@ companion to the active trip, or launch navigation to a known destination from
 the companion. The companion uses Android's notification listener for guidance
 updates. See the [Kotlin implementation handoff](implementation.md) for the
 session contracts and the [feature roadmap](feature-roadmap.md#5-multiple-stops)
-for later multi-stop support.
+for explicit multi-stop continuation and remaining evidence requirements. All application features described here are present in debug and release; the debug package is used by the automated instrumentation harness only.
 
 ## Search in Google Maps
 
@@ -40,23 +40,23 @@ in Maps and explicitly attaches again after starting the new trip.
 
 ## Mirror current Maps trip
 
-Milestone 1b starts with a debug-only Compose attachment and a fake display.
+The shared Compose attachment supports a fake preview and separately armed Pod output.
 The supported profile is the Android 15, Maps `11.129.0103`, 420 dpi,
 `en-US` emulator configuration from the driving run. It uses the captured
 right and left bitmap fingerprints with a positive whole-title step distance.
-Other layouts, icons and distances produce no fake guidance. This stage
-does not connect to the Pod. Use the bench probe separately.
+Other built-in profiles require their own evidence. Unknown bitmaps may be assigned through the explicit custom-symbol review below; unreadable layouts and distances produce no guidance. Physical output requires a remembered ready Pod and its separate per-maneuver rendering confirmation.
 
-The debug attachment checks the active Maps notifications on explicit user
+The attachment checks the active Maps notifications on explicit user
 action. One navigation notification establishes the source even if its cue
 is too old or unreadable, such as on a long straight. The attachment can
 wait for that source without a display frame while it remains active. A
 complete approved cue within the 30-second freshness window is usable
 immediately. Age is based on when Android posted the notification. Delayed
-callbacks keep that age and duplicate posts cannot extend it. Clear guidance
+callbacks keep that age and duplicate posts cannot extend it. Publication age is converted to monotonic time, with a new wall-clock epoch after a phone time correction; raw `postTime` ordering never rejects a fresh turn solely because the clock moved backward. Clear guidance
 when it expires or becomes unreadable. Source loss and listener disconnect
 still use the bounded 10-second recovery window and require verified
 continuity for a replacement source.
+An older callback in the same clock epoch, or a known older publication across a clock correction, is discarded before replacing pending work or invalidating the current cue. It is distinct from a genuinely stale current publication, which must withdraw guidance. Rejected publication ages stay rejected; fixed-cue, custom-symbol, and continuation confirmations use the same source-scoped monotonic history and retain the offered review's age. Switching sources cannot renew a previously observed publication. Bounded history retains conservative exclusions rather than forgetting old evidence; see the [repeated-review policy](logic-walkthrough.md#repeated-review-cycle).
 Removal alone cannot distinguish arrival from cancellation. The preview
 keeps no trip state after process death.
 
@@ -72,11 +72,9 @@ approval on this phone. **Review supported turn** in the probe is another
 entry point. Compare the offered arrow and step distance with the Maps banner
 while parked, then confirm. The app checks the active notification again
 before storing approval. Approval applies to that arrow on the same Maps
-installation, Android build, density, and locale. An unmatched cue needs a
-redacted capture before adding a reference fixture. The review cannot assign
-a custom maneuver or establish continuity across trip replacements.
+installation, Android build, density, and locale. Fixed-fixture review remains separate from the custom-symbol editor and cannot establish continuity across trip replacements.
 
-For the later physical mirror, use these additional gates.
+For the physical mirror, use these additional gates.
 
 1. **Attach current Maps trip** checks Notification access and the connected
    listener's active snapshot for one navigation notification from Google
@@ -234,21 +232,21 @@ standard fields inspected by the probe.
 
 ## Launch Maps
 
-When the rider requests a new mirrored trip, ask the connected listener once
-whether it already sees recognized active Maps guidance. The intent has no
-documented route ID or destination callback. A reused key or a newer post cannot
-establish which destination Maps is navigating to. If the listener is
-unavailable or a route is already active, disarm any previous mirror and allow
-a Maps-only launch. The rider can end the old route before starting a new
-mirrored one or use **Attach current Maps trip** to mirror the trip already
-running.
+Search, direct navigation, ordered directions, and opening a reviewed shared
+link hand off to the installed Maps app. A successful handoff stops the previous
+Maps attachment and cancels its next-trip watcher; a failed launch leaves them
+unchanged and reports the error. Launching Maps does not start a Pod connection
+or arm physical output. After Maps starts navigation, the rider explicitly
+attaches the current trip and separately enables output on an eligible Pod.
 
-For an eligible mirrored launch, start the private `connectedDevice` foreground
-service from the visible companion activity once prerequisites are granted.
-Arm the new generation before calling `startActivity`. Allow Maps to open
-if Pod setup fails. Roll back the new mirror if launch fails. Handle
-`ActivityNotFoundException` and use a narrow Maps package query only if the UI
-needs to check availability in advance.
+The intent has no documented route ID or destination callback. A reused key or
+a newer post cannot establish which destination Maps is navigating to. The
+optional next-trip watcher is for navigation subsequently started directly in
+Maps; it is not retained across a new companion handoff.
+
+`MapsLauncher` validates and encodes the destination, restricts the intent to the
+Maps package, and handles `ActivityNotFoundException` and `SecurityException`.
+Pod setup is independent of whether the handoff succeeds.
 
 ```kotlin
 enum class MapsTravelMode(val intentValue: String) {
@@ -269,8 +267,10 @@ separator irrespective of locale. Build the intent from the user-confirmed
 destination and the fixed mode enum. Treat the destination only as an encoded
 query value. Route broad or ambiguous inputs through **Search in Google Maps**
 so the rider can confirm the desired place in Maps.
-The exported launcher ignores incoming commands, destinations, devices and other
-extras. Prefer known coordinates for the first offline test to avoid
+The exported launcher accepts only bounded `text/plain` shares for a reviewed
+draft; it ignores incoming connection commands and device parameters. Receipt
+alone cannot launch Maps, attach a trip, or enable Pod output. Prefer known
+coordinates for the first offline test to avoid
 depending on address lookup. Maps calculates the route from the phone's current
 location. Two-wheeler mode is region dependent, and choosing driving changes route
 eligibility. Keep the mode explicit and let the user resolve unavailable modes
@@ -280,27 +280,25 @@ See [Maps navigation intents](https://developer.android.com/guide/components/goo
 [Android package visibility](https://developer.android.com/training/package-visibility/use-cases),
 and [Maps two-wheeler directions](https://support.google.com/maps/answer/11473680).
 
-## Later destination entry options
+## Custom symbols and trip controls
+
+**Maps settings → Review current symbol** offers the current bounded bitmap and a positive whole-title step distance. Compare both with Maps while parked, choose one of the 32 typed maneuvers, and confirm. The app rechecks the active source, bitmap, profile, and freshness before saving. A mapping stores only the profile, normalized pixel digest and dimensions, typed maneuver, and enabled state; it does not retain the image, street name, or trip history. Up to 64 entries can be enabled, disabled, removed, or reset. Profile changes (Maps installation, Android build, locale, or density) invalidate prior mappings. Disabling or deleting an active mapping clears guidance immediately and reparses the eligible cue. Custom mapping approval does not grant fixed-fixture approval or Pod rendering approval.
+
+**Attach next Maps trip** is an explicit one-shot watcher. It requires a connected listener, Notification access, and no active navigation when armed. A newly observed navigation attaches in memory; it never starts BLE or enables physical output. Stop, listener/permission loss, disconnect, or process death cancels the watcher. Start the next trip directly in Maps: companion search/navigation handoff clears the current attachment and watcher.
+
+For stops, **Pause at this stop** clears guidance while retaining the attachment. After using Continue in Maps, **Confirm same trip continues** reviews and rechecks a fresh cue before resuming the same generation. This is the implemented fallback for the missing automatic continuity signal documented in the historical two-stop capture. Notification-key reuse alone never establishes continuity.
+
+Ongoing cue parsing runs on one background worker with at most one latest pending snapshot. Attachment generation and capture order reject obsolete results after stop, replacement, or a newer callback.
+
+## Destination entry options
 
 ### Share a place draft
 
-Google Maps lets riders share a place or pin to another app through Android.
-Test real, redacted share samples on the target Maps versions before enabling
-this option. A dedicated share-target activity can accept bounded
-`ACTION_SEND` `text/plain` from `EXTRA_TEXT` and create an editable,
-in-memory destination draft from allowlisted content with an unambiguous
-address or coordinates. Treat all payloads as untrusted, including messages
-received through the Sharesheet. Accept only verified forms and require the
-rider to confirm the destination before an explicit navigation action. Keep
-the regular launcher separate. Reject malformed input, unknown URL forms,
-attachments and route or live-location shares. Validate the entire destination
-locally. If a short link contains no usable address or coordinates, leave the
-draft empty and offer search or the active-trip attach flow. A received share
-can only prepare a draft. [Share a location in Google Maps](https://support.google.com/maps/answer/7101463?co=GENIE.Platform%3DAndroid) · [Receive shared text in Android](https://developer.android.com/develop/ui/compose/sharing/receive)
+The launcher accepts bounded `ACTION_SEND` `text/plain` shares and presents an explicit review. Plain place text, an explicit `q`, `query`, or `destination` on an allowlisted Google Maps URL, or a label accompanying a recognized link can populate an editable in-memory search draft. Viewport `/@lat,lng` coordinates are never inferred as the destination. Malformed, ambiguous, oversized, attachment, and unsupported URI payloads are rejected. Share errors appear above either the home screen or route editor; dismissing them preserves the route draft. A received share never launches navigation, arms a trip, or touches BLE. Opaque short links stay unresolved locally and offer an explicit **Open in Google Maps** handoff. No network lookup, redirects, or URI content reads are performed. Real share-format coverage still needs target-phone testing. [Share a location in Google Maps](https://support.google.com/maps/answer/7101463?co=GENIE.Platform%3DAndroid) · [Receive shared text in Android](https://developer.android.com/develop/ui/compose/sharing/receive)
 
 ### In-app place search
 
-If the release later calls for type-ahead results inside the Compose UI,
+Deferred at the user's request: no external API integration is implemented. If a future scope calls for type-ahead results inside the Compose UI,
 evaluate **Places SDK for Android Autocomplete (New)**. The service needs
 network access, a Google Cloud project with Places API (New) and billing
 enabled, and a restricted API key. Request only the place fields needed to
@@ -436,8 +434,21 @@ need their own comparisons.
 
 The debug review can recognize the exact 90 × 90 left-turn fingerprint and
 whole-title distance for parked comparison on an `en-US` phone. Recognition
-alone supplies a candidate. Confirm the arrow and distance against Maps on the
-current phone configuration before that arrow is eligible for the fake display.
+on the captured CPH2401 profile now uses the existing rider confirmation
+when the phone is on Android 14, Maps `26.48.00.1027729593`, 480 dpi and
+`en-US`, with the same icon digest and a positive whole-title distance.
+On that profile the current, fresh left cue is eligible as soon as the
+rider enables guidance and the connected Pod has a matching rendering
+confirmation. Other configurations still require local review for a
+recognized cue. An unrecognized cue needs new comparison evidence.
+
+If a turn can be seen in Maps but the Pod stays on its clock, check the
+launcher status for connection, enablement and cue eligibility. The
+**Ride diagnostics** report records bounded Maps snapshot counts, attachment
+phase, cue rejection reason, and validated image dimensions and digest.
+It also includes Pod transport and Android write-completion events. Compare
+an unsupported cue with a redacted snapshot in **Google Maps probe** while
+parked.
 
 For a parked retest, start turn-by-turn navigation and check that the current
 Maps banner shows a left turn with a positive distance. Switch to the companion
@@ -591,6 +602,7 @@ On Linux or macOS, invoke the wrapper with `bash ./gradlew`. Replace
 `emulator-5556` with your emulator's serial. The harness installs the debug
 app and its instrumentation APK. The simulation-only run steps through the
 23 checkpoints in the app without changing location or notification access.
+For live runs, the runner waits for instrumentation to start before granting Notification access; starting instrumentation restarts its target process. If an existing grant has lost its binding, the emulator-only runner rebinds that listener and restores the original grant on exit, including partial failures.
 
 The live test uses an Android 15 Google Play AVD with Google Maps
 `11.129.0103`, the `en-US` locale, and 420 dpi density. The notification arrow

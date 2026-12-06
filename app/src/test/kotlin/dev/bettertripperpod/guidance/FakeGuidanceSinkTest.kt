@@ -16,6 +16,17 @@ import org.junit.Test
 
 class FakeGuidanceSinkTest {
     @Test
+    fun previewsEveryTypedManeuverWithoutGrantingHardwareApproval() {
+        val sink = FakeGuidanceSink()
+        for (maneuver in Maneuver.entries) {
+            val guidance = Guidance(maneuver, 167)
+            sink.setGuidance(guidance)
+            assertEquals(guidance, sink.snapshot.guidance)
+            assertTrue(PodWriteGuard.allows(PodCommand.Navigation(guidance), checkNotNull(sink.snapshot.copyFrame()),
+                dev.bettertripperpod.core.protocol.PodProfile.PARKED_DISPLAY))
+        }
+    }
+    @Test
     fun replacesChangedStepDistanceAndClearsTheFrameWithoutRetainingAnOldTurn() {
         val sink = FakeGuidanceSink()
         val empty = sink.snapshot

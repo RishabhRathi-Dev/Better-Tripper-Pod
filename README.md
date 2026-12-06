@@ -1,10 +1,10 @@
 # Better Tripper Pod
 
-Better Tripper Pod is a Kotlin Android companion project for the Royal Enfield **Tripper Pod** (`RE_DISP`). The planned app lets the rider find a place in Google Maps and attach to the active trip, or launch Maps navigation to a known destination. It mirrors the current maneuver and distance to the Pod over BLE. Google Maps keeps control of the route, voice guidance, alerts, and audio output. The Tripper Dash uses a different interface and is outside this project's scope.
+Better Tripper Pod is a Kotlin Android companion project for the Royal Enfield **Tripper Pod** (`RE_DISP`). The app lets the rider find a place in Google Maps and attach to the active trip, or launch Maps navigation to a known destination. It mirrors approved maneuvers and distances to the Pod over BLE. Google Maps keeps control of the route, voice guidance, alerts, and audio output. The Tripper Dash uses a different interface and is outside this project's scope.
 
 Use **Better Tripper Pod** for the app's visible name and `betterTripperPod` for its programmatic project name. Refer to the hardware as **Tripper Pod** or **Pod**.
 
-**Status:** The preview uses Jetpack Compose and Material 3 for Maps search, direct navigation, an ordered stop editor, app appearance, and the device probes. The debug build can attach to a running Maps trip on the recorded emulator profile and mirror verified left and right turns in memory. Separate debug previews exercise the candidate Compass and symbols, display appearance, clock sync, and reconnect. Live mirroring requires target-phone and Tripper Pod validation.
+**Status:** Debug and release contain the same features: Maps search and navigation, shared-place drafts, ordered stops with explicit continuation, offline preparation, custom notification-symbol mappings, 32 typed maneuvers, GPS Compass for bag/pocket use with optional assisted magnetic calibration for a mounted phone, clock sync, connection recovery, appearance, and diagnostics. All app code and replay assets live in `app/src/main`; both variants run the same app unit tests. Live output still requires an approved Maps cue and a separate rendering confirmation for that maneuver on the selected Pod. Physical compatibility, audio, ignition, and offline behavior require target-device validation. No external API integration or API key is required; in-app Places suggestions are deferred.
 
 ## Build and test the preview
 
@@ -22,32 +22,35 @@ On Linux or macOS, run the same tasks with `bash ./gradlew`. For the device prob
 
 The [automated emulator driving test](docs/maps-adapter.md#automated-emulator-test) steps through all 23 in-app checkpoints. Its live mode compares the Maps banner and notifications with the fake display and exercises the debug attach and Stop actions.
 
-**Open Pod controls** connects the remembered Pod and sends verified day-mode
-Maps guidance. Use the bench for initial setup and **Pod connection log** to
-inspect a drop from either mode. [Parked device test instructions](docs/pod-transport.md#parked-device-test-build)
+Use **Open Pod controls → Connect to Pod** for a remembered Pod, or **Use connected Pod for navigation** after bench setup.
+Then **Attach current Maps trip → Send Maps guidance to Pod** to enable approved turns with the selected Day/Night appearance.
+Use **Ride diagnostics** to inspect connection events. [Parked device test instructions](docs/pod-transport.md#parked-device-test-build)
 
 ### GitHub Actions APKs
 
-The Android workflow checks the route fixtures, builds both app variants and the debug instrumentation APK, and verifies the release manifest. A successful `main` run uploads `debug-apk` for device testing and `unsigned-release-apk` for local signing. Find both under **Artifacts** on the workflow run. Pull requests run the build checks. [Android workflow](.github/workflows/android.yml)
+The Android workflow checks Python tools, builds both app variants and the instrumentation APK, and verifies matching feature components, permissions, and replay assets in both APKs. A successful `main` run uploads `debug-apk` for device testing and `unsigned-release-apk` for local signing. Release retains normal signing, optimization, and non-debuggable packaging; these do not remove features. Find both under **Artifacts** on the workflow run. [Android workflow](.github/workflows/android.yml)
 
 ## Roadmap and validation guides
 
-The first usable mirror targets one selected Pod and one online, single-destination Maps trip. The companion uses Jetpack Compose and Material 3 for setup, destination actions, and status. It mirrors the verified maneuver and distance, syncs the 24-hour clock on remembered setup, and recovers a dropped connection while the session is active. Keep the small arrow and bottom line blank. Later milestones add offline driving, more verified symbols, idle Compass, automatic connection, multi-stop trips, and appearance settings.
+The mirror targets one selected Pod and one explicitly attached Maps trip. It mirrors verified maneuvers and distances, syncs the local 24-hour clock, and recovers a dropped connection while the session remains eligible. Optional foreground/presence connection, idle Compass, display appearance, and diagnostics are available in both builds. The small arrow and bottom line remain blank. The roadmap separates shipped code from device evidence still needed.
 
 | Guide | What it covers |
 | --- | --- |
+| [Phone and Pod test checklist](docs/phone-pod-checklist.md) | Concise parked setup, Maps guidance, reconnect, GPS/magnetic Compass, and paired battery checks on your own devices |
 | [Feature roadmap](docs/feature-roadmap.md) | Build order and acceptance checks for Compose, Maps search and guidance, audio, Compass, clock sync, auto-connect, multi-stop trips, battery life, and themes |
 | [Kotlin implementation handoff](docs/implementation.md) | Toolchain, Compose UI, component contracts, session lifecycle, permission flow, and build order |
 | [Google Maps adapter](docs/maps-adapter.md) | Destination search and launch, active-trip attachment, notification input, and audio and offline checks |
 | [Pod BLE transport](docs/pod-transport.md) | GATT client and server, pairing, write scheduling, reconnect, native-clock recovery, and packet tests |
 | [Pod display resources](docs/pod-resources.md) | Full reference icon map, compass sectors, digits and units, day/night flags, startup screens, and evidence limits |
 | [Security and Pod safety](docs/security-and-pod-safety.md) | App trust boundaries, the command allowlist, write validation and pacing, and release checks |
+| [Logical walkthrough](docs/logic-walkthrough.md) | Maps and Pod state transitions, failure paths, regression coverage, and lint decisions |
+| [Upstream comparison](docs/upstream-comparison.md) | Exact inspiration-project revisions, adopted improvements, and implementation tradeoffs |
 
 ## Google Maps navigation and the data bridge
 
 **Search in Google Maps** opens Maps search. Pick the place and start navigation in Maps. On the recorded emulator profile, grant Notification access and tap **Attach current Maps trip** in the debug app once Maps shows a supported turn with a step distance. **Detach Maps trip** clears the preview and leaves the trip running in Maps. Maps search has no documented callback that returns the selected place to the companion. [Google Maps search intents](https://developer.android.com/guide/components/google-maps-intents#search_for_a_location) · [Google Maps adapter](docs/maps-adapter.md)
 
-The multi-stop milestone targets one attachment for the whole trip, with stops and continuation handled in Maps. The debug emulator run observed both stops and the final arrival. Maps replaced the navigation notification on each **Continue** action, so the preview still requires verified trip continuity before it can follow the new leg in the same attachment. [Multi-stop capture](docs/maps-adapter.md#two-stop-emulator-observation)
+For multiple stops, use **Pause at this stop** and then **Confirm same trip continues** after continuing in Maps. The fresh cue is reviewed before resuming the same attachment. Automatic continuity is not inferred from notification keys: the emulator reused them across different trips. An optional one-shot watcher can attach to the next navigation started directly in Maps; sending it to the Pod remains a separate action. [Multi-stop capture](docs/maps-adapter.md#two-stop-emulator-observation)
 
 For a known destination, use `ACTION_VIEW` with the documented `google.navigation:` URI and target `com.google.android.apps.maps` to request driving navigation from the phone's current location to a coordinate.
 
@@ -132,7 +135,7 @@ Distances through 999 m use raw metres and unit `01`. From 1,000 m use `floor(me
 | Straight / destination | `09` / `00` |
 | Left / right | `14` / `15` |
 
-These four icons are the initial candidates for target-Pod verification. The [display catalog](docs/pod-resources.md#navigation-icons) lists the remaining codes, including alternate roundabout families and special screens. A reference byte value is not permission to write it.
+These four baseline icons remain in the minimal codec profile. The shared app profile adds sharp/slight turns, keep/exit directions, both U-turn directions, and exits 1–9 for both roundabout directions (32 typed maneuvers total). The [display catalog](docs/pod-resources.md#navigation-icons) lists their selectors. Each maneuver needs its own parked rendering confirmation before live output; reference screens cannot grant that confirmation.
 
 This first-build codec fixture encodes left at 167 m in day mode and leaves optional fields blank. It is a synthetic byte check and requires bench validation before live use. The [transport fixtures](docs/pod-transport.md#validation) also include the upstream capture with a populated summary for reference-only codec tests.
 
@@ -147,7 +150,7 @@ Also check CRC for ASCII `123456789` (`29B1`) and the distance boundary (`03 E7 
 Start with two independent probes. A phone prototype must extract both the direction and distance **to the next maneuver** on the target Maps version, including with the screen locked. A BLE bench prototype must render known test frames on the target Pod. Combine the two only after both probes pass. Then check offline and audio alongside the combined bridge.
 
 - Keep the notification adapter, navigation session, pure Kotlin packet codec, and Android BLE transport separate. The BLE transport should use a serialized queue, coalesce redundant guidance updates, and keep handshake operations ordered. Refresh a valid screen on its own timer while the phone is locked. Expose connection and Maps guidance availability as separate statuses.
-- Start the `connectedDevice` foreground service from the visible app for the first build and use a silent status notification. Follow the [Android entry points](docs/implementation.md#android-entry-points) for the Android 12+ baseline. Maps owns location for navigation. A later Compass location source requires separate permission and lifecycle checks.
+- Start the `connectedDevice` foreground service from the visible app and use a silent status notification. Follow the [Android entry points](docs/implementation.md#android-entry-points) for the Android 12+ baseline. Maps owns navigation location; optional GPS Compass requests its own precise Location grant and foreground-service type. Calibrated mounted Compass uses local sensors instead.
 - Filter unrelated packages before reading notification content. Keep route data in memory and retain only the selected Pod identity and user preferences. Use redacted fixtures for parser tests and keep notification text, destinations, and PINs out of routine logs.
 
 | Validation | What to prove |

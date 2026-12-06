@@ -3,6 +3,7 @@ package dev.bettertripperpod.core.session
 import dev.bettertripperpod.core.protocol.PodCodec
 import dev.bettertripperpod.core.protocol.PodCommand
 import dev.bettertripperpod.core.protocol.PodWriteGuard
+import dev.bettertripperpod.core.protocol.PodProfile
 import java.time.LocalTime
 
 data class FakePodSessionState(
@@ -133,8 +134,8 @@ class FakePodSession(localTime: () -> LocalTime = { LocalTime.now() }) {
                 check(PodCodec.hasValidChecksum(frame))
                 submittedDisplayWrites++
             } else {
-                val frame = PodCodec.encode(command)
-                check(PodWriteGuard.allows(command, frame))
+                val frame = PodCodec.encode(command, PodProfile.PARKED_DISPLAY)
+                check(PodWriteGuard.allows(command, frame, PodProfile.PARKED_DISPLAY))
             }
             lastCommand = command
             submittedWrites++

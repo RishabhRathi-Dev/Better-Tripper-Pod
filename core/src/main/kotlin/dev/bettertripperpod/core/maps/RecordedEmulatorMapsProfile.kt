@@ -12,6 +12,10 @@ object RecordedEmulatorMapsProfile {
     private const val DENSITY_DPI = 420
     private const val BITMAP_EDGE = 126
     private const val PHONE_BITMAP_EDGE = 90
+    private const val PHONE_MODEL = "CPH2401"
+    private const val PHONE_ANDROID_SDK = 34
+    private const val PHONE_DENSITY_DPI = 480
+    private const val PHONE_MAPS_VERSION = "26.48.00.1027729593"
     private const val RIGHT_BITMAP = "039e11988b45ebb8b9bbb605997fedf4ceaa455d0c91a086d51623e6df8e4e4b"
     private const val LEFT_BITMAP = "c8df6b7b1c832b58abb6e18409614b1937cd147d7c509c76208803311db59eb2"
     private const val PHONE_LEFT_BITMAP = "087647aa5beb0f7f6a84a147174c6305a99444e235de7a28d08991985fdd7ad5"
@@ -22,6 +26,7 @@ object RecordedEmulatorMapsProfile {
         val densityDpi: Int,
         val locale: Locale,
         val mapsVersion: String?,
+        val model: String? = null,
     )
 
     data class Bitmap(val width: Int, val height: Int, val fingerprint: String)
@@ -29,6 +34,23 @@ object RecordedEmulatorMapsProfile {
     fun matchesDevice(device: Device): Boolean =
         device.isEmulator && device.androidSdk == ANDROID_SDK && device.densityDpi == DENSITY_DPI &&
             device.locale == Locale.US && device.mapsVersion == MAPS_VERSION
+
+    fun matchesVerifiedPhone(device: Device): Boolean =
+        !device.isEmulator && device.model == PHONE_MODEL && device.androidSdk == PHONE_ANDROID_SDK &&
+            device.densityDpi == PHONE_DENSITY_DPI && device.locale == Locale.US && device.mapsVersion == PHONE_MAPS_VERSION
+
+    /** This exact phone turn was compared with the rider's Maps banner while parked. */
+    fun readVerifiedPhoneCue(
+        device: Device,
+        isNavigation: Boolean,
+        title: String?,
+        bitmap: Bitmap?,
+    ): GuidanceReading.Available? {
+        if (!matchesVerifiedPhone(device) || bitmap != Bitmap(PHONE_BITMAP_EDGE, PHONE_BITMAP_EDGE, PHONE_LEFT_BITMAP)) {
+            return null
+        }
+        return readCandidate(isNavigation, title, device.locale, bitmap) as? GuidanceReading.Available
+    }
 
     fun read(device: Device, isNavigation: Boolean, title: String?, bitmap: Bitmap?): GuidanceReading {
         if (!matchesDevice(device)) return unavailable(GuidanceUnavailableReason.UNSUPPORTED_LAYOUT)

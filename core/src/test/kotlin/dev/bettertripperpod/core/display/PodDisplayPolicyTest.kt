@@ -60,6 +60,16 @@ class PodDisplayPolicyTest {
     }
 
     @Test
+    fun separatesMovingBearingFailureCategoriesAtTheOutputBoundaries() {
+        val sample = heading(0.0, at = 1_001)
+        assertEquals(BearingQuality.RELIABLE, sample.qualityAt(4_000))
+        assertEquals(BearingQuality.STALE, sample.qualityAt(4_001))
+        assertEquals(BearingQuality.LOW_SPEED, sample.copy(speedMetersPerSecond = 1.99).qualityAt(4_000))
+        assertEquals(BearingQuality.INACCURATE, sample.copy(accuracyDegrees = 25.01).qualityAt(4_000))
+        assertEquals(BearingQuality.INVALID, sample.copy(degrees = Double.NaN).qualityAt(4_000))
+    }
+
+    @Test
     fun prioritizesFreshTurnsAndRequiresFreshBearingAfterStopoverOrGuidanceLoss() {
         val policy = PodDisplayPolicy()
         val north = heading(0.0)

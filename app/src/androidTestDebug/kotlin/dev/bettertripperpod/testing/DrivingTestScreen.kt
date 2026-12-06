@@ -101,6 +101,14 @@ internal class DrivingTestScreen(private val context: Context, private val autom
         waitForLabel(context.getString(R.string.route_sim_finished), deadline)
     }
 
+    fun verifyDisconnectedPodReadout(): JSONObject {
+        val label = context.getString(R.string.pod_hardware_attached_needs_connection)
+        awaitNode(SystemClock.uptimeMillis() + UI_WAIT_MILLIS, label, AccessibilityNodeInfo.ACTION_SCROLL_FORWARD) {
+            label in it.labels()
+        }
+        return JSONObject().put("ok", true)
+    }
+
     private fun waitForLabel(label: String, deadline: Long) {
         awaitNode(deadline, label) { label in it.labels() }
     }

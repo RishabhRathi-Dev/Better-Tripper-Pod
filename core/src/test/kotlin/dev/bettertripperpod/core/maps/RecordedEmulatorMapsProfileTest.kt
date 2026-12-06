@@ -8,6 +8,7 @@ import java.util.Locale
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 
 class RecordedEmulatorMapsProfileTest {
     private val profile = RecordedEmulatorMapsProfile
@@ -59,6 +60,33 @@ class RecordedEmulatorMapsProfileTest {
             GuidanceReading.Unavailable(GuidanceUnavailableReason.MISSING_DISTANCE),
             profile.readCandidate(isNavigation = true, "0 m", Locale.US, fixture.bitmap),
         )
+    }
+
+    @Test
+    fun thePreviouslyVerifiedPhoneCueRequiresTheCapturedPhoneConfigurationAndExactArrow() {
+        val phone = RecordedEmulatorMapsProfile.Device(false, 34, 480, Locale.US, "26.48.00.1027729593", "CPH2401")
+        val fixture = fixtures.single { it.capture == "parked-phone-left" }
+        val emulatorLeft = fixtures.single { it.bitmap.width == 126 && it.expected.maneuver == Maneuver.LEFT }
+        assertEquals(
+            GuidanceReading.Available(fixture.expected),
+            profile.readVerifiedPhoneCue(phone, true, fixture.title, fixture.bitmap),
+        )
+        for (other in listOf(
+            phone.copy(isEmulator = true),
+            phone.copy(model = "CPH2402"),
+            phone.copy(androidSdk = 35),
+            phone.copy(densityDpi = 420),
+            phone.copy(locale = Locale.UK),
+            phone.copy(mapsVersion = "26.48.00.1027729594"),
+        )) {
+            assertNull(profile.readVerifiedPhoneCue(other, true, fixture.title, fixture.bitmap))
+        }
+        assertNull(profile.readVerifiedPhoneCue(phone, true, emulatorLeft.title, emulatorLeft.bitmap))
+        assertNull(profile.readVerifiedPhoneCue(phone, true, fixture.title, fixture.bitmap.copy(height = 89)))
+        assertNull(profile.readVerifiedPhoneCue(phone, true, fixture.title, fixture.bitmap.copy(fingerprint = "0".repeat(64))))
+        assertNull(profile.readVerifiedPhoneCue(phone, false, fixture.title, fixture.bitmap))
+        assertNull(profile.readVerifiedPhoneCue(phone, true, "0 m", fixture.bitmap))
+        assertNull(profile.readVerifiedPhoneCue(phone, true, "3.1 km · some street", fixture.bitmap))
     }
 
     @Test

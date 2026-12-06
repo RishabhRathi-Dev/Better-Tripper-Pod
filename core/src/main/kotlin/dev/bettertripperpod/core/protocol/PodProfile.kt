@@ -11,7 +11,7 @@ class PodProfile internal constructor(val pinLength: Int, private val parkedDisp
     val characteristicUuid: UUID = UUID.fromString("01FF0101-BA5E-F4EE-5CA1-EB1E5E4B1CE0")
 
     internal fun allowsDisplay(command: PodCommand.Display): Boolean = when (command) {
-        is PodCommand.Navigation -> parkedDisplay || command.appearance == PodAppearance.DAY
+        is PodCommand.Navigation -> parkedDisplay || command.guidance.maneuver.isBaseline && command.appearance == PodAppearance.DAY
         is PodCommand.Compass -> parkedDisplay
         is PodCommand.ExpandedNavigation, is PodCommand.LanePreview -> false
     }

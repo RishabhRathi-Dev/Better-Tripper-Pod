@@ -13,6 +13,10 @@ android {
         compose = true
     }
 
+    lint {
+        warningsAsErrors = true
+    }
+
     defaultConfig {
         applicationId = "dev.bettertripperpod"
         minSdk = 31

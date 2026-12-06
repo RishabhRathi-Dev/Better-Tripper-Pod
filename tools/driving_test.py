@@ -295,6 +295,8 @@ def attach_mirror(emulator, probe):
         if any(status[key] is not None for key in ("maneuver", "distanceMeters", "candidateFrame")):
             raise DrivingFailure(f"The pending Maps attachment sent a cue: {status}")
         log("PASS pending Maps attachment kept the fake display clear")
+    probe.call("verifyDisconnectedPodReadout")
+    log("PASS launcher distinguished Maps attachment from Pod output")
     return_to_maps(emulator, probe, maps_task)
     return status["generation"]
 
@@ -595,6 +597,36 @@ def cleanup(action, errors, *args):
         print(f"Cleanup failed: {error}", file=sys.stderr)
 
 
+def start_probe(emulator, stack, errors, *, notification_access):
+    """Start instrumentation before enabling a listener in the process it restarts."""
+    user = None
+    originally_allowed = False
+    if notification_access:
+        user = emulator.shell("am", "get-current-user")
+        if not user.isdecimal():
+            raise DrivingFailure("Could not identify the emulator's Android user.")
+        allowed = emulator.shell("settings", "--user", user, "get", "secure", "enabled_notification_listeners")
+        originally_allowed = LISTENER in allowed.split(":")
+
+    transcript = stack.enter_context(tempfile.TemporaryFile())
+    probe = Probe(emulator, transcript)
+    stack.callback(cleanup, probe.close, errors)
+    wait_for("test instrumentation", lambda: probe.call("status", ready=True), timeout=20)
+
+    if notification_access:
+        connected = probe.call("status")["listenerConnected"]
+        if not originally_allowed or not connected:
+            # Register restoration before a command that can change Android state and then fail.
+            restore = "allow_listener" if originally_allowed else "disallow_listener"
+            stack.callback(cleanup, emulator.shell, errors, "cmd", "notification", restore, LISTENER, user)
+            if originally_allowed:
+                # Instrumentation force-stops its target. Regrant only this emulator test listener
+                # when Android did not reconnect the already-authorized service after that restart.
+                emulator.shell("cmd", "notification", "disallow_listener", LISTENER, user)
+            emulator.shell("cmd", "notification", "allow_listener", LISTENER, user)
+    return probe, user
+
+
 def run(args):
     emulator = Emulator(args.adb, args.serial, args.verbose)
     emulator.check_target()
@@ -609,18 +641,7 @@ def run(args):
     emulator.install(args.test_apk)
     errors = []
     with ExitStack() as stack:
-        if not args.simulation_only:
-            user = emulator.shell("am", "get-current-user")
-            if not user.isdecimal():
-                raise DrivingFailure("Could not identify the emulator's Android user.")
-            allowed = emulator.shell("settings", "--user", user, "get", "secure", "enabled_notification_listeners")
-            if LISTENER not in allowed.split(":"):
-                emulator.shell("cmd", "notification", "allow_listener", LISTENER, user)
-                stack.callback(cleanup, emulator.shell, errors, "cmd", "notification", "disallow_listener", LISTENER, user)
-        transcript = stack.enter_context(tempfile.TemporaryFile())
-        probe = Probe(emulator, transcript)
-        stack.callback(cleanup, probe.close, errors)
-        wait_for("test instrumentation", lambda: probe.call("status", ready=True), timeout=20)
+        probe, user = start_probe(emulator, stack, errors, notification_access=not args.simulation_only)
         if not (args.profile or args.offline_start):
             require_simulation(probe)
         if not args.simulation_only:

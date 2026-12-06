@@ -13,6 +13,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.core.content.edit
 import dev.bettertripperpod.R
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -90,7 +91,10 @@ internal object AppAppearancePreferences {
     fun save(context: Context, appearance: AppAppearance) {
         val previous = observe(context).value
         if (previous == appearance) return
-        preferences.edit().putString(MODE, appearance.mode.id).putString(PALETTE, appearance.theme.id).apply()
+        preferences.edit {
+            putString(MODE, appearance.mode.id)
+            putString(PALETTE, appearance.theme.id)
+        }
         settings.value = appearance
         if (previous.mode != appearance.mode) {
             context.getSystemService(UiModeManager::class.java)?.setApplicationNightMode(appearance.mode.platformMode)

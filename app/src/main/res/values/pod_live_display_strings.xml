@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pod_live_display_heading">Pod display</string>
+    <string name="pod_live_display_day">Day</string>
+    <string name="pod_live_display_night">Night</string>
+    <string name="pod_live_display_by_time">By local time</string>
+    <string name="pod_live_display_time_description">Uses Day from 06:00 to 18:00 and Night from 18:00 to 06:00, in your phone’s time zone.</string>
+    <string name="pod_live_display_appearance_scope">Applies to navigation and Compass. The Pod controls its native clock appearance.</string>
+    <string name="pod_live_display_parked_check">Open parked display check</string>
+    <string name="pod_live_display_parked_check_heading">Parked display check</string>
+    <string name="pod_live_display_parked_check_help">While parked, compare the same left-at-167 m screen in Day and Night. Each sample stops refreshing after six seconds.</string>
+    <string name="pod_live_display_parked_day">Test Day</string>
+    <string name="pod_live_display_parked_night">Test Night</string>
+    <string name="pod_live_display_parked_showing_day">Showing the Day reference sample</string>
+    <string name="pod_live_display_parked_showing_night">Showing the Night reference sample</string>
+    <string name="pod_live_display_show_compass">Show Compass when idle</string>
+    <string name="pod_live_display_compass_description">For a phone in a bag or pocket, GPS provides direction of travel regardless of which way the phone points. No mount calibration is used. Allow precise Location and start here with the Pod ready; it can continue while locked for this connection. Compass needs reliable movement and returns to the clock when stopped or GPS is unreliable. Select this mode before removing the phone from its mount.</string>
+    <string name="pod_live_display_grant_location">Allow precise location for Compass</string>
+    <string name="pod_live_display_compass_notification_help">Grant Notification access above so the app can check that Maps is idle.</string>
+    <string name="pod_live_display_compass_inactive">Open these controls with the Pod ready to start Compass.</string>
+    <string name="pod_live_display_compass_waiting_link">Compass is waiting for the Pod connection.</string>
+    <string name="pod_live_display_compass_waiting_maps">Compass is paused until Maps is idle.</string>
+    <string name="pod_live_display_compass_waiting_course">Compass is waiting for accurate GPS direction while moving.</string>
+    <string name="pod_live_display_compass_course_available">Reliable GPS direction is available.</string>
+    <string name="pod_live_display_compass_location_unavailable">Compass location is unavailable. Turn on phone Location and try again here.</string>
+    <string name="pod_live_display_compass_retry">Retry Compass</string>
+</resources>
