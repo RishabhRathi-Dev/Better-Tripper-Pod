@@ -42,11 +42,6 @@ internal object TargetMapsApproval {
             .putBoolean(current.guidance.maneuver.name, true).commit()
     }
 
-    fun hasAnyApproval(context: Context): Boolean {
-        val approved = approvedPreferences(context) ?: return false
-        return Maneuver.entries.any { approved.getBoolean(it.name, false) }
-    }
-
     fun allows(context: Context, maneuver: Maneuver): Boolean =
         approvedPreferences(context)?.getBoolean(maneuver.name, false) == true
 

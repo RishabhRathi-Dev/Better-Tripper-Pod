@@ -59,6 +59,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import dev.bettertripperpod.ble.PodBenchTransport
@@ -99,9 +100,10 @@ class PodBenchActivity : ComponentActivity() {
         }
         transport.refresh()
         setContent {
+            val hardware by PodHardwareService.state.collectAsStateWithLifecycle()
             AppTheme {
                 AppScreen(title = stringResource(R.string.pod_probe_title), onBack = ::finish) {
-                    benchState?.let { BenchControls(it) }
+                    benchState?.let { BenchControls(it, hardware.benchAvailable) }
                 }
             }
         }
@@ -155,8 +157,19 @@ class PodBenchActivity : ComponentActivity() {
         selectedBasicSample = null
     }
 
+    private fun switchToPodControls() {
+        if (!PodHardwareService.useConnectedBench(this)) {
+            Toast.makeText(this, R.string.pod_bench_switch_unavailable, Toast.LENGTH_SHORT).show()
+            return
+        }
+        startActivity(Intent(this, PodHardwareActivity::class.java).addFlags(
+            Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP,
+        ))
+        finish()
+    }
+
     @Composable
-    private fun BenchControls(state: PodBenchTransport.State) {
+    private fun BenchControls(state: PodBenchTransport.State, navigationAvailable: Boolean) {
         val stopped = state.phase == Phase.IDLE || state.phase == Phase.ERROR
         val mapsOwnsLink = !stopped && state.mode == Mode.MIRROR
         Surface(
@@ -205,6 +218,12 @@ class PodBenchActivity : ComponentActivity() {
         }
         Text(stringResource(R.string.pod_bench_instructions), style = MaterialTheme.typography.bodyMedium)
         if (state.phase == Phase.READY) Text(stringResource(R.string.pod_bench_sample_behavior), style = MaterialTheme.typography.bodyMedium)
+        if (navigationAvailable && hasNearbyAccess) {
+            Button(onClick = ::switchToPodControls, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.pod_hardware_use_connected))
+            }
+            Text(stringResource(R.string.pod_bench_keep_link), style = MaterialTheme.typography.bodyMedium)
+        }
         if (!hasNearbyAccess) {
             Button(
                 onClick = { requestNearbyAccess.launch(PodBenchTransport.BLE_PERMISSIONS) },

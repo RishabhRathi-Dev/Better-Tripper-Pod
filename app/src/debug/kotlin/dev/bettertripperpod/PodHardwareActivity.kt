@@ -67,6 +67,7 @@ class PodHardwareActivity : ComponentActivity() {
             val maps by MapsAttachment.state.collectAsStateWithLifecycle()
             AppTheme {
                 AppScreen(title = stringResource(R.string.pod_hardware_title), onBack = ::finish) {
+                    val tripGeneration = maps.generation
                     val link = hardware.link
                     val ready = hardware.active && link?.phase == PodBenchTransport.Phase.READY
                     val phase = if (hardware.active) link?.phase else bench?.phase
@@ -131,12 +132,15 @@ class PodHardwareActivity : ComponentActivity() {
                     if (hardware.mirrorArmed) {
                         Text(stringResource(R.string.pod_hardware_guidance_on))
                         HardwareButton(R.string.pod_hardware_pause) { PodHardwareService.pause(this@PodHardwareActivity) }
-                    } else if (ready && maps.guidance != null) {
+                    } else if (ready && verified && nearby && tripGeneration != null) {
                         Button(
-                            onClick = { PodHardwareService.arm(this@PodHardwareActivity) },
+                            onClick = { PodHardwareService.arm(tripGeneration) },
                             modifier = Modifier.fillMaxWidth(),
                         ) { Text(stringResource(R.string.pod_hardware_arm)) }
                     }
+
+                    HorizontalDivider()
+                    PodDisplayControls(ready = ready, mapsAttached = tripGeneration != null || hardware.mirrorArmed)
 
                     if (verified) {
                         HorizontalDivider()

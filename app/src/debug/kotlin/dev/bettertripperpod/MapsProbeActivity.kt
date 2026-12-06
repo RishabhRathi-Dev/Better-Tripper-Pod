@@ -166,7 +166,7 @@ class MapsProbeActivity : ComponentActivity() {
 }
 
 @Composable
-private fun PhoneTurnDialog(review: TargetMapsApproval.Review, onClose: () -> Unit, onConfirm: () -> Unit) {
+internal fun PhoneTurnDialog(review: TargetMapsApproval.Review, onClose: () -> Unit, onConfirm: () -> Unit) {
     val guidance = review.guidance
     AlertDialog(
         onDismissRequest = onClose,

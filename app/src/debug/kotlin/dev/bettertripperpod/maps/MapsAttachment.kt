@@ -1,5 +1,6 @@
 package dev.bettertripperpod.maps
 
+import android.app.Notification
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
@@ -24,45 +25,47 @@ internal object MapsAttachment {
     private val session = MapsTripSession(maxGuidanceAgeMillis = GUIDANCE_AGE_MILLIS)
     private val mutableState = MutableStateFlow(session.state)
     val state = mutableState.asStateFlow()
+    private val mutableIdleCompassAllowed = MutableStateFlow(false)
+    val idleCompassAllowed = mutableIdleCompassAllowed.asStateFlow()
     val fakeDisplay = FakeGuidanceSink()
 
     private val deadline = Runnable { refresh() }
     private val inspect = Runnable { inspectPending() }
     private var listener: MapsNotificationListener? = null
     private var appContext: Context? = null
+    private var compassContext: Context? = null
     private var sourceKey: String? = null
     private var captureOrder = 0L
     private var latestPostTime = 0L
     private var nextParseAt = 0L
     private var pending: Post? = null
 
-    fun attach(context: Context) {
+    fun attach(context: Context): TargetMapsApproval.Review? {
         refresh()
-        if (session.state.generation != null) return
+        if (session.state.generation != null) return null
         val app = context.applicationContext
         val now = SystemClock.elapsedRealtime()
         val attachedListener = listener?.takeIf { MapsProbe.hasNotificationAccess(app) }
         val snapshot = attachedListener?.activeMapsNotifications(MAX_SNAPSHOT_NOTIFICATIONS + 1)
-        val candidates = when {
+        val navigation = when {
             snapshot == null -> null
-            snapshot.size > MAX_SNAPSHOT_NOTIFICATIONS -> snapshot.take(2).map(::unreadableCandidate)
+            snapshot.size > MAX_SNAPSHOT_NOTIFICATIONS -> snapshot.take(2)
             else -> snapshot.filter { EmulatorMapsProfile.isNavigation(it.notification) }
-                .let { navigation ->
-                    if (navigation.size != 1 || !hasRecognizedProfile(app)) {
-                        navigation.map(::unreadableCandidate)
-                    } else {
-                        navigation.map { notification -> readCandidate(app, notification, now) }
-                    }
-                }
+        }
+        val candidates = navigation?.map { notification ->
+            if (navigation.size == 1) readCandidate(app, notification, now) else unreadableCandidate(notification)
         }
         val generation = session.attach(candidates, SystemClock.elapsedRealtime())
         if (generation != null) {
             appContext = app
             sourceKey = checkNotNull(candidates).single().sourceKey
-            latestPostTime = checkNotNull(snapshot).first { it.key == sourceKey }.postTime
+            latestPostTime = checkNotNull(navigation).single().postTime
             nextParseAt = 0L
         }
         refresh()
+        return if (session.state.unavailableReason == GuidanceUnavailableReason.PHONE_APPROVAL_REQUIRED) {
+            navigation?.singleOrNull()?.let { TargetMapsApproval.review(app, it) }
+        } else null
     }
 
     fun stop() {
@@ -80,8 +83,25 @@ internal object MapsAttachment {
     }
 
     fun confirmPhoneTurn(context: Context, offered: TargetMapsApproval.Review): Boolean {
+        refresh()
         val current = currentTurnForReview(context) ?: return false
-        return TargetMapsApproval.confirm(context, current, offered)
+        val generation = session.state.generation
+        if (generation != null && (sourceKey != current.source || current.postedAt < latestPostTime)) return false
+        if (!TargetMapsApproval.confirm(context, current, offered)) return false
+        if (generation != null) {
+            val now = SystemClock.elapsedRealtime()
+            val observedAt = observedAt(now, System.currentTimeMillis() - current.postedAt)
+            if (observedAt != null) {
+                latestPostTime = current.postedAt
+                clearPending()
+                session.update(
+                    generation, ++captureOrder, current.source, GuidanceReading.Available(current.guidance),
+                    now, now, observedAtMillis = observedAt,
+                )
+                refresh()
+            }
+        }
+        return true
     }
 
     fun refresh() {
@@ -94,11 +114,13 @@ internal object MapsAttachment {
     fun listenerConnected(service: MapsNotificationListener) {
         listener?.takeIf { it !== service }?.let(::listenerDisconnected)
         listener = service
+        refreshCompassEligibility()
     }
 
     fun listenerDisconnected(service: MapsNotificationListener) {
         if (listener !== service) return
         listener = null
+        mutableIdleCompassAllowed.value = false
         sourceKey = null
         clearPending()
         session.state.generation?.let {
@@ -108,7 +130,19 @@ internal object MapsAttachment {
     }
 
     fun posted(service: MapsNotificationListener, notification: StatusBarNotification) {
-        if (listener !== service || sourceKey != notification.key || notification.postTime <= latestPostTime) return
+        if (listener !== service) return
+        if (compassContext != null) {
+            if (notification.notification.mightBeActiveNavigation()) {
+                mutableIdleCompassAllowed.value = false
+            } else if (!mutableIdleCompassAllowed.value) {
+                refreshCompassEligibility()
+            }
+        }
+        if (sourceKey != notification.key || notification.postTime <= latestPostTime) return
+        if (!EmulatorMapsProfile.isNavigation(notification.notification)) {
+            removed(service, notification.key)
+            return
+        }
         val generation = session.state.generation ?: return
         val now = SystemClock.elapsedRealtime()
         val wallAge = System.currentTimeMillis() - notification.postTime
@@ -120,7 +154,12 @@ internal object MapsAttachment {
     }
 
     fun removed(service: MapsNotificationListener, key: String) {
-        if (listener !== service || sourceKey != key) return
+        if (listener !== service) return
+        if (compassContext != null) {
+            // Android's active list can still include the removal during the callback.
+            main.post { refreshCompassEligibility() }
+        }
+        if (sourceKey != key) return
         sourceKey = null
         clearPending()
         session.state.generation?.let {
@@ -129,6 +168,22 @@ internal object MapsAttachment {
         refresh()
     }
 
+    fun watchIdleCompass(context: Context, enabled: Boolean) {
+        compassContext = context.applicationContext.takeIf { enabled }
+        refreshCompassEligibility()
+    }
+
+    private fun refreshCompassEligibility() {
+        val context = compassContext
+        val snapshot = listener?.takeIf { context != null && MapsProbe.hasNotificationAccess(context) }
+            ?.activeMapsNotifications(MAX_SNAPSHOT_NOTIFICATIONS + 1)
+        mutableIdleCompassAllowed.value = snapshot != null && snapshot.size <= MAX_SNAPSHOT_NOTIFICATIONS &&
+            snapshot.none { it.notification.mightBeActiveNavigation() }
+    }
+
+    private fun Notification.mightBeActiveNavigation(): Boolean =
+        EmulatorMapsProfile.isNavigation(this) || flags and Notification.FLAG_ONGOING_EVENT != 0
+
     private fun inspectPending() {
         val post = pending ?: return
         pending = null
@@ -136,9 +191,7 @@ internal object MapsAttachment {
         val app = appContext ?: return
         if (post.generation != session.state.generation) return
         nextParseAt = SystemClock.elapsedRealtime() + MIN_PARSE_INTERVAL_MILLIS
-        val observedAt = (post.receivedAt - post.wallAge).takeIf {
-            post.wallAge in 0 until GUIDANCE_AGE_MILLIS && it >= 0
-        }
+        val observedAt = observedAt(post.receivedAt, post.wallAge)
         val reading = when {
             observedAt == null ->
                 GuidanceReading.Unavailable(GuidanceUnavailableReason.STALE)
@@ -179,26 +232,28 @@ internal object MapsAttachment {
     private fun readCandidate(context: Context, notification: StatusBarNotification, now: Long): MapsTripCandidate {
         if (notification.key.length !in 1..MAX_KEY_LENGTH) return unreadableCandidate(notification)
         val age = System.currentTimeMillis() - notification.postTime
-        val receivedAt = (now - age).takeIf { age in 0 until GUIDANCE_AGE_MILLIS && it >= 0 }
+        val receivedAt = observedAt(now, age)
+        val reading = read(context, notification).let {
+            if (receivedAt == null && it is GuidanceReading.Unavailable &&
+                it.reason == GuidanceUnavailableReason.PHONE_APPROVAL_REQUIRED
+            ) {
+                GuidanceReading.Unavailable(GuidanceUnavailableReason.STALE)
+            } else it
+        }
         return MapsTripCandidate(
             notification.key,
-            read(context, notification),
+            reading,
             receivedAt,
         )
     }
 
-    private fun hasRecognizedProfile(context: Context): Boolean = EmulatorMapsProfile.matchesDevice(context) ||
-        TargetMapsApproval.hasAnyApproval(context)
-
     private fun read(context: Context, notification: StatusBarNotification): GuidanceReading {
         if (EmulatorMapsProfile.matchesDevice(context)) return EmulatorMapsProfile.read(context, notification.notification)
-        if (TargetMapsApproval.hasAnyApproval(context)) {
-            val reading = EmulatorMapsProfile.read(context, notification.notification, phoneCandidate = true)
-            if (reading is GuidanceReading.Available && TargetMapsApproval.allows(context, reading.guidance.maneuver)) {
-                return reading
-            }
+        val reading = EmulatorMapsProfile.read(context, notification.notification, phoneCandidate = true)
+        if (reading is GuidanceReading.Available && !TargetMapsApproval.allows(context, reading.guidance.maneuver)) {
+            return GuidanceReading.Unavailable(GuidanceUnavailableReason.PHONE_APPROVAL_REQUIRED)
         }
-        return GuidanceReading.Unavailable(GuidanceUnavailableReason.UNSUPPORTED_LAYOUT)
+        return reading
     }
 
     private fun unreadableCandidate(notification: StatusBarNotification): MapsTripCandidate =
@@ -207,6 +262,9 @@ internal object MapsAttachment {
             GuidanceReading.Unavailable(GuidanceUnavailableReason.UNSUPPORTED_LAYOUT),
             null,
         )
+
+    private fun observedAt(receipt: Long, wallAge: Long): Long? =
+        (receipt - wallAge).takeIf { wallAge in 0 until GUIDANCE_AGE_MILLIS && it >= 0 }
 
     private data class Post(
         val generation: Long,

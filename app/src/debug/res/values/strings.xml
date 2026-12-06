@@ -48,10 +48,16 @@
     <string name="guidance_access_required">Grant Notification access to read the current Maps turn.</string>
     <string name="guidance_idle">Start navigation in Maps, then attach here while parked.</string>
     <string name="guidance_listener_unavailable">Waiting for Android to connect the Maps listener. Try again shortly.</string>
-    <string name="guidance_no_active_trip">Start turn-by-turn navigation in Google Maps and try again.</string>
+    <string name="guidance_no_active_trip">No Maps navigation notification detected. Start turn-by-turn navigation and check that its directions appear in your notifications.</string>
     <string name="guidance_ambiguous">More than one Maps guidance source is active. Check the trip in Maps and try again.</string>
     <string name="guidance_unreadable">This Maps notification has no supported turn and distance.</string>
+    <string name="guidance_unknown_maneuver">This Maps arrow needs verification. Inspect the active notification while parked.</string>
+    <string name="guidance_unreadable_distance">Waiting for a readable next-turn distance from Maps.</string>
+    <string name="guidance_phone_review_required">Review a matching arrow and next-turn distance from Maps while parked.</string>
+    <string name="guidance_phone_review_stale">The last Maps turn is too old to review. Try Attach once Maps updates the next turn.</string>
     <string name="guidance_waiting">Waiting for a fresh turn from Maps.</string>
+    <string name="guidance_attached_waiting">Maps trip attached. Waiting for a current, supported turn.</string>
+    <string name="guidance_attached_review_required">Maps trip attached. Review the current turn while parked to approve it.</string>
     <string name="guidance_source_lost">Maps guidance disappeared. Guidance is paused.</string>
     <string name="guidance_stale">The last Maps turn expired. Waiting for a fresh update.</string>
     <string name="guidance_recovering">The current turn is unreadable. Waiting for Maps guidance.</string>

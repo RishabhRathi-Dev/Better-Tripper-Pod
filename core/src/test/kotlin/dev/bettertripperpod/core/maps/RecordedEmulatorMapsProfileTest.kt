@@ -50,6 +50,15 @@ class RecordedEmulatorMapsProfileTest {
             GuidanceReading.Unavailable(GuidanceUnavailableReason.UNKNOWN_MANEUVER),
             profile.readCandidate(isNavigation = true, fixture.title, Locale.US, wrongSize),
         )
+        val differentArrow = fixture.bitmap.copy(fingerprint = "0".repeat(64))
+        assertEquals(
+            GuidanceReading.Unavailable(GuidanceUnavailableReason.UNKNOWN_MANEUVER),
+            profile.readCandidate(isNavigation = true, fixture.title, Locale.US, differentArrow),
+        )
+        assertEquals(
+            GuidanceReading.Unavailable(GuidanceUnavailableReason.MISSING_DISTANCE),
+            profile.readCandidate(isNavigation = true, "0 m", Locale.US, fixture.bitmap),
+        )
     }
 
     @Test

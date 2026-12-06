@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pod_live_display_heading">Pod display</string>
+    <string name="pod_live_display_day">Day</string>
+    <string name="pod_live_display_night">Night</string>
+    <string name="pod_live_display_by_time">By local time</string>
+    <string name="pod_live_display_time_description">Uses Day from 06:00 to 18:00 and Night from 18:00 to 06:00, in your phone’s time zone.</string>
+    <string name="pod_live_display_show_compass">Show Compass when idle</string>
+    <string name="pod_live_display_compass_description">Uses your direction of travel while these controls are open and Maps is idle. The native clock is used when a reliable direction is unavailable.</string>
+    <string name="pod_live_display_grant_location">Allow precise location for Compass</string>
+    <string name="pod_live_display_compass_notification_help">Grant Notification access above so the app can check that Maps is idle.</string>
+</resources>

@@ -72,7 +72,7 @@ class MapsTripSession(
     private var nextGeneration = 0L
     private var source: ArmedSource? = null
 
-    /** Candidates are recognized navigation notifications for the current user and Maps profile. */
+    /** Candidates identify active navigation sources independently of readable guidance. */
     fun attach(candidates: List<MapsTripCandidate>?, nowMillis: Long): Long? {
         if (source != null) return null
         val failure = when {
@@ -87,25 +87,23 @@ class MapsTripSession(
         }
 
         val candidate = checkNotNull(candidates).single()
-        val guidance = when (val reading = candidate.reading) {
-            is GuidanceReading.Available -> reading.guidance
-            is GuidanceReading.Unavailable -> {
-                clear(MapsTripPhase.UNREADABLE_SOURCE, reading.reason)
-                return null
-            }
+        if (candidate.sourceKey.isBlank() || candidate.sourceKey.length > 512) {
+            clear(MapsTripPhase.UNREADABLE_SOURCE, GuidanceUnavailableReason.UNSUPPORTED_LAYOUT)
+            return null
         }
 
         val generation = ++nextGeneration
         source = ArmedSource(candidate.sourceKey, nowMillis, candidate.tripToken)
         val receivedAtMillis = candidate.receivedAtMillis
-        state = if (receivedAtMillis != null && isFresh(receivedAtMillis, nowMillis)) {
-            guiding(generation, guidance, receivedAtMillis)
-        } else {
-            MapsTripState(
-                phase = MapsTripPhase.WAITING_FOR_FRESH_GUIDANCE,
-                generation = generation,
-                deadlineMillis = deadlineAfter(nowMillis, maxGuidanceAgeMillis),
-            )
+        when (val reading = candidate.reading) {
+            is GuidanceReading.Available -> {
+                if (receivedAtMillis != null && isFresh(receivedAtMillis, nowMillis)) {
+                    state = guiding(generation, reading.guidance, receivedAtMillis)
+                } else {
+                    waitForGuidance(generation, GuidanceUnavailableReason.STALE)
+                }
+            }
+            is GuidanceReading.Unavailable -> waitForGuidance(generation, reading.reason)
         }
         return generation
     }
@@ -198,13 +196,21 @@ class MapsTripSession(
         armed.continuationAfterMillis = null
         armed.lastObservedAtMillis = maxOf(armed.lastObservedAtMillis, observedAtMillis)
         when (reading) {
-            is GuidanceReading.Unavailable -> recover(generation, reading.reason, receivedAtMillis)
+            is GuidanceReading.Unavailable -> {
+                if (state.phase == MapsTripPhase.WAITING_FOR_FRESH_GUIDANCE ||
+                    state.phase == MapsTripPhase.GUIDING && reading.reason != GuidanceUnavailableReason.REROUTING &&
+                    reading.reason != GuidanceUnavailableReason.SOURCE_LOST
+                ) {
+                    waitForGuidance(generation, reading.reason)
+                } else {
+                    recover(generation, reading.reason, receivedAtMillis)
+                }
+            }
             is GuidanceReading.Available -> {
                 if (fresh) {
                     state = guiding(generation, reading.guidance, observedAtMillis)
-                } else {
-                    val expiredAtMillis = deadlineAfter(observedAtMillis, maxGuidanceAgeMillis)
-                    recover(generation, GuidanceUnavailableReason.STALE, expiredAtMillis)
+                } else if (state.phase != MapsTripPhase.RECOVERING) {
+                    waitForGuidance(generation, GuidanceUnavailableReason.STALE)
                 }
             }
         }
@@ -249,8 +255,8 @@ class MapsTripSession(
         val deadlineMillis = state.deadlineMillis ?: return
         if (nowMillis < deadlineMillis) return
         if (state.phase == MapsTripPhase.GUIDING) {
-            recover(checkNotNull(state.generation), GuidanceUnavailableReason.STALE, deadlineMillis)
-            if (nowMillis < checkNotNull(state.deadlineMillis)) return
+            waitForGuidance(checkNotNull(state.generation), GuidanceUnavailableReason.STALE)
+            return
         }
         clear(MapsTripPhase.REATTACH_REQUIRED, state.unavailableReason)
     }
@@ -285,6 +291,14 @@ class MapsTripSession(
             guidance = guidance,
             deadlineMillis = deadlineAfter(receivedAtMillis, maxGuidanceAgeMillis),
         )
+
+    private fun waitForGuidance(generation: Long, reason: GuidanceUnavailableReason) {
+        state = MapsTripState(
+            phase = MapsTripPhase.WAITING_FOR_FRESH_GUIDANCE,
+            generation = generation,
+            unavailableReason = reason,
+        )
+    }
 
     private fun recover(generation: Long, reason: GuidanceUnavailableReason, lostAtMillis: Long) {
         val previousDeadline = state.deadlineMillis.takeIf { state.phase == MapsTripPhase.RECOVERING }

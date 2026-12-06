@@ -68,7 +68,15 @@ session.
 
 Expand a device profile only after reviewing the exact fields, adding positive and rejection fixtures, and observing the behavior on the target Pod. Evidence for one available icon does not extend to other icons or to both icon slots. Additional symbols require verified Maps signals and Pod renderings. A numbered roundabout also needs a known direction family and an exit from 1 to 9. Unknown or conflicting values cannot become a different maneuver. Radar, experimental screens, and populated optional fields remain disabled until their individual sources and layouts are verified.
 
-Treat live compass as a separate typed operation with its own frame template and profile capability, although it shares `10 11` with navigation. It can send only on a ready connection with an enabled idle compass and a fresh, trustworthy heading. Pending navigation, unreadable guidance, rerouting, or a stopover during a route do not qualify as idle. Suspend compass when navigation is armed, and stop refreshing it when heading quality fails. A location-based compass needs separate user consent, permission review, a supported service start path, and tests of transitions and the clock fallback. Live manual or time-change clock sync also requires phase validation before enabling it.
+In the parked debug profile, live Compass is a separate typed operation with
+its own frame template and profile capability. A write requires a ready
+remembered connection, visible Pod controls, explicit opt-in, precise
+Location permission, verified Maps idle state, and a fresh moving GPS course.
+Pending navigation, unreadable guidance, rerouting, and stopovers suppress
+Compass. Leaving controls or losing bearing eligibility clears the request.
+There is no background location capture. The live profile authorizes the
+day/night appearance byte for eligible baseline navigation and Compass only.
+Live manual or time-change clock sync requires separate phase validation.
 
 ## Keep traffic and recovery bounded
 

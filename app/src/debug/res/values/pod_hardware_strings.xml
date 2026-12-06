@@ -15,6 +15,7 @@
     <string name="pod_hardware_connect">Connect to Pod</string>
     <string name="pod_hardware_use_connected">Use connected Pod for navigation</string>
     <string name="pod_hardware_arm">Send Maps guidance to Pod</string>
+    <string name="pod_hardware_arm_unavailable">Connect your Pod, grant Notification access, and attach a Maps trip to enable Pod guidance.</string>
     <string name="pod_hardware_pause">Stop Pod guidance</string>
     <string name="pod_hardware_stop">Stop Pod connection</string>
     <string name="pod_hardware_running">Pod connection session active.</string>

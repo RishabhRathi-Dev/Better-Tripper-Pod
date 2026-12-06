@@ -4,6 +4,7 @@ import dev.bettertripperpod.core.model.Guidance
 import dev.bettertripperpod.core.protocol.CompassSector
 import dev.bettertripperpod.core.protocol.PodAppearance
 import dev.bettertripperpod.core.protocol.PodCommand
+import java.time.LocalTime
 import kotlin.math.abs
 
 sealed interface DisplayRoute {
@@ -31,12 +32,14 @@ sealed interface PodDisplayState {
 enum class PodAppearancePreference {
     FOLLOW_APP,
     DAY,
-    NIGHT;
+    NIGHT,
+    BY_LOCAL_TIME;
 
-    fun resolve(appDark: Boolean): PodAppearance = when (this) {
+    fun resolve(appDark: Boolean, localTime: LocalTime = LocalTime.now()): PodAppearance = when (this) {
         FOLLOW_APP -> if (appDark) PodAppearance.NIGHT else PodAppearance.DAY
         DAY -> PodAppearance.DAY
         NIGHT -> PodAppearance.NIGHT
+        BY_LOCAL_TIME -> if (localTime.hour in 6 until 18) PodAppearance.DAY else PodAppearance.NIGHT
     }
 }
 

@@ -78,6 +78,11 @@ class DrivingTestInstrumentation : Instrumentation() {
                 "attachTrip" -> inspectScreen(result) { it.changeMirror(R.string.mirror_maps_trip) }
                 "stopMirroring" -> inspectScreen(result) { it.changeMirror(R.string.stop_mirroring) }
                 "mirror" -> reply(result, mirror())
+                "watchCompassIdle" -> {
+                    MapsAttachment.watchIdleCompass(targetContext, true)
+                    reply(result, success())
+                }
+                "compassIdle" -> reply(result, success().put("idle", MapsAttachment.idleCompassAllowed.value))
                 "simulation" -> {
                     startSimulation()
                     reply(result, status())
@@ -203,6 +208,7 @@ class DrivingTestInstrumentation : Instrumentation() {
         registered = false
         handler.removeCallbacks(stopRunner)
         targetContext.unregisterReceiver(commands)
+        MapsAttachment.watchIdleCompass(targetContext, false)
         MapsAttachment.stop()
         MapsProbe.stop()
         uiWorker.shutdownNow()

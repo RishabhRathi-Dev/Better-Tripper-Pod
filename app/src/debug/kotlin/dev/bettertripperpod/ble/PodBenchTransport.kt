@@ -27,6 +27,10 @@ import android.os.SystemClock
 import android.util.AtomicFile
 import dev.bettertripperpod.ble.PodBenchWriteScope.Completion
 import dev.bettertripperpod.ble.PodBenchWriteScope.Submission
+import dev.bettertripperpod.core.display.DisplayRoute
+import dev.bettertripperpod.core.display.MovingBearing
+import dev.bettertripperpod.core.display.PodDisplayPolicy
+import dev.bettertripperpod.core.display.PodDisplayState
 import dev.bettertripperpod.core.model.Guidance
 import dev.bettertripperpod.core.model.Maneuver
 import dev.bettertripperpod.core.protocol.PodCodec
@@ -96,6 +100,9 @@ internal class PodBenchTransport(
         val benchDisplay = PodBenchDisplay()
         val referenceClock = PodBenchReferenceClock()
         val mirrorRefresh = PodDisplayRefresh()
+        var compassPolicy = PodDisplayPolicy()
+        var compassBearing: MovingBearing? = null
+        var compassAllowed: (() -> Boolean)? = null
         var receiverWrites = 0
         var readyConfirmed = false
         var readyAt: Long? = null
@@ -104,7 +111,7 @@ internal class PodBenchTransport(
     }
 
     private enum class Write {
-        SHOW_PIN, PIN, RESUME, CLOCK, FIRST_PING, SECOND_PING, IDLE_PING, SAMPLE, REFERENCE_SCREEN, REFERENCE_CLOCK, MIRROR;
+        SHOW_PIN, PIN, RESUME, CLOCK, FIRST_PING, SECOND_PING, IDLE_PING, SAMPLE, REFERENCE_SCREEN, REFERENCE_CLOCK, MIRROR, COMPASS;
 
         val category: PodWriteCategory
             get() = when (this) {
@@ -112,6 +119,7 @@ internal class PodBenchTransport(
                 SAMPLE, REFERENCE_SCREEN -> PodWriteCategory.TEST_DISPLAY
                 REFERENCE_CLOCK -> PodWriteCategory.TEST_CLOCK
                 MIRROR -> PodWriteCategory.MAPS_DISPLAY
+                COMPASS -> PodWriteCategory.COMPASS_DISPLAY
                 else -> PodWriteCategory.SETUP
             }
     }
@@ -119,7 +127,8 @@ internal class PodBenchTransport(
     private val app = context.applicationContext
     private val main = Handler(Looper.getMainLooper())
     private val manager = app.getSystemService(BluetoothManager::class.java)
-    private val profile = PodProfile.INITIAL
+    private val profile = PodProfile.PARKED_DISPLAY
+    private val displayPreferences = PodDisplayPreferences(app)
     private val rememberedFile = AtomicFile(File(app.noBackupFilesDir, "bench-pod"))
     private var rememberedAddress: String? = readRememberedAddress()
     private var mode = Mode.BENCH
@@ -275,6 +284,9 @@ internal class PodBenchTransport(
     private fun handoff(active: Link, nextMode: Mode) {
         // Keep the GATT generation and any already-submitted operation in the same write scope.
         // No operation from the former display owner can be selected after this point.
+        active.compassBearing = null
+        active.compassAllowed = null
+        active.compassPolicy = PodDisplayPolicy()
         mode = nextMode
         trace(PodTransportEvent.MODE_HANDOFF, active = active)
         setPhase(Phase.READY)
@@ -290,6 +302,16 @@ internal class PodBenchTransport(
             if (changed) active.mirrorRefresh.reset()
             drive(active)
         }
+    }
+
+    fun setForegroundCompass(sessionGeneration: Long, bearing: MovingBearing?, stillAllowed: () -> Boolean) {
+        if (mirror?.generation != sessionGeneration) return
+        val active = link?.takeIf { it.phase == Phase.READY } ?: return
+        if (bearing != null && bearing.observedAtMillis < (active.readyAt ?: return)) return
+        active.compassBearing = bearing
+        active.compassAllowed = stillAllowed.takeIf { bearing != null }
+        if (bearing == null) active.compassPolicy = PodDisplayPolicy()
+        drive(active)
     }
 
     private fun startScan(expected: PodMirrorWriteState? = null, benchPeer: String? = null) {
@@ -718,7 +740,7 @@ internal class PodBenchTransport(
                     publish()
                 }
             }
-            Write.IDLE_PING, Write.REFERENCE_SCREEN, Write.REFERENCE_CLOCK, Write.MIRROR -> Unit
+            Write.IDLE_PING, Write.REFERENCE_SCREEN, Write.REFERENCE_CLOCK, Write.MIRROR, Write.COMPASS -> Unit
         }
     }
 
@@ -762,6 +784,7 @@ internal class PodBenchTransport(
                 }
                 active.referenceClock.requested && referenceClockEligible(active, time) -> Write.REFERENCE_CLOCK to 0L
                 mode == Mode.MIRROR && mirrorNavigationAt(active, time) != null -> Write.MIRROR to active.mirrorRefresh.dueAt
+                idleCompassAt(active, time) != null -> Write.COMPASS to active.mirrorRefresh.dueAt
                 else -> idlePing
             }
             else -> null
@@ -772,6 +795,19 @@ internal class PodBenchTransport(
         val hadDisplay = session.displayDeadline != null
         session.navigationAt(time).also { traceMirrorWithdrawal(active, hadDisplay, session) }
     }
+
+    private fun idleCompassAt(active: Link, time: Long): PodCommand.Compass? {
+        if (mode != Mode.MIRROR || active.compassAllowed?.invoke() != true ||
+            active.device.address != mirror?.peer || !active.remembered || !active.readyConfirmed
+        ) return null
+        val state = active.compassPolicy.select(
+            ready = true, route = DisplayRoute.Idle, compassEnabled = true, locationAuthorized = true,
+            bearing = active.compassBearing, appearance = currentAppearance(), nowMillis = time,
+        ) as? PodDisplayState.Active
+        return state?.command as? PodCommand.Compass
+    }
+
+    private fun currentAppearance() = displayPreferences.appearance.resolve(appDark = false)
 
     private fun traceMirrorWithdrawal(active: Link, hadDisplay: Boolean, session: PodMirrorWriteState) {
         if (hadDisplay && session.displayDeadline == null && active.phase == Phase.READY) {
@@ -796,7 +832,7 @@ internal class PodBenchTransport(
         val (eligibleOperation, dueAt) = nextWrite(active, time) ?: return fail("GATT phase has no eligible write")
         if (eligibleOperation != operation &&
             (operation == Write.MIRROR || operation == Write.SAMPLE || operation == Write.REFERENCE_SCREEN ||
-                operation == Write.REFERENCE_CLOCK)
+                operation == Write.REFERENCE_CLOCK || operation == Write.COMPASS)
         ) return drive(active)
         if (link !== active || leaseOwner !== this || (mode == Mode.BENCH && !visible && active.phase != Phase.READY && heldPeer == null) ||
             availabilityError() != null ||
@@ -816,7 +852,7 @@ internal class PodBenchTransport(
         if (mode == Mode.MIRROR && (!active.remembered || active.device.address != mirror?.peer ||
             operation == Write.SHOW_PIN || operation == Write.PIN || operation == Write.SAMPLE ||
             operation == Write.REFERENCE_SCREEN || operation == Write.REFERENCE_CLOCK ||
-            (operation == Write.MIRROR && !active.readyConfirmed))
+            ((operation == Write.MIRROR || operation == Write.COMPASS) && !active.readyConfirmed))
         ) return fail("GATT write blocked by the mirror phase guard")
 
         val reference = if (operation == Write.REFERENCE_SCREEN) active.benchDisplay.command ?: return drive(active) else null
@@ -828,7 +864,8 @@ internal class PodBenchTransport(
             Write.FIRST_PING, Write.SECOND_PING, Write.IDLE_PING -> PodCommand.KeepAlive
             Write.SAMPLE -> active.benchDisplay.command ?: return drive(active)
             Write.REFERENCE_SCREEN -> checkNotNull(reference)
-            Write.MIRROR -> PodCommand.Navigation(mirrorNavigationAt(active, time) ?: return drive(active))
+            Write.MIRROR -> PodCommand.Navigation(mirrorNavigationAt(active, time) ?: return drive(active), currentAppearance())
+            Write.COMPASS -> idleCompassAt(active, time) ?: return drive(active)
         }
         active.pendingPin = null
         val frame = try {
@@ -844,7 +881,7 @@ internal class PodBenchTransport(
                     active.referenceClock.consume()
                 }
                 if (operation == Write.REFERENCE_CLOCK) active.referenceClock.consume()
-                if (operation == Write.MIRROR) {
+                if (operation == Write.MIRROR || operation == Write.COMPASS) {
                     active.mirrorRefresh.submitted(time)
                     active.referenceClock.consume()
                 }
@@ -854,6 +891,7 @@ internal class PodBenchTransport(
                 active.writes.submit(operation, command, frame, time, dueAt, stillEligible = {
                     when (operation) {
                         Write.MIRROR -> command is PodCommand.Navigation && mirrorNavigationAt(active, now()) == command.guidance
+                        Write.COMPASS -> idleCompassAt(active, now()) == command
                         Write.REFERENCE_CLOCK -> active.referenceClock.requested && referenceClockEligible(active, now()) && availabilityError() == null
                         else -> true
                     }

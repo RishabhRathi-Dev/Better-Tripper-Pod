@@ -53,7 +53,7 @@ class PodCodecTest {
     }
 
     @Test
-    fun compassPreviewMatchesTheReferenceHardwareFixtureButIsIneligibleForPhysicalWrites() {
+    fun compassPreviewMatchesTheReferenceHardwareFixtureAndRequiresTheParkedProfile() {
         val compass = PodCommand.Compass(CompassSector.SOUTHEAST, PodAppearance.NIGHT)
         assertContentEquals(
             "10 11 41 00 00 00 01 FF 00 00 00 FF FF FF 70 00 00 00 CE D1".hexBytes(),
@@ -71,6 +71,12 @@ class PodCodecTest {
         val frame = PodCodec.encodeDisplayPreview(compass)
         assertFailsWith<IllegalArgumentException> { PodCodec.encode(compass) }
         assertFalse(PodWriteGuard.allows(compass, frame))
+        val parked = PodProfile.PARKED_DISPLAY
+        assertContentEquals(frame, PodCodec.encode(compass, parked))
+        assertTrue(PodWriteGuard.allows(compass, frame, parked))
+        val inconsistent = frame.copyOf().apply { this[14] = 0x10 }
+        repairChecksum(inconsistent)
+        assertFalse(PodWriteGuard.allows(compass, inconsistent, parked))
     }
 
     @Test
@@ -86,6 +92,8 @@ class PodCodecTest {
         assertFailsWith<IllegalArgumentException> { PodCodec.encode(night) }
         assertFalse(PodWriteGuard.allows(night, nightFrame))
         assertFalse(PodWriteGuard.allows(day, nightFrame))
+        assertTrue(PodWriteGuard.allows(night, nightFrame, PodProfile.PARKED_DISPLAY))
+        assertFalse(PodWriteGuard.allows(day, nightFrame, PodProfile.PARKED_DISPLAY))
     }
 
     @Test
@@ -103,6 +111,7 @@ class PodCodecTest {
             repairChecksum(expected)
             assertContentEquals(expected, frame)
             assertFalse(PodWriteGuard.allows(command, frame))
+            assertFalse(PodWriteGuard.allows(command, frame, PodProfile.PARKED_DISPLAY))
         }
         assertFailsWith<IllegalArgumentException> {
             ExpandedManeuver.NumberedRoundabout(ExpandedManeuver.RoundaboutDirection.CLOCKWISE, 0)

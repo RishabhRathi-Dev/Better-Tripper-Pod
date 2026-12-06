@@ -42,6 +42,7 @@ internal enum class PodWriteCategory(val label: String) {
     TEST_DISPLAY("test display"),
     TEST_CLOCK("test clock"),
     MAPS_DISPLAY("Maps display"),
+    COMPASS_DISPLAY("Compass display"),
 }
 
 internal data class PodWriteAge(val category: PodWriteCategory, val millisAgo: Long) {
@@ -62,7 +63,9 @@ internal class PodWriteHistory {
     fun confirmed(category: PodWriteCategory, atMillis: Long) {
         val write = Confirmed(category, atMillis)
         latest = write
-        if (category == PodWriteCategory.TEST_DISPLAY || category == PodWriteCategory.MAPS_DISPLAY) {
+        if (category == PodWriteCategory.TEST_DISPLAY || category == PodWriteCategory.MAPS_DISPLAY ||
+            category == PodWriteCategory.COMPASS_DISPLAY
+        ) {
             latestDisplay = write
         }
     }

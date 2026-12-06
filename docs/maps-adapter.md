@@ -47,14 +47,16 @@ right and left bitmap fingerprints with a positive whole-title step distance.
 Other layouts, icons and distances produce no fake guidance. This stage
 does not connect to the Pod. Use the bench probe separately.
 
-The debug attachment checks one recognized active snapshot on explicit user
-action. A readable snapshot outside the freshness limit waits for a fresh
-post from the selected source. Use a provisional 30-second freshness limit
-and 10-second recovery window. Age is based on when Android posted the
-notification. Delayed callbacks keep that age and duplicate posts cannot
-extend it. Remove guidance immediately on unreadable
-updates, source loss or listener disconnect. Without verified continuity
-after removal or disconnect, wait for recovery expiry or a new rider attach.
+The debug attachment checks the active Maps notifications on explicit user
+action. One navigation notification establishes the source even if its cue
+is too old or unreadable, such as on a long straight. The attachment can
+wait for that source without a display frame while it remains active. A
+complete approved cue within the 30-second freshness window is usable
+immediately. Age is based on when Android posted the notification. Delayed
+callbacks keep that age and duplicate posts cannot extend it. Clear guidance
+when it expires or becomes unreadable. Source loss and listener disconnect
+still use the bounded 10-second recovery window and require verified
+continuity for a replacement source.
 Removal alone cannot distinguish arrival from cancellation. The preview
 keeps no trip state after process death.
 
@@ -64,37 +66,30 @@ snapshot from the visible probe. The result opens in a dialog. Compare it with t
 shown in Maps at capture time. The probe reports snapshots separately from
 live post counts and marks notifications that changed during inspection.
 
-For the parked hardware build, **Review supported turn** checks a fresh phone
-notification against the existing reference arrow fixtures and the supported
-step-distance field. Compare the offered arrow and distance with the Maps
-banner before confirming. Approval applies to that arrow on the same Maps
-installation, Android build, density, and locale. An unmatched cue still
-needs a redacted capture before adding a reference fixture. The review cannot
-assign a custom maneuver or establish continuity across trip replacements.
+For the parked hardware build, **Attach current Maps trip** offers a review
+when the current notification matches a supported turn that still needs
+approval on this phone. **Review supported turn** in the probe is another
+entry point. Compare the offered arrow and step distance with the Maps banner
+while parked, then confirm. The app checks the active notification again
+before storing approval. Approval applies to that arrow on the same Maps
+installation, Android build, density, and locale. An unmatched cue needs a
+redacted capture before adding a reference fixture. The review cannot assign
+a custom maneuver or establish continuity across trip replacements.
 
 For the later physical mirror, use these additional gates.
 
-1. On the rider's explicit attach action in the visible companion, check
-   Notification access, listener connection, and Pod prerequisites. Ask the
-   connected listener once for `getActiveNotifications()`. Filter for the
-   Google Maps package, current profile, and a verified navigation layout
-   before accepting a complete current maneuver and step distance. The same
-   action works for a trip started directly in Maps.
-2. If there is exactly one eligible active guidance source and the companion
-   is still visible, arm a fresh local mirror generation and start the private
-   `connectedDevice` foreground service. Associate the current snapshot and
-   subsequent notification updates with that generation. Reject a snapshot
-   superseded by a newer post, removal or listener disconnect while the attach
-   is pending. Apply the same freshness and write checks as a directly launched
-   trip. If the active snapshot's freshness is uncertain, wait for a fresh
-   valid update before writing guidance. A successful attach identifies the
-   current guidance source. The destination and route identity remain with Maps.
-3. If Maps is showing search results or a route preview, ask the rider to
-   start navigation in Maps. If the source is ambiguous, unreadable or the
-   listener is unavailable, report the reason and leave the mirror disarmed.
-   End the mirror at verified route end or on **Detach Maps trip**. A different
-   trip requires a fresh user action. Stop mirroring leaves Maps navigation and
-   audio running.
+1. **Attach current Maps trip** checks Notification access and the connected
+   listener's active snapshot for one navigation notification from Google
+   Maps in the current user profile. The same action works for a trip
+   started directly in Maps. Report a missing or ambiguous source or an
+   unavailable listener before creating an attachment.
+2. With the remembered Pod ready, **Send Maps guidance to Pod** can arm the
+   attached trip while it waits for a usable cue. Every display write still
+   needs a fresh approved maneuver and step distance. A fresh phone cue
+   requiring approval can be reviewed from the existing attachment.
+3. End the mirror at verified route end or on **Detach Maps trip**. A different
+   trip requires a fresh user action. Stop mirroring leaves Maps navigation
+   and audio running.
 
 Once armed, the listener can detect and process eligible guidance updates as
 they arrive. It sends typed maneuver and distance events into the session.
@@ -444,6 +439,18 @@ whole-title distance for parked comparison on an `en-US` phone. Recognition
 alone supplies a candidate. Confirm the arrow and distance against Maps on the
 current phone configuration before that arrow is eligible for the fake display.
 
+For a parked retest, start turn-by-turn navigation and check that the current
+Maps banner shows a left turn with a positive distance. Switch to the companion
+and tap **Attach current Maps trip**. If offered a review, compare the arrow
+and distance with Maps before confirming. The Pod write path still requires
+the separate **Send Maps guidance to Pod** action and a bench-confirmed arrow.
+If the attempt reports an unsupported arrow or layout, open **Google Maps
+probe**, start the probe, then select **Inspect active Maps notifications**.
+Record the redacted snapshot's category, icon dimensions and digest, the
+title-field distance, and the matching arrow and step distance visible in Maps.
+Omit street and destination names, coordinates, notification keys, and device
+identifiers. A bench rendering check alone does not identify a Maps cue.
+
 ### Simulated driving check
 
 The scripted route runs the same `MapsTripSession` reducer as attachment.
@@ -624,6 +631,18 @@ display agreed on the 483 m left turn, including the independently encoded
 candidate frame. The run also verified arrival, a separate trip requiring
 attachment, rerouting, explicit Stop while Maps continued, and cancellation
 after reattachment. Physical Pod rendering still requires the parked check.
+
+The follow-up emulator replay passed both routes and all 23 simulation
+checkpoints. In the same run, the active Maps notification suppressed idle
+Compass before attachment, and Compass became eligible again after the
+arrival card was dismissed. The emulator's Maps profile does not supply
+physical-phone evidence for the inline turn confirmation.
+
+The long-straight regression attaches to the existing navigation notification
+at departure. In the emulator the initial cue left the fake display clear.
+The same attachment then accepted the 30 m right turn, followed by the 483 m
+left turn with the screen off. Reducer tests cover a wait beyond the
+freshness window and withdrawal when the tracked notification is removed.
 
 ## Input boundaries
 

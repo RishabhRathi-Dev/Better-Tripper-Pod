@@ -23,6 +23,7 @@ enum class GuidanceUnavailableReason {
     MISSING_DISTANCE,
     INVALID_DISTANCE,
     UNSUPPORTED_LAYOUT,
+    PHONE_APPROVAL_REQUIRED,
     REROUTING,
     SOURCE_LOST,
     STALE,

@@ -14,6 +14,7 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -37,6 +38,7 @@ import dev.bettertripperpod.core.model.GuidanceUnavailableReason
 import dev.bettertripperpod.core.model.Maneuver
 import dev.bettertripperpod.maps.MapsAttachment
 import dev.bettertripperpod.maps.MapsProbe
+import dev.bettertripperpod.maps.TargetMapsApproval
 
 @Composable
 internal fun VariantGuidance(activity: Activity) {
@@ -77,6 +79,8 @@ internal fun MapsTripControls(activity: Activity, showAction: Boolean = true) {
     val state by MapsAttachment.state.collectAsStateWithLifecycle()
     var hasAccess by remember { mutableStateOf(MapsProbe.hasNotificationAccess(activity)) }
     var settingsUnavailable by remember { mutableStateOf(false) }
+    var review by remember { mutableStateOf<TargetMapsApproval.Review?>(null) }
+    var reviewChanged by remember { mutableStateOf(false) }
     LifecycleResumeEffect(activity) {
         MapsAttachment.refresh()
         hasAccess = MapsProbe.hasNotificationAccess(activity)
@@ -91,6 +95,8 @@ internal fun MapsTripControls(activity: Activity, showAction: Boolean = true) {
             unavailable = when {
                 settingsUnavailable -> stringResource(R.string.maps_settings_unavailable)
                 !hasAccess -> stringResource(R.string.guidance_access_required)
+                reviewChanged && state.unavailableReason == GuidanceUnavailableReason.PHONE_APPROVAL_REQUIRED ->
+                    stringResource(R.string.maps_phone_review_changed)
                 else -> guidanceStatus(state)
             },
         )
@@ -98,6 +104,7 @@ internal fun MapsTripControls(activity: Activity, showAction: Boolean = true) {
             modifier = Modifier.fillMaxWidth(),
             onClick = {
                 hasAccess = MapsProbe.hasNotificationAccess(activity)
+                reviewChanged = false
                 when {
                     !hasAccess -> try {
                         activity.startActivity(MapsProbe.notificationAccessIntent())
@@ -106,7 +113,7 @@ internal fun MapsTripControls(activity: Activity, showAction: Boolean = true) {
                         settingsUnavailable = true
                     }
                     state.generation != null -> MapsAttachment.stop()
-                    else -> MapsAttachment.attach(activity)
+                    else -> review = MapsAttachment.attach(activity)
                 }
             },
         ) {
@@ -115,6 +122,33 @@ internal fun MapsTripControls(activity: Activity, showAction: Boolean = true) {
                 state.generation != null -> R.string.stop_mirroring
                 else -> R.string.mirror_maps_trip
             }))
+        }
+        if (hasAccess && state.generation != null &&
+            state.unavailableReason == GuidanceUnavailableReason.PHONE_APPROVAL_REQUIRED
+        ) {
+            TextButton(onClick = {
+                review = MapsAttachment.currentTurnForReview(activity)
+                reviewChanged = review == null
+            }) { Text(stringResource(R.string.maps_phone_review)) }
+        }
+        if (showAction && hasAccess && state.phase == MapsTripPhase.UNREADABLE_SOURCE &&
+            state.unavailableReason != GuidanceUnavailableReason.PHONE_APPROVAL_REQUIRED &&
+            state.unavailableReason != GuidanceUnavailableReason.STALE
+        ) {
+            TextButton(onClick = {
+                activity.startActivity(Intent(activity, MapsProbeActivity::class.java))
+            }) { Text(stringResource(R.string.route_gps_open_probe)) }
+        }
+    }
+    review?.let { offered ->
+        PhoneTurnDialog(offered, onClose = { review = null }) {
+            review = null
+            if (MapsAttachment.confirmPhoneTurn(activity, offered)) {
+                reviewChanged = false
+                if (MapsAttachment.state.value.generation == null) review = MapsAttachment.attach(activity)
+            } else {
+                reviewChanged = true
+            }
         }
     }
 }
@@ -128,10 +162,21 @@ private fun guidanceStatus(state: MapsTripState): String {
         MapsTripPhase.LISTENER_UNAVAILABLE -> R.string.guidance_listener_unavailable
         MapsTripPhase.NO_ACTIVE_TRIP -> R.string.guidance_no_active_trip
         MapsTripPhase.AMBIGUOUS_SOURCE -> R.string.guidance_ambiguous
-        MapsTripPhase.UNREADABLE_SOURCE -> R.string.guidance_unreadable
-        MapsTripPhase.WAITING_FOR_FRESH_GUIDANCE -> R.string.guidance_waiting
+        MapsTripPhase.UNREADABLE_SOURCE -> when (state.unavailableReason) {
+            GuidanceUnavailableReason.PHONE_APPROVAL_REQUIRED -> R.string.guidance_phone_review_required
+            GuidanceUnavailableReason.STALE -> R.string.guidance_phone_review_stale
+            GuidanceUnavailableReason.UNKNOWN_MANEUVER -> R.string.guidance_unknown_maneuver
+            GuidanceUnavailableReason.MISSING_DISTANCE, GuidanceUnavailableReason.INVALID_DISTANCE ->
+                R.string.guidance_unreadable_distance
+            else -> R.string.guidance_unreadable
+        }
+        MapsTripPhase.WAITING_FOR_FRESH_GUIDANCE -> when (state.unavailableReason) {
+            GuidanceUnavailableReason.PHONE_APPROVAL_REQUIRED -> R.string.guidance_attached_review_required
+            else -> R.string.guidance_attached_waiting
+        }
         MapsTripPhase.GUIDING -> R.string.guidance_waiting
         MapsTripPhase.RECOVERING -> when (state.unavailableReason) {
+            GuidanceUnavailableReason.PHONE_APPROVAL_REQUIRED -> R.string.guidance_attached_review_required
             GuidanceUnavailableReason.SOURCE_LOST -> R.string.guidance_source_lost
             GuidanceUnavailableReason.STALE -> R.string.guidance_stale
             else -> R.string.guidance_recovering

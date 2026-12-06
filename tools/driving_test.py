@@ -291,6 +291,10 @@ def attach_mirror(emulator, probe):
         status = wait_for("a new explicit Maps attachment", attached, timeout=10)
     except DrivingFailure as error:
         raise DrivingFailure(f"{error} Last mirror state: {latest}") from error
+    if status["phase"] == "WAITING_FOR_FRESH_GUIDANCE":
+        if any(status[key] is not None for key in ("maneuver", "distanceMeters", "candidateFrame")):
+            raise DrivingFailure(f"The pending Maps attachment sent a cue: {status}")
+        log("PASS pending Maps attachment kept the fake display clear")
     return_to_maps(emulator, probe, maps_task)
     return status["generation"]
 
@@ -342,12 +346,16 @@ def begin_trip(emulator, probe, route, *, destination=None, wait_for_notificatio
 
 def run_maps(emulator, probe):
     direct = load_route("direct")
+    probe.call("watchCompassIdle")
+    wait_for("Maps idle to permit Compass", lambda: probe.call("compassIdle")["idle"])
     log("Starting the direct trip")
     begin_trip(emulator, probe, direct)
-    emulator.drive(direct, 0, 65, hold=8)
-    require_turn(probe, "Lawton turn before attachment", {"lawton"}, "right", 15, 90)
+    wait_for("active Maps to suppress Compass before attachment", lambda: not probe.call("compassIdle")["idle"])
+    log("PASS active Maps suppressed idle Compass before attachment")
     generation = attach_mirror(emulator, probe)
-    require_turn(probe, "attached Lawton turn", {"lawton"}, "right", 15, 90, generation)
+    log("PASS attached to the existing Maps notification before departure")
+    emulator.drive(direct, 0, 65, hold=8)
+    require_turn(probe, "Lawton turn on the departure attachment", {"lawton"}, "right", 15, 90, generation)
 
     before = probe.call("status")
     before_sleep = probe.call("mirror")
@@ -381,6 +389,8 @@ def run_maps(emulator, probe):
     probe.call("finishArrival")
     require_card_removal(probe, "Maps card removal after closing the arrival screen", removals)
     previous = require_cleared_mirror(probe, "guidance cleared after Maps card removal", "REATTACH_REQUIRED")
+    wait_for("Maps ending to restore idle Compass eligibility", lambda: probe.call("compassIdle")["idle"])
+    log("PASS Maps ending restored idle Compass eligibility")
 
     detour = load_route("reroute")
     log("Starting a separate trip for rerouting and cancellation")

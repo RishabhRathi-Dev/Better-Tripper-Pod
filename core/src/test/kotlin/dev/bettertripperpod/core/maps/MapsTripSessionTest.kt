@@ -18,16 +18,16 @@ class MapsTripSessionTest {
     private val rerouting = GuidanceReading.Unavailable(GuidanceUnavailableReason.REROUTING)
 
     @Test
-    fun attachRequiresExactlyOneReadableActiveNotification() {
+    fun attachRequiresExactlyOneActiveSourceWithAValidKey() {
         assertNull(session.attach(null, 100))
         assertPhase(MapsTripPhase.LISTENER_UNAVAILABLE)
         assertNull(session.attach(emptyList(), 100))
         assertPhase(MapsTripPhase.NO_ACTIVE_TRIP)
         assertNull(session.attach(listOf(candidate(), MapsTripCandidate("other", rerouting, 99)), 100))
         assertPhase(MapsTripPhase.AMBIGUOUS_SOURCE)
-        assertNull(session.attach(listOf(MapsTripCandidate("maps", rerouting, 99)), 100))
+        assertNull(session.attach(listOf(MapsTripCandidate("", rerouting, 99)), 100))
         assertPhase(MapsTripPhase.UNREADABLE_SOURCE)
-        assertEquals(GuidanceUnavailableReason.REROUTING, session.state.unavailableReason)
+        assertEquals(GuidanceUnavailableReason.UNSUPPORTED_LAYOUT, session.state.unavailableReason)
         assertNull(session.state.generation)
     }
 
@@ -35,7 +35,7 @@ class MapsTripSessionTest {
     fun uncertainOrOldSnapshotWaitsForFreshGuidanceCapturedAfterAttachment() {
         val generation = attach(candidate(receivedAtMillis = null))
         assertPhase(MapsTripPhase.WAITING_FOR_FRESH_GUIDANCE)
-        assertEquals(130L, session.state.deadlineMillis)
+        assertNull(session.state.deadlineMillis)
         session.update(generation, 1, "maps", left, receivedAtMillis = 99, nowMillis = 101)
         assertPhase(MapsTripPhase.WAITING_FOR_FRESH_GUIDANCE)
         session.update(generation, 2, "maps", left, receivedAtMillis = 102, nowMillis = 103)
@@ -45,10 +45,44 @@ class MapsTripSessionTest {
         assertEquals(135L, session.state.deadlineMillis)
 
         session.stop()
-        attach(candidate(receivedAtMillis = 70))
+        val oldGeneration = attach(candidate(receivedAtMillis = 70))
         assertPhase(MapsTripPhase.WAITING_FOR_FRESH_GUIDANCE)
-        session.advanceTime(130)
+        session.advanceTime(1_000)
+        assertPhase(MapsTripPhase.WAITING_FOR_FRESH_GUIDANCE)
+        assertEquals(oldGeneration, session.state.generation)
+        session.update(oldGeneration, 3, "maps", left, receivedAtMillis = 1_001, nowMillis = 1_001)
+        assertPhase(MapsTripPhase.GUIDING, left.guidance)
+    }
+
+    @Test
+    fun unreadableOngoingNotificationKeepsItsAttachmentUntilAFreshUpdateOrRemoval() {
+        val unknown = GuidanceReading.Unavailable(GuidanceUnavailableReason.UNKNOWN_MANEUVER)
+        val generation = attach(MapsTripCandidate("maps", unknown, receivedAtMillis = 99))
+        assertPhase(MapsTripPhase.WAITING_FOR_FRESH_GUIDANCE)
+        assertEquals(GuidanceUnavailableReason.UNKNOWN_MANEUVER, session.state.unavailableReason)
+        session.update(generation, 1, "maps", unknown, 500, 500)
+        session.update(generation, 2, "other", left, 501, 501)
+        session.update(generation, 3, "maps", left, 502, 502, observedAtMillis = 450)
+        assertPhase(MapsTripPhase.WAITING_FOR_FRESH_GUIDANCE)
+        assertNull(session.state.deadlineMillis)
+        session.remove(generation, 4, "maps", 600)
+        session.update(generation, 5, "maps", left, 601, 601)
+        assertPhase(MapsTripPhase.RECOVERING)
+        session.advanceTime(610)
         assertPhase(MapsTripPhase.REATTACH_REQUIRED)
+    }
+
+    @Test
+    fun approvalOfTheCurrentCueUsesItsOriginalAgeOnTheSameAttachment() {
+        val review = GuidanceReading.Unavailable(GuidanceUnavailableReason.PHONE_APPROVAL_REQUIRED)
+        val generation = attach(candidate(receivedAtMillis = 95).copy(reading = review))
+        assertPhase(MapsTripPhase.WAITING_FOR_FRESH_GUIDANCE)
+        session.update(generation, 1, "maps", left, 103, 103, observedAtMillis = 95)
+        assertPhase(MapsTripPhase.GUIDING, left.guidance)
+        assertEquals(generation, session.state.generation)
+        assertEquals(125L, session.state.deadlineMillis)
+        session.advanceTime(125)
+        assertPhase(MapsTripPhase.WAITING_FOR_FRESH_GUIDANCE)
     }
 
     @Test
@@ -73,12 +107,15 @@ class MapsTripSessionTest {
         session.advanceTime(128)
         assertPhase(MapsTripPhase.GUIDING, left.guidance)
         session.advanceTime(132)
-        assertPhase(MapsTripPhase.RECOVERING)
+        assertPhase(MapsTripPhase.WAITING_FOR_FRESH_GUIDANCE)
         assertEquals(GuidanceUnavailableReason.STALE, session.state.unavailableReason)
-        assertEquals(139L, session.state.deadlineMillis)
-        session.update(generation, 1, "maps", rerouting, receivedAtMillis = 133, nowMillis = 134)
-        assertEquals(139L, session.state.deadlineMillis)
-        session.update(generation, 2, "maps", right, receivedAtMillis = 138, nowMillis = 139)
+        assertNull(session.state.deadlineMillis)
+        session.update(generation, 1, "maps", right, receivedAtMillis = 300, nowMillis = 300)
+        assertPhase(MapsTripPhase.GUIDING, right.guidance)
+        session.update(generation, 2, "maps", rerouting, receivedAtMillis = 303, nowMillis = 303)
+        session.update(generation, 3, "maps", rerouting, receivedAtMillis = 306, nowMillis = 306)
+        assertEquals(313L, session.state.deadlineMillis)
+        session.update(generation, 4, "maps", right, receivedAtMillis = 312, nowMillis = 313)
         assertPhase(MapsTripPhase.REATTACH_REQUIRED)
         assertNull(session.state.generation)
     }
@@ -107,7 +144,7 @@ class MapsTripSessionTest {
         assertPhase(MapsTripPhase.GUIDING, right.guidance)
         assertEquals(132L, session.state.deadlineMillis)
         session.advanceTime(132)
-        assertPhase(MapsTripPhase.RECOVERING)
+        assertPhase(MapsTripPhase.WAITING_FOR_FRESH_GUIDANCE)
     }
 
     @Test

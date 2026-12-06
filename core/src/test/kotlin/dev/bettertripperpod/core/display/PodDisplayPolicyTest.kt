@@ -5,6 +5,7 @@ import dev.bettertripperpod.core.model.Maneuver
 import dev.bettertripperpod.core.protocol.CompassSector
 import dev.bettertripperpod.core.protocol.PodAppearance
 import dev.bettertripperpod.core.protocol.PodCommand
+import java.time.LocalTime
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -92,6 +93,16 @@ class PodDisplayPolicyTest {
             PodDisplayState.Active(PodCommand.Navigation(turn, night)),
             policy.display(null, DisplayRoute.Navigating(turn, 4_000), appearance = night),
         )
+    }
+
+    @Test
+    fun timeBasedAppearanceUsesTheLocalDayAndNightBoundaries() {
+        val byTime = PodAppearancePreference.BY_LOCAL_TIME
+        assertEquals(PodAppearance.NIGHT, byTime.resolve(false, LocalTime.of(5, 59)))
+        assertEquals(PodAppearance.DAY, byTime.resolve(true, LocalTime.of(6, 0)))
+        assertEquals(PodAppearance.DAY, byTime.resolve(true, LocalTime.of(17, 59)))
+        assertEquals(PodAppearance.NIGHT, byTime.resolve(false, LocalTime.of(18, 0)))
+        assertEquals(PodAppearance.NIGHT, byTime.resolve(false, LocalTime.MIDNIGHT))
     }
 
     private fun display(
