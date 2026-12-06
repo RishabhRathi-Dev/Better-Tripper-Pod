@@ -11,6 +11,11 @@ features before emulator testing, with physical-device work later. Read the
 They supersede the old migration status and order below. The navigation-data
 notice remains unaccepted; this is not permission to dismiss it.
 
+The next session should start with the [main-arrow ride log](maps-phone-ride-log-2026-12-06.md)
+and the [shared symbol recognition action item](maps-full-integration.md#recognize-known-maps-symbols-automatically).
+Use the same Maps recognizer for the main and following arrows. Keep physical
+rendering approval separate for each slot on the selected Pod.
+
 **Earlier continuation update:** [new rootless prototype work](rootless-integrated-prototype.md)
 records the official-Play-services control, embedded consumer/UI build, new tests,
 and the user's decision to leave the navigation-data notice pending. The inventory

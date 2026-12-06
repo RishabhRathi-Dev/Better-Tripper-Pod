@@ -333,6 +333,17 @@ missing or incorrect main arrow from an arrow that briefly appeared and then
 vanished. On resumption, establish which happened and correlate the first
 withdrawal with the Maps source state. Keep stale and invalid cues blocked.
 
+### Recognize known Maps symbols automatically
+
+Use one recognizer for both the main and following maneuvers from the pinned Maps
+build. Recognize supported cues from the verified drawable, mirror flag and
+semantic fields without requiring the rider to encounter and save each one.
+Keep manual review for unknown or ambiguous symbols. Test that identical cues
+have the same meaning in both slots, that an unknown following cue leaves the
+main cue usable, and that stale or mismatched cues remain blocked. Maps
+recognition must not grant Pod output. Preserve separate per-Pod rendering
+approval for each symbol in the large and small slots. This change is pending.
+
 After the main arrow passes, test the small following arrow. While parked, use the
 Pod bench to confirm one large symbol on the selected Pod, reconnect the
 remembered Pod, and open **Verify the small following arrow**. First try left
