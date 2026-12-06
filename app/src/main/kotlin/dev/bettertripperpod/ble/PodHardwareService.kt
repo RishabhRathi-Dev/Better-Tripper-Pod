@@ -214,12 +214,15 @@ internal class PodHardwareService : PodService() {
     private fun mayMirror(peer: String, maneuver: Maneuver): Boolean =
         running && attachedTrip != null && attachedTrip == MapsAttachment.state.value.generation &&
             MapsProbe.hasGuidanceAccess(this) &&
-            MapsAttachment.allowsPodGuidance(this, maneuver) && PodHardwareEvidence.allows(this, peer, maneuver)
+            MapsAttachment.allowsPodGuidance(this, maneuver) && allowsCurrentSlot(peer, maneuver)
 
     private fun mayMirrorFollowing(peer: String, maneuver: Maneuver): Boolean =
         running && attachedTrip != null && attachedTrip == MapsAttachment.state.value.generation &&
             MapsProbe.hasGuidanceAccess(this) && MapsAttachment.allowsPodFollowing(maneuver) &&
-            PodHardwareEvidence.allowsFollowing(this, peer, maneuver)
+            PodHardwareEvidence.allowsFollowing(this, peer, maneuver, useProtocolDefaults = MapsAttachment.isEmbedded)
+
+    private fun allowsCurrentSlot(peer: String, maneuver: Maneuver): Boolean =
+        PodHardwareEvidence.allows(this, peer, maneuver, useProtocolDefaults = MapsAttachment.isEmbedded)
 
     private fun promote(action: String): Boolean {
         if (!foreground && !showForeground(bench = action == BENCH)) return false
@@ -293,7 +296,7 @@ internal class PodHardwareService : PodService() {
             maps.unavailableReason == GuidanceUnavailableReason.PHONE_APPROVAL_REQUIRED -> PodOutputStatus.MAPS_APPROVAL_NEEDED
             maneuver == null -> PodOutputStatus.WAITING_FOR_CUE
             !MapsAttachment.allowsPodGuidance(this, maneuver) -> PodOutputStatus.MAPS_APPROVAL_NEEDED
-            PodHardwareEvidence.verifiedPeer(this)?.let { PodHardwareEvidence.allows(this, it, maneuver) } != true ->
+            PodHardwareEvidence.verifiedPeer(this)?.let { allowsCurrentSlot(it, maneuver) } != true ->
                 PodOutputStatus.POD_APPROVAL_NEEDED
             else -> PodOutputStatus.ELIGIBLE
         }

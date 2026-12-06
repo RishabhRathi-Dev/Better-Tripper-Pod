@@ -9,7 +9,7 @@
     <string name="pod_bench_sample_active">Check the selected symbol and 167 m on the Pod.</string>
     <string name="pod_bench_basic_symbols">Verify navigation symbols</string>
     <string name="pod_bench_following_heading">Verify the small following arrow</string>
-    <string name="pod_bench_following_instructions">First confirm a large navigation symbol on this Pod. Then check each following-turn candidate in the small slot while parked. Confirm only the symbol you can see there; a blank or incorrect small arrow must remain unapproved.</string>
+    <string name="pod_bench_following_instructions">First confirm a large navigation symbol on this Pod. You can then check following-turn symbols in the small slot while parked. Save a bench result only when the selected symbol appears correctly.</string>
     <string name="pod_bench_following_choose">Choose following-turn sample</string>
     <string name="pod_bench_following_reconnect">After confirming a large symbol, stop the bench and reconnect the remembered Pod to test the small slot.</string>
     <string name="pod_bench_following_layout">The large arrow stays straight at 75 m. Your selection appears in the small following-turn slot. These samples are separate from large-symbol approvals.</string>

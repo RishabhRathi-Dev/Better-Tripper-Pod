@@ -11,8 +11,6 @@ import java.io.File
 import java.io.IOException
 import java.util.Properties
 
-internal data class EmbeddedSymbolMapping(val symbolKey: String, val maneuver: Maneuver, val enabled: Boolean = true)
-
 /** Android owner for the pure reducer. The host calls it only through the private loaded façade. */
 internal object EmbeddedMapsRuntime {
     private val main = Handler(Looper.getMainLooper())
@@ -21,7 +19,9 @@ internal object EmbeddedMapsRuntime {
     private var drainPosted = false
     private var overflow = false
     private val mappingsByKey = linkedMapOf<String, EmbeddedSymbolMapping>()
-    val source = EmbeddedMapsSource(approved = { step -> mappingsByKey[step.symbolKey]?.takeIf { it.enabled }?.maneuver })
+    val source = EmbeddedMapsSource(approved = { step ->
+        EmbeddedMapsSymbolRecognizer.resolve(step, mappingsByKey[step.symbolKey])
+    })
     @Volatile var installed = false
         private set
     var diagnosticsContext: Application? = null

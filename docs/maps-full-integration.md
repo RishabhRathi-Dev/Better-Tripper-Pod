@@ -335,14 +335,28 @@ withdrawal with the Maps source state. Keep stale and invalid cues blocked.
 
 ### Recognize known Maps symbols automatically
 
-Use one recognizer for both the main and following maneuvers from the pinned Maps
-build. Recognize supported cues from the verified drawable, mirror flag and
-semantic fields without requiring the rider to encounter and save each one.
-Keep manual review for unknown or ambiguous symbols. Test that identical cues
-have the same meaning in both slots, that an unknown following cue leaves the
-main cue usable, and that stale or mismatched cues remain blocked. Maps
-recognition must not grant Pod output. Preserve separate per-Pod rendering
-approval for each symbol in the large and small slots. This change is pending.
+One recognizer now resolves both the main and following maneuvers for the
+pinned Maps build. It checks the artwork, mirror flag and semantic fields for
+straight, ordinary/slight/sharp turns, supported exits and destination. Where
+Maps reuses artwork for an ambiguous cue, it still requires an explicit
+correction. Existing enabled corrections take precedence. Disabling one blocks
+that cue until it is reviewed again or the correction is removed.
+
+In the embedded app, after normal verification of the selected Pod and explicit
+guidance arming, both slots allow all 32 typed protocol maneuvers by default.
+Each slot uses its own selector table. The default does not populate bench
+evidence, and a bench result remains specific to the selected Pod and slot. The
+legacy standalone app retains its per-glyph output gate. Unknown or stale Maps
+cues, missed freshness deadlines and source withdrawal still block output.
+
+R6 passed the shared core, app and payload unit tests, debug/release lint, and
+payload parity. The unrooted emulator passed 291 debug assertions covering
+synthetic recognition and fallback, and 138 release UI assertions. Both runs
+sent zero hardware commands. The signed ARM64 release passed independent APK
+structure validation. It is `maps-integrated-release-identity-r6-arm64.apk`
+under `.tooling/maps-rootless/output/`, SHA-256
+`b4fbd1f1ab3469c959a88fd1645a9c46d261fd0f79271e31af93e77a6df68b35`.
+R6 still needs physical rendering and live guidance verification on the phone.
 
 After the main arrow passes, test the small following arrow. While parked, use the
 Pod bench to confirm one large symbol on the selected Pod, reconnect the

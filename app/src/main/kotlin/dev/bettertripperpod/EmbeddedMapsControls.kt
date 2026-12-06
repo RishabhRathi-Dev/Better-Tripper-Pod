@@ -68,7 +68,9 @@ internal fun EmbeddedMapsTripControls(activity: Activity, showAction: Boolean) {
                 if (state.generation != null) MapsAttachment.stop()
                 else {
                     MapsAttachment.attach(activity)
-                    review = MapsAttachment.embeddedCurrentTurnForReview()
+                    if (MapsAttachment.state.value.unavailableReason == GuidanceUnavailableReason.PHONE_APPROVAL_REQUIRED) {
+                        review = MapsAttachment.embeddedCurrentTurnForReview()
+                    }
                 }
             },
             modifier = Modifier.fillMaxWidth(),
@@ -222,7 +224,7 @@ private fun EmbeddedTurnDialog(review: EmbeddedTurnReview, onDismiss: () -> Unit
                     Checkbox(confirmed, onCheckedChange = { confirmed = it })
                     Text(stringResource(R.string.maps_symbol_confirmation))
                 }
-                Text(stringResource(R.string.maps_symbol_pod_gate))
+                Text(stringResource(R.string.maps_embedded_pod_gate))
             }
         },
         confirmButton = { TextButton(onClick = { selected?.let(onSave) }, enabled = confirmed && selected != null) {

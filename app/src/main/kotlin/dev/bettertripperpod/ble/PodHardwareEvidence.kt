@@ -38,16 +38,15 @@ internal object PodHardwareEvidence {
     fun verifiedPeer(context: Context): String? = current(context)?.peer
 
     @Synchronized
-    fun allows(context: Context, peer: String, maneuver: Maneuver): Boolean {
+    fun allows(context: Context, peer: String, maneuver: Maneuver, useProtocolDefaults: Boolean = false): Boolean {
         val selected = PodCompanionAssociation.from(peer, id = null) ?: return false
-        val record = current(context) ?: return false
-        return selected.address == record.peer && (record.maneuvers and maneuver.evidenceBit()) != 0L
+        return current(context)?.allowsCurrent(selected.address, maneuver, useProtocolDefaults) == true
     }
 
     @Synchronized
-    fun allowsFollowing(context: Context, peer: String, maneuver: Maneuver): Boolean {
+    fun allowsFollowing(context: Context, peer: String, maneuver: Maneuver, useProtocolDefaults: Boolean = false): Boolean {
         val selected = PodCompanionAssociation.from(peer, id = null) ?: return false
-        return current(context)?.allowsFollowing(selected.address, maneuver) == true
+        return current(context)?.allowsFollowing(selected.address, maneuver, useProtocolDefaults) == true
     }
 
     @Synchronized
@@ -155,8 +154,15 @@ internal data class PodHardwareRecord(
         if (selectedPeer == peer && maneuvers != 0L) copy(followingManeuvers = followingManeuvers or maneuver.evidenceBit())
         else null
 
-    fun allowsFollowing(selectedPeer: String, maneuver: Maneuver): Boolean =
-        selectedPeer == peer && maneuvers != 0L && (followingManeuvers and maneuver.evidenceBit()) != 0L
+    // Both wire slots cover the complete typed Maneuver set. A protocol default
+    // never changes the slot-specific observation masks or qualifies a new peer.
+    fun allowsCurrent(selectedPeer: String, maneuver: Maneuver, useProtocolDefaults: Boolean = false): Boolean =
+        matchesVerifiedPeer(selectedPeer) && (useProtocolDefaults || (maneuvers and maneuver.evidenceBit()) != 0L)
+
+    fun allowsFollowing(selectedPeer: String, maneuver: Maneuver, useProtocolDefaults: Boolean = false): Boolean =
+        matchesVerifiedPeer(selectedPeer) && (useProtocolDefaults || (followingManeuvers and maneuver.evidenceBit()) != 0L)
+
+    private fun matchesVerifiedPeer(selectedPeer: String): Boolean = selectedPeer == peer && maneuvers != 0L
 
     fun write(output: DataOutputStream, build: String, sdk: Int) {
         output.writeInt(VERSION)

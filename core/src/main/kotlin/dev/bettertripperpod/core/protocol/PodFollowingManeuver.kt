@@ -9,9 +9,9 @@ import dev.bettertripperpod.core.model.Maneuver
  * selectors. Other entries follow the documented icon families, with explicit
  * U-turn direction and roundabout exit. See docs/pod-resources.md and the pinned
  * TripperProtocol.nextManeuverByte reference in docs/upstream-comparison.md.
- * Each candidate still needs its own selected-Pod small-slot rendering evidence;
- * sharing a selector never transfers semantic or main-slot approval. This helper
- * neither decides when the secondary arrow appears nor encodes a second distance.
+ * The application decides which candidates to allow and tracks rendering evidence
+ * separately for each slot. This helper does not choose when the secondary arrow
+ * appears or encode a second distance.
  */
 object PodFollowingManeuver {
     fun selector(maneuver: Maneuver): Byte = when (maneuver) {

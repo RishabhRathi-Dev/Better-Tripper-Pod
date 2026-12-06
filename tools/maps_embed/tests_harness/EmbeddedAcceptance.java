@@ -441,14 +441,14 @@ public final class EmbeddedAcceptance extends Instrumentation {
 
         // Five seconds of original freshness remain: real deadline callback must clear it.
         observed = SystemClock.elapsedRealtimeNanos() - TimeUnit.SECONDS.toNanos(25);
-        JSONObject first = navigation(observed, false, false, 1);
+        JSONObject first = manualReviewNavigation(observed);
         publish(first);
         check("passive publication does not attach", generation() == null && guidance() == null);
         main(() -> invoke(attachment, "attach", target));
         check("attachment requires symbol review", "PHONE_APPROVAL_REQUIRED".equals(reason()));
         Object review = main(() -> invoke(attachment, "embeddedCurrentTurnForReview"));
         check("review has original observation", review != null && number(invoke(review, "getObservedAtMillis")) == observed / 1_000_000);
-        JSONObject heartbeat = navigation(observed + 1_000_000, false, false, 1).put("metersToCurrent", 110);
+        JSONObject heartbeat = manualReviewNavigation(observed + 1_000_000).put("metersToCurrent", 110);
         publish(heartbeat);
         approve(review, "RIGHT");
         check("pending symbol review accepts a semantic heartbeat", "RIGHT".equals(maneuver(guidance())));
@@ -463,7 +463,7 @@ public final class EmbeddedAcceptance extends Instrumentation {
         shell("input keyevent KEYCODE_SLEEP"); screenChanged = true;
         waitInteractive(false);
         check("screen is off for callback test", !target.getSystemService(PowerManager.class).isInteractive());
-        publish(navigation(observed + 2_000_000, false, false, 1));
+        publish(manualReviewNavigation(observed + 2_000_000));
         check("screen-off callback preserves original age", "RIGHT".equals(maneuver(guidance())) && number(invoke(state(), "getDeadlineMillis")) == originalDeadline + 1);
         long until = SystemClock.elapsedRealtime() + 7_000;
         while (guidance() != null && SystemClock.elapsedRealtime() < until) SystemClock.sleep(50);
@@ -477,11 +477,9 @@ public final class EmbeddedAcceptance extends Instrumentation {
 
         long pairObserved = SystemClock.elapsedRealtimeNanos();
         publish(navigation(pairObserved, true, false, 1));
-        review = main(() -> invoke(attachment, "embeddedCurrentTurnForReview"));
-        approve(review, "LEFT");
-        check("fresh publication restores reviewed current", "LEFT".equals(maneuver(guidance())));
-        check("reviewed following visible", "RIGHT".equals(maneuver(following())));
-        Object firstPair = checkPodPair("reviewed pair", "LEFT", "RIGHT", pairObserved / 1_000_000 + 30_000);
+        check("known current is recognized without saving", "LEFT".equals(maneuver(guidance())));
+        check("known following is recognized without saving", "RIGHT".equals(maneuver(following())));
+        Object firstPair = checkPodPair("automatically recognized pair", "LEFT", "RIGHT", pairObserved / 1_000_000 + 30_000);
         Object generation = generation();
         long replacementObserved = SystemClock.elapsedRealtimeNanos();
         publish(navigation(replacementObserved, false, false, 2));
@@ -555,6 +553,14 @@ public final class EmbeddedAcceptance extends Instrumentation {
         publish(navigation(SystemClock.elapsedRealtimeNanos(), true, false, 8));
         check("stopped watcher cannot autoattach later navigation", generation() == null && guidance() == null);
         noHardware("after synthetic lifecycle");
+    }
+
+    private JSONObject manualReviewNavigation(long observed) throws Exception {
+        JSONObject publication = navigation(observed, false, false, 1);
+        // Normal on-ramps reuse the ordinary turn drawable. They require review.
+        publication.getJSONObject("current").put("type", "5");
+        publication.getJSONObject("following").put("type", "5");
+        return publication;
     }
 
     /** One real flow value owns both slots; separate legacy flows are only cross-checked here. */

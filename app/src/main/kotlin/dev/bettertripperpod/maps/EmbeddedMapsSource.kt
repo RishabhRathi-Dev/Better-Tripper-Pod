@@ -22,14 +22,7 @@ internal data class EmbeddedMapsStep(
     val drivingSide: String? = null,
 ) {
     val symbolKey: String get() = listOf(drawable, mirrored, type, side, subtype, roundaboutExit ?: "", drivingSide ?: "").joinToString("|")
-    val suggestedManeuver: Maneuver? get() = when (drawable) {
-        "ic_turn_right" -> if (mirrored) Maneuver.LEFT else Maneuver.RIGHT
-        "ic_turn_slight_right" -> if (mirrored) Maneuver.SLIGHT_LEFT else Maneuver.SLIGHT_RIGHT
-        "ic_turn_sharp_right" -> if (mirrored) Maneuver.SHARP_LEFT else Maneuver.SHARP_RIGHT
-        "ic_straight" -> Maneuver.STRAIGHT
-        "ic_place" -> Maneuver.DESTINATION
-        else -> null
-    }
+    val suggestedManeuver: Maneuver? get() = EmbeddedMapsSymbolRecognizer.recognize(this)
 
     fun permitsMapping(maneuver: Maneuver): Boolean {
         if (drawable == "da_turn_unknown") return false

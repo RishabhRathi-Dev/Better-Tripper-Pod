@@ -12,9 +12,10 @@ They supersede the old migration status and order below. The navigation-data
 notice remains unaccepted; this is not permission to dismiss it.
 
 The next session should start with the [main-arrow ride log](maps-phone-ride-log-2026-12-06.md)
-and the [shared symbol recognition action item](maps-full-integration.md#recognize-known-maps-symbols-automatically).
-Use the same Maps recognizer for the main and following arrows. Keep physical
-rendering approval separate for each slot on the selected Pod.
+and the [shared symbol recognition update](maps-full-integration.md#recognize-known-maps-symbols-automatically).
+The embedded app uses one recognizer for both arrows. Its 32 typed protocol
+maneuvers are allowed by default in both slots after normal Pod setup and
+guidance arming. Physical bench results remain separate for each slot.
 
 **Earlier continuation update:** [new rootless prototype work](rootless-integrated-prototype.md)
 records the official-Play-services control, embedded consumer/UI build, new tests,

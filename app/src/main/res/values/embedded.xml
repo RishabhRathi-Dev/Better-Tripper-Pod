@@ -4,7 +4,8 @@
     <string name="maps_embedded_waiting">Waiting for Maps to report its navigation state.</string>
     <string name="maps_embedded_following">Following turn preview: %1$s</string>
     <string name="maps_embedded_following_unavailable">Following turn preview unavailable.</string>
-    <string name="maps_embedded_symbols_description">Review the current Maps turn and choose its matching Pod symbol. Saved choices apply to this Maps version. Pod display checks are still required for each symbol.</string>
+    <string name="maps_embedded_symbols_description">Known Maps symbols are recognized automatically. Review the current turn to add or correct a mapping. Only saved corrections appear here.</string>
+    <string name="maps_embedded_pod_gate">Pod output requires a verified connection and enabled guidance. The main and following slots use their own protocol selectors and keep separate bench results.</string>
     <string name="maps_embedded_saved_symbol">Saved symbol %1$d: %2$s</string>
     <string name="maps_embedded_probe_description">Inspect guidance updates from Maps. Samples stay in memory for up to 15 minutes and contain no route text or coordinates.</string>
     <string name="maps_embedded_snapshot">Inspect guidance snapshot</string>

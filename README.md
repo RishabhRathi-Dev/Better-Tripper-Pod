@@ -16,10 +16,11 @@ Start continuation work with the [patched Maps decision and handoff](docs/patche
 then the [full integration record](docs/maps-full-integration.md) and
 [feature acceptance inventory](docs/maps-integration-acceptance.md).
 
-R5 adds guarded following-maneuver output in the secondary arrow slot, with
-separate approval for each small arrow on the selected Pod. The debug emulator
-checks passed using synthetic guidance. The r5 ARM release and remaining
-physical rendering checks are recorded in the full integration record above.
+R6 recognizes known Maps maneuvers automatically for both arrows. After normal
+Pod verification and explicit guidance arming, the embedded app allows the 32
+typed protocol maneuvers in both slots. Bench rendering results remain separate
+by Pod and slot. The full integration record lists the ARM release, emulator
+results and remaining physical checks.
 
 ## Build and test the preview
 

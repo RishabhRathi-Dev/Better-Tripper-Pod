@@ -47,13 +47,14 @@ Use typed operations internally. The codec builds the 20-byte frame and the BLE 
 | Resume `21 00` | Once per connection initialization for an explicitly remembered device. All remaining payload bytes zero. |
 | Clock `50` | In remembered setup, or a coalesced manual/phone-time-change request on a ready remembered link before any display frame has been submitted on that connection. After a screen, defer to the next remembered setup; clearing desired guidance alone does not prove native clock mode. Bench sync requires visible controls. Use local hour `0..23`, minute `0..59`, and zero unused bytes. |
 | Keepalive `03 00` | During the observed pairing, initialization, or ready phase on the active link. Zero padding. Use the idle timer and documented setup sequence. Do not queue pings behind multiple pending operations. |
-| Navigation `10 11` | Only ready, with current validated guidance and a per-maneuver Pod rendering confirmation. The app profile covers 32 typed maneuvers listed in the resource catalog; a Maps custom mapping cannot authorize Pod rendering. Read distance unsigned big-endian: unit `01` allows `0..999`, unit `02` allows `10..65535` tenths of a kilometre. Unknown distance cannot become zero. Byte `6` is `00` or `01`; the profile allows both, while stored glyph evidence does not separately record night validation. Byte `7` is an independently eligible following selector or `FF`; its small keep/exit selectors are `2B`/`2C`. Bytes `8..9` are `FF FF`, byte `10` is `41`, the bottom line is `FF FF FF`, and bytes `14..17` are zero. |
+| Navigation `10 11` | Requires a ready, verified peer, explicit guidance arming and valid current guidance. Embedded Maps allows the 32 typed maneuvers by default in both slots. The standalone app requires per-maneuver rendering confirmation. Read distance unsigned big-endian: unit `01` allows `0..999`, unit `02` allows `10..65535` tenths of a kilometre. Unknown distance cannot become zero. Byte `6` is `00` or `01`. Byte `7` is an independently eligible following selector or `FF`. Its small keep/exit selectors are `2B`/`2C`. Bytes `8..9` are `FF FF`, byte `10` is `41`, the bottom line is `FF FF FF`, and bytes `14..17` are zero. |
 
 The initial codec capability profile rejects every non-null following maneuver.
 The broader typed display profile alone does not authorize physical output:
 the current/following pair must be from the same original-age boundary and still
-current at dispatch, with live semantic approval for both cues and independent
-small-slot rendering evidence for the selected peer. Revoking either cue's
+current at dispatch, with recognized or reviewed Maps semantics for both cues.
+Bench results remain separate for the selected peer and slot. The embedded
+defaults do not create evidence records or qualify a new peer. Revoking either cue's
 mapping cannot be bypassed by a cached preview. Following-only loss or expiry
 blanks byte `7` while retaining eligible main guidance; main-cue loss withdraws
 the whole display. Standalone notifications do not supply following data.

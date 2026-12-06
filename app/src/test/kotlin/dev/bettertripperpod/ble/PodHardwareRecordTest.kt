@@ -94,6 +94,24 @@ class PodHardwareRecordTest {
     }
 
     @Test
+    fun protocolDefaultsCoverBothTypedSlotsOnlyForTheVerifiedPeerWithoutCreatingBenchEvidence() {
+        val record = PodHardwareRecord(PEER, Maneuver.STRAIGHT.evidenceBit())
+        val unverified = PodHardwareRecord(PEER)
+        assertEquals(32, Maneuver.entries.size)
+        for (maneuver in Maneuver.entries) {
+            assertTrue(record.allowsCurrent(PEER, maneuver, useProtocolDefaults = true))
+            assertTrue(record.allowsFollowing(PEER, maneuver, useProtocolDefaults = true))
+            assertFalse(record.allowsCurrent(OTHER_PEER, maneuver, useProtocolDefaults = true))
+            assertFalse(record.allowsFollowing(OTHER_PEER, maneuver, useProtocolDefaults = true))
+            assertFalse(unverified.allowsCurrent(PEER, maneuver, useProtocolDefaults = true))
+            assertFalse(unverified.allowsFollowing(PEER, maneuver, useProtocolDefaults = true))
+            assertEquals(maneuver == Maneuver.STRAIGHT, record.allowsCurrent(PEER, maneuver))
+            assertFalse(record.allowsFollowing(PEER, maneuver))
+        }
+        assertEquals(record, decode(encoded(record, 36), "recorded", 36))
+    }
+
+    @Test
     fun versionThreeRejectsUnknownSmallSlotBitsAndIncompleteOrTrailingRecords() {
         val record = PodHardwareRecord(PEER, Maneuver.LEFT.evidenceBit(), followingManeuvers = Maneuver.RIGHT.evidenceBit())
         for (unknown in listOf(-1L, 1L shl Maneuver.entries.size)) {
