@@ -307,6 +307,14 @@ and 316,700 host methods apart from the two reviewed Pod method edits.
 | `maps-integrated-release-identity-r5-arm64.apk` | `489d2ba28b818d3535b9fae88177b2b3e2bc1943b23b52ee1a46e8935f0e6c06` |
 | `maps-embedded-acceptance-tests-v14.apk` | `edaff3e9133a79dcfe0cb2824e77df43451335d2ca2b1bd4191b4477e0a6aef6` |
 
+The signed r5 ARM release was installed via USB on the connected Android 14
+CPH2401 phone. The resumable USB transfer verified the whole APK SHA-256 on the
+phone before installation. Android reported `Success` and `arm64-v8a` with the
+expected package and version. The Maps launcher opened, and tapping its actual
+Pod button resumed the embedded MainActivity in the same app. This first phone
+smoke confirms installation and UI entry. Live navigation and physical Pod
+output remain untested.
+
 ## Compatibility and measurement limits
 
 Official services remain the first target. Cronet loads from Google Play
