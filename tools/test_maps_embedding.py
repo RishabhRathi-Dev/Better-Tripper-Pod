@@ -156,6 +156,7 @@ class EmbeddingTest(unittest.TestCase):
         self.host_manifest = ET.fromstring('<manifest package="maps.clone"><application><activity /></application></manifest>')
         host_app = self.host_manifest.find("application")
         host_app.set(m.ANDROID + "appComponentFactory", "androidx.core.app.CoreComponentFactory")
+        host_app.set(m.ANDROID + "label", "Maps Pod Lab")
         host_app.find("activity").set(m.ANDROID + "name", "maps.MainActivity")
         ET.SubElement(self.host_manifest, "uses-sdk", {m.ANDROID + "minSdkVersion": "23", m.ANDROID + "targetSdkVersion": "35"})
         self.final_manifest = copy.deepcopy(self.host_manifest)
@@ -210,6 +211,17 @@ class EmbeddingTest(unittest.TestCase):
         self.assertEqual(result["overlapping_class_descriptors_isolated_in_payload"], 1)
         self.assertEqual(result["payload_resource_packages"][0]["id"], 128)
         self.assertEqual(len(result["feature_components"]), 14)
+
+    def test_host_application_label_can_change_to_better_tripper_pod(self):
+        app = self.final_manifest.find("application")
+        app.set(m.ANDROID + "label", "Better Tripper Pod")
+        self.final["AndroidManifest.xml"] = axml(self.final_manifest)
+        self.assertTrue(self.validate()["structural_contract_passed"])
+
+        app.set(m.ANDROID + "label", "Unexpected label")
+        self.final["AndroidManifest.xml"] = axml(self.final_manifest)
+        with self.assertRaisesRegex(ValueError, "Unreviewed host application label"):
+            self.validate()
 
     def test_binary_manifest_roundtrip_preserves_permissions_and_service_protection(self):
         before = m.manifest_inventory(self.final_manifest)

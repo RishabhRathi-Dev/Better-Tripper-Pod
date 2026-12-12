@@ -5,6 +5,7 @@ from axml import ANDROID, NONE, Manifest, RESOURCE_IDS, u16, u32, put32
 
 RESOURCE_IDS.update({'appComponentFactory': 0x0101057a, 'allowBackup': 0x01010280, 'minSdkVersion': 0x0101020c})
 FACTORY = 'dev.bettertripperpod.host.PodComponentFactory'
+APP_LABEL = 'Better Tripper Pod'
 COMPONENT_TAGS = {'activity', 'service', 'receiver'}
 
 
@@ -81,6 +82,7 @@ def merge(host_bytes, payload_bytes):
     app = host.elements('application')[0]
     original_factory = attrs(host, app).get('appComponentFactory')
     if original_factory != 'androidx.core.app.CoreComponentFactory': raise ValueError('Unknown host component factory')
+    host.set_attribute('application', 'label', APP_LABEL)
     host.set_attribute('application', 'appComponentFactory', FACTORY)
     host.set_attribute('application', 'allowBackup', False, kind='bool')
     host.set_attribute('uses-sdk', 'minSdkVersion', 31, kind='int')
@@ -113,7 +115,7 @@ def merge(host_bytes, payload_bytes):
                 raise ValueError('Payload resource escapes into manifest: ' + attribute_name)
             if attribute_name == 'name': attribute = host._attribute('name', name, 'string', ANDROID)
             replacement_attrs.append(attribute)
-        replacement_attrs.append(host._attribute('label', 'Better Tripper Pod', 'string', ANDROID))
+        replacement_attrs.append(host._attribute('label', APP_LABEL, 'string', ANDROID))
         if kind == 'activity':
             replacement_attrs.append(host._attribute('theme', 16974401, 'reference', ANDROID))  # SDK 36 android.R.style.Theme_Material_Light_NoActionBar
         host._replace_attrs(current, replacement_attrs)

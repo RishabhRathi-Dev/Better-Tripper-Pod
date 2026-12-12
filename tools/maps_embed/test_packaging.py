@@ -36,6 +36,7 @@ class ManifestMergeTests(unittest.TestCase):
     def test_same_app_entrypoints_have_system_protection_and_no_extra_launcher(self):
         final, report = merge(self.host, self.payload)
         manifest = Manifest(final)
+        self.assertEqual('Better Tripper Pod', attrs(manifest, manifest.elements('application')[0])['label'])
         names = {c['name'] for c in report['components']}
         self.assertNotIn('dev.bettertripperpod.maps.MapsNotificationListener', names)
         self.assertEqual(10, sum(c['kind'] == 'activity' for c in report['components']))

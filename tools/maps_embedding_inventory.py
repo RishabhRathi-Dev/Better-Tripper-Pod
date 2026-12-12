@@ -507,7 +507,11 @@ def validate_embedding(host_path, payload_path, embedded_path, contract, source=
         raise ValueError("Integrated Pod storage must remain excluded from backup")
     if embedded["manifest"]["application"].get(ANDROID + "debuggable", "false") != payload["manifest"]["application"].get(ANDROID + "debuggable", "false"):
         raise ValueError("Host debuggability must match payload variant")
-    mutable_app_attrs = {ANDROID + name for name in ("appComponentFactory", "allowBackup", "debuggable")}
+    label = ANDROID + "label"
+    host_label = host["manifest"]["application"].get(label)
+    if embedded["manifest"]["application"].get(label) not in (host_label, "Better Tripper Pod"):
+        raise ValueError("Unreviewed host application label")
+    mutable_app_attrs = {ANDROID + name for name in ("appComponentFactory", "allowBackup", "debuggable", "label")}
     original_app_attrs = {key: value for key, value in host["manifest"]["application"].items() if key not in mutable_app_attrs}
     actual_app_attrs = {key: value for key, value in embedded["manifest"]["application"].items() if key not in mutable_app_attrs}
     if original_app_attrs != actual_app_attrs:
