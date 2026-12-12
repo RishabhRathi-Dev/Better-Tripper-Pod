@@ -66,6 +66,7 @@ internal object MapsAttachment {
     private var customCueMapping: MapsSymbolMapping? = null
     private var lastCueDiagnostic: RideDiagnosticEvent.MapsCue? = null
     private var lastEmbeddedArrows: RideDiagnosticEvent.MapsArrows? = null
+    private var lastEmbeddedFeed: RideDiagnosticEvent.EmbeddedMapsFeed? = null
 
     fun attach(context: Context): TargetMapsApproval.Review? = attachCurrent(context, expectedNextSource = null)
 
@@ -556,6 +557,19 @@ internal object MapsAttachment {
             Log.i(LOG_TAG, "State phase=${current.phase} reason=${current.unavailableReason ?: "NONE"}")
         }
         if (isEmbedded) {
+            val feed = EmbeddedMapsRuntime.source.latest?.takeIf {
+                current.generation != null || previous.generation != null
+            }?.let {
+                RideDiagnosticEvent.EmbeddedMapsFeed.from(
+                    it.mode, it.rerouting, it.newRouteRequested, it.onRoute, it.locationPending,
+                    it.routeId != null && it.routeGeneration?.let { generation -> generation > 0 } == true,
+                    it.completed, it.destinationReached, it.metersToCurrent, it.error,
+                )
+            }
+            if (feed != lastEmbeddedFeed) {
+                if (feed != null) diagnosticsContext?.let { RideDiagnostics.record(it, feed) }
+                lastEmbeddedFeed = feed
+            }
             val arrows = EmbeddedMapsRuntime.source.arrowDiagnostic()
             if (arrows != lastEmbeddedArrows) {
                 if (arrows != null) diagnosticsContext?.let { RideDiagnostics.record(it, arrows) }
@@ -583,6 +597,8 @@ internal object MapsAttachment {
     fun confirmEmbeddedTurn(review: EmbeddedTurnReview, maneuver: Maneuver): Boolean =
         isEmbedded && EmbeddedMapsRuntime.confirm(review, maneuver)
     fun embeddedMappings(): List<EmbeddedSymbolMapping> = if (isEmbedded) EmbeddedMapsRuntime.mappings() else emptyList()
+    fun embeddedDefaultManeuvers(): List<Maneuver> =
+        if (isEmbedded) EmbeddedMapsRuntime.defaultManeuvers() else emptyList()
     fun setEmbeddedMappingEnabled(key: String, enabled: Boolean): Boolean = isEmbedded && EmbeddedMapsRuntime.setEnabled(key, enabled)
     fun removeEmbeddedMapping(key: String): Boolean = isEmbedded && EmbeddedMapsRuntime.remove(key)
     fun resetEmbeddedMappings(): Boolean = isEmbedded && EmbeddedMapsRuntime.reset()

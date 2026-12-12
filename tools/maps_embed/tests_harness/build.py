@@ -33,9 +33,9 @@ def build(output):
     for child in ('classes', 'dex'):
         (work / child).mkdir(parents=True)
     android = SDK / 'platforms/android-36/android.jar'
-    source = HERE / 'EmbeddedAcceptance.java'
+    sources = sorted(HERE.glob('*.java'))
     (work / 'javac.txt').write_text(run(JDK / 'javac.exe', '-J-Xmx256m', '-source', '8', '-target', '8', '-Xlint:-options',
-        '-encoding', 'UTF-8', '-cp', android, '-d', work / 'classes', source), encoding='utf-8')
+        '-encoding', 'UTF-8', '-cp', android, '-d', work / 'classes', *sources), encoding='utf-8')
     (work / 'd8.txt').write_text(run(JDK / 'java.exe', '-Xmx256m', '-cp', BT / 'lib/d8.jar', 'com.android.tools.r8.D8',
         '--min-api', '31', '--lib', android, '--output', work / 'dex', *sorted((work / 'classes').rglob('*.class'))), encoding='utf-8')
     unsigned = work / 'unsigned.apk'

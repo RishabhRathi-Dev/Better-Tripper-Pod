@@ -168,6 +168,8 @@ class MapsTripSession(
     /**
      * sameTripVerified comes from profile evidence of continuity across a source interruption.
      * observedAtMillis can precede callback receipt when the source supplies a publication time.
+     * sourceActive is reserved for an authoritative in-process navigation lifecycle. It keeps
+     * an unreadable active trip attached without extending the lifetime of any display cue.
      */
     fun update(
         generation: Long,
@@ -178,6 +180,7 @@ class MapsTripSession(
         nowMillis: Long,
         sameTripVerified: Boolean = false,
         observedAtMillis: Long = receivedAtMillis,
+        sourceActive: Boolean = false,
     ) {
         advanceTime(nowMillis)
         val armed = source ?: return
@@ -197,7 +200,7 @@ class MapsTripSession(
         armed.lastObservedAtMillis = maxOf(armed.lastObservedAtMillis, observedAtMillis)
         when (reading) {
             is GuidanceReading.Unavailable -> {
-                if (state.phase == MapsTripPhase.WAITING_FOR_FRESH_GUIDANCE ||
+                if (sourceActive && matchesSource && fresh || state.phase == MapsTripPhase.WAITING_FOR_FRESH_GUIDANCE ||
                     state.phase == MapsTripPhase.GUIDING && reading.reason != GuidanceUnavailableReason.REROUTING &&
                     reading.reason != GuidanceUnavailableReason.SOURCE_LOST
                 ) {

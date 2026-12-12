@@ -16,6 +16,7 @@ import zipfile
 
 from axml import Manifest
 from manifest import merge, attrs, FACTORY
+from compatibility import require_supported
 
 ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
@@ -75,6 +76,7 @@ final class PayloadConfig {
 
 def build(baseline, expected_sha, payload, output):
     if sha(baseline) != expected_sha: raise ValueError('Baseline hash mismatch')
+    compatibility = require_supported(baseline)
     if sha(MORPHE) != MORPHE_SHA: raise ValueError('DEX tool hash mismatch')
     baseline_evidence = None
     baseline_report_path = baseline.with_suffix('.provenance.json')
@@ -167,7 +169,8 @@ def build(baseline, expected_sha, payload, output):
             if host.read(name) != final.read(name): raise ValueError('Unexpected host mutation: ' + name)
             preserved += 1
     report = {'schema': 1, 'architecture': 'isolated-in-process-apk-payload', 'package': 'app.bettertripper.android.apps.maps',
-        'profile': '11.129.0103', 'baseline_sha256': expected_sha, 'payload_sha256': sha(payload), 'apk_sha256': sha(output),
+        'profile': compatibility['profile'], 'baseline_sha256': expected_sha, 'payload_sha256': sha(payload), 'apk_sha256': sha(output),
+        'baseline_compatibility': compatibility,
         'baseline_provenance': baseline_evidence,
         'payload_asset': ASSET, 'payload_size': payload.stat().st_size, 'payload_resource_package': '0x80',
         'frozen_payload': str(payload), 'payload_source': str(payload_source),
@@ -176,6 +179,7 @@ def build(baseline, expected_sha, payload, output):
         'payload_debuggable': debug, 'factory': FACTORY, 'modified_maps_dex': changed, 'helper_dex': helper,
         'preserved_host_entries': preserved, 'manifest': inventory,
         'sources': {str(p.relative_to(ROOT)): sha(p) for p in sorted(HERE.rglob('*')) if p.is_file() and p.suffix in ('.py', '.java')},
+        'compatibility_profiles': {str(p.relative_to(ROOT)): sha(p) for p in sorted((HERE / 'profiles').glob('*.json'))},
         'official_gms_routes_preserved': True, 'no_frida': True, 'root_required': False,
         'same_package': True, 'same_process': True, 'runtime_validated': False, 'phone_ready': False}
     output.with_suffix('.provenance.json').write_text(json.dumps(report, indent=2), encoding='utf-8')

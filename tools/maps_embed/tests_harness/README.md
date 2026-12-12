@@ -15,6 +15,9 @@ expiry. It constructs a separate, memory-only `PodMirrorWriteState` with test
 approval predicates and encodes its commands through the real `PodCodec`.
 These checks cover independent small-slot approval, byte 7 blank by default,
 whole-pair replacement, revocation, source-identity withdrawal and expiry.
+They also verify native unreadable-following markers, mode-2 extraction errors,
+and recovery after 25 seconds of active rerouting using a detached production
+reducer with synthetic monotonic times. The live source owner clock is unchanged.
 They instantiate no transport or service and neither read nor save fake
 hardware approval. They prove software selection/encoding only, not physical
 small-arrow rendering, Bluetooth delivery or day/night equivalence. This
@@ -28,6 +31,31 @@ private-class reflection remains confined to full debug mode; release
 `-e mode native-off-acceptance` uses that same real cold-Maps path, then verifies the installed host's OFF bootstrap through Pod's existing protected Activity dump. It checks authoritative idle availability across more than 30 seconds with the screen off and after normal Activity recreation. Publication sequence and native callback counters must stay unchanged: this mode does not publish, poll a provider, or supply synthetic guidance. It remains separate from the explicitly injected consumer-loss and guidance fixtures in `full` mode. This is idle-state acceptance, not real turn delivery, prolonged Doze, GPS course quality, or Bluetooth output validation.
 
 `-e mode native-dispatch-acceptance` is explicitly synthetic, not read-only. After normal Maps → Pod reaches authoritative idle, two concurrent callers pass the exact already-cached native OFF object to the existing `bcpt.b` method. This exercises the compiled `bcpt.e` executor-call replacement using Maps' own original runnable and executor. A marker on that executor proves both original tasks drained; callback, error, drop, coalescing and publication counters plus Pod's protected dump verify delivery. The cached manager/state must remain OFF with the original object identity, and no hardware service may start. No active guidance, route object, GPS input, provider initialization or consent interaction is created. This mode checks the native dispatch call site's runtime linkage; it does not substitute for real navigation validation or the separate dispatcher ordering tests.
+
+`-e mode native-stream-audit` opens the fixed public Sunset route and samples
+real `PodHost.latest` publications for `-e seconds 120` (10..600 seconds). It
+does not publish a synthetic event or dismiss notices. Before and after the
+stream, the same denied-Bluetooth, absent-evidence and absent-service guards
+apply. Optional `-e attach true` uses the existing attachment through debug
+payload reflection, reports both consumer slots, and stops attachment at the
+end. Release payloads support the default read-only observation mode.
+
+Each sampled publication is retained as a `native_stream_sample` status line.
+The final report contains bounded summary counts. `summarize_stream.py` reads
+the saved transcript, reports matching source/consumer sequence counts and
+checks age/eligibility only on matched samples. This is sampling, not a lossless
+capture: brief intermediate states and consumer-only expiry may be missed.
+Two guided publications establish that navigation was observed; evaluate the
+reported duration, cue progression and gaps separately for a sustained run.
+
+With a debug payload containing the audited bridge, `-e nativeFixtures true`
+additionally runs detached actual-native-object cases once a guided graph is
+cached. The report labels these separately from real stream samples. The
+fixtures use Maps' own constructors, artwork resolver and banner predicate,
+then invoke the actual production extraction/parser/reducer; they never
+publish their constructed graph. See
+[`NATIVE_GUIDANCE_SEMANTICS.md`](../NATIVE_GUIDANCE_SEMANTICS.md) for exact
+semantics, retained-source evidence and validation limits.
 
 Build from the checkout with:
 

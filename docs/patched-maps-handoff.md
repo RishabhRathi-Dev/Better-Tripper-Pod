@@ -4,12 +4,24 @@ Agreed with the user on **6 December 2026**. This is the continuation entry poin
 for a fresh chat in the same local checkout. It records a product decision and
 unfinished prototype work, not a claim that the integrated application works.
 
+**12 December end-to-end audit:** the rider confirms the clock-only failure was
+on r7; r9 has not been tested on the Pod. Read the [stream audit](maps-stream-audit.md)
+first for native extraction fixes, live Maps replay evidence, transport checks and
+the r10 candidate. Physical acceptance is still pending. The user reaffirmed
+keeping Pod inside Maps and updating via [patched APKs](maps-updates.md).
+
+The follow-up [default symbol registration work](maps-default-symbols.md) addresses
+the empty-looking icon list, supplies all 32 default maneuvers to both slots, and
+preserves saved corrections across same-Maps payload updates. Pod remains embedded
+to retain the native following-turn source.
+
 **Latest continuation:** the user subsequently directed integration of all existing
 features before emulator testing, with physical-device work later. Read the
 [full integration record](maps-full-integration.md) and
 [feature acceptance inventory](maps-integration-acceptance.md) before continuing.
-They supersede the old migration status and order below. The navigation-data
-notice remains unaccepted; this is not permission to dismiss it.
+They supersede the old migration status and order below. The historical
+navigation-data notice was left pending; during the later stream audit the
+existing emulator entered navigation without showing or dismissing that notice.
 
 The next session should start with the [main-arrow ride log](maps-phone-ride-log-2026-12-06.md)
 and the [shared symbol recognition update](maps-full-integration.md#recognize-known-maps-symbols-automatically).

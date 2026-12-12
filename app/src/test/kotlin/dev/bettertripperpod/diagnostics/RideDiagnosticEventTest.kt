@@ -2,13 +2,55 @@ package dev.bettertripperpod.diagnostics
 
 import dev.bettertripperpod.ble.PodWriteCategory
 import dev.bettertripperpod.core.model.GuidanceUnavailableReason
+import dev.bettertripperpod.core.model.Guidance
 import dev.bettertripperpod.core.model.Maneuver
 import dev.bettertripperpod.core.protocol.PodAppearance
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RideDiagnosticEventTest {
+    @Test fun embeddedFeedDistinguishesWithdrawalsWithoutKeepingDistanceValues() {
+        val distances = listOf(
+            null to "missing", Double.NaN to "nonfinite", Double.POSITIVE_INFINITY to "nonfinite",
+            -1.0 to "negative", (Guidance.MAX_DISTANCE_METERS + 1.0) to "out of range",
+            0.0 to "valid", 12345.25 to "valid",
+        )
+        for ((meters, category) in distances) {
+            val feed = RideDiagnosticEvent.EmbeddedMapsFeed.from(
+                2, true, false, false, true, true, false, false, meters, null,
+            )
+            assertEquals(category, feed.distance)
+            val row = feed.describe()
+            assertTrue(row.contains("mode=navigation · rerouting=true · requested=false · on route=false"))
+            assertTrue(row.contains("location pending=true · route present=true"))
+            assertTrue(row.contains("distance=$category · extraction=ok"))
+            assertFalse(row.contains("12345"))
+            assertTrue(row.length <= 280)
+        }
+        val first = RideDiagnosticEvent.EmbeddedMapsFeed.from(2, false, false, true, false, true, false, false, 30.0, null)
+        val next = RideDiagnosticEvent.EmbeddedMapsFeed.from(2, false, false, true, false, true, false, false, 20.0, null)
+        assertEquals(first, next) // Changing distance alone does not add another diagnostic row.
+    }
+
+    @Test fun embeddedFeedKeepsOnlyControlledModesAndExtractionReasons() {
+        val errors = mapOf(
+            "missing-guided-state" to "missing guided state", "capture-error" to "capture error",
+            "enqueue-rejected" to "enqueue rejected", "delivery-overflow" to "delivery overflow",
+            "private destination and exception message" to "other error",
+        )
+        for ((error, expected) in errors) {
+            val feed = RideDiagnosticEvent.EmbeddedMapsFeed.from(
+                Int.MAX_VALUE, false, false, false, false, false, false, false, null, error,
+            )
+            assertEquals("unknown", feed.mode)
+            assertEquals(expected, feed.extraction)
+            assertFalse(feed.describe().contains("private"))
+            assertFalse(feed.describe().contains(Int.MAX_VALUE.toString()))
+        }
+    }
+
     @Test
     fun mapsCueReportsOnlyValidatedBitmapMetadata() {
         val cue = RideDiagnosticEvent.MapsCue(

@@ -16,7 +16,7 @@ import java.util.UUID;
 import java.util.concurrent.Executor;
 import dev.bettertripperpod.host.PodHost;
 
-/** Compiled, version-pinned emulator experiment. No location request or polling. */
+/** Compiled, version-pinned Maps source. No location request or polling. */
 public final class NativeTurnBridge {
     private static final String PROFILE = "11.129.0103";
     private static final Object LOCK = new Object();
@@ -32,8 +32,7 @@ public final class NativeTurnBridge {
     private static Profile profile;
     private static Handler handler;
     private static HandlerThread worker;
-    private static Object route;
-    private static long sequence, callbacks, errors, dropped, coalesced, routeGeneration, lastSentNanos;
+    private static long sequence, callbacks, errors, dropped, coalesced, lastSentNanos;
     private static String lastKey;
     private static int lastMode = 1;
     private static boolean disabled, draining;
@@ -82,7 +81,6 @@ public final class NativeTurnBridge {
         JSONObject event = profile.read(state);
         if (event.getInt("mode") != 1) throw new IllegalStateException("Idle state changed");
         event.put("observation", "authoritative-idle-read");
-        route = null;
         lastMode = 1;
         send(event, SystemClock.elapsedRealtimeNanos());
         if (event.getInt("mode") != 1) throw new IllegalStateException("Idle delivery overflowed");
@@ -125,7 +123,6 @@ public final class NativeTurnBridge {
                 if (profile == null) profile = new Profile(context.getClassLoader());
                 JSONObject event = profile.read(state);
                 int mode = event.getInt("mode");
-                if (mode == 1) route = null;
                 // Eligibility and both steps are copied before dispatching off-thread.
                 // Exclude jitter-only location diagnostics from duplicate comparison.
                 JSONObject comparable = new JSONObject(event.toString());
@@ -144,6 +141,11 @@ public final class NativeTurnBridge {
                 IDLE.finishNative(event.getInt("mode") == 1);
             } catch (Exception | LinkageError error) {
                 errors++;
+                // A withdrawal separates two observations even if the next
+                // usable cue matches the one before this extraction failure.
+                lastKey = null;
+                lastSentNanos = 0;
+                lastMode = 0;
                 if (errors == 1) Log.e("RootlessTurnBridge", "Snapshot capture failed: " + error.getClass().getSimpleName());
                 // Withdraw immediately rather than leaving the last turn in use.
                 try {
@@ -167,6 +169,9 @@ public final class NativeTurnBridge {
             PENDING.clear();
             event.put("valid", false).put("mode", 0).put("reason", "delivery-overflow")
                 .put("current", JSONObject.NULL).put("following", JSONObject.NULL).put("dropped", dropped);
+            lastKey = null;
+            lastSentNanos = 0;
+            lastMode = 0;
         }
         PENDING.addLast(event.toString());
         if (handler == null) {
@@ -209,11 +214,16 @@ public final class NativeTurnBridge {
         final Map<String, Method> methods = new HashMap<>();
         final Class<?> stateType;
         final Method mapStep;
+        final Method guidanceSuppressed;
+        private Object route;
+        private long routeGeneration;
 
         Profile(ClassLoader loader) throws Exception {
             stateType = Class.forName("bcpd", false, loader);
             mapStep = Class.forName("rmn", false, loader).getDeclaredMethod("g", Class.forName("rpw", false, loader));
             mapStep.setAccessible(true);
+            guidanceSuppressed = Class.forName("bdmr", false, loader).getDeclaredMethod("b", Class.forName("bdei", false, loader));
+            guidanceSuppressed.setAccessible(true);
         }
 
         Object field(Object object, String name) throws Exception {
@@ -253,12 +263,13 @@ public final class NativeTurnBridge {
         JSONObject step(Object value) throws Exception {
             if (value == null) return null;
             Object mapped = mapStep.invoke(null, value);
+            Object drivingSide = field(value, "I");
             return new JSONObject().put("index", field(value, "i"))
                 .put("drawable", context.getResources().getResourceEntryName((Integer) field(mapped, "d")))
                 .put("mirrored", field(mapped, "c")).put("type", String.valueOf(field(value, "d")))
                 .put("side", String.valueOf(field(value, "e"))).put("subtype", String.valueOf(field(value, "f")))
                 .put("roundaboutExit", field(value, "h")).put("roundaboutTurnAngle", field(value, "g"))
-                .put("drivingSide", String.valueOf(field(value, "I")))
+                .put("drivingSide", drivingSide == null ? JSONObject.NULL : String.valueOf(drivingSide))
                 .put("metersFromPrevious", field(value, "l"));
         }
 
@@ -267,21 +278,37 @@ public final class NativeTurnBridge {
             int mode = (Integer) field(state, "c");
             JSONObject event = new JSONObject().put("kind", "navigation").put("mode", mode).put("valid", false)
                 .put("current", JSONObject.NULL).put("following", JSONObject.NULL);
-            if (mode != 2) return event;
+            if (mode != 2) {
+                if (mode == 1) route = null;
+                return event;
+            }
             Object guided = field(state, "a");
             if (guided == null) return event.put("reason", "missing-guided-state");
             Object nav = call(guided, "d"), current = field(nav, "c"), currentRoute = field(nav, "b");
             if (currentRoute != route) { route = currentRoute; routeGeneration++; }
-            JSONObject first = step(current), next = current == null ? null : step(field(current, "R"));
+            NativeStepPair<JSONObject> pair = NativeStepPair.read(current, new NativeStepPair.Reader<JSONObject>() {
+                @Override public JSONObject copy(Object value) throws Exception { return step(value); }
+                @Override public Object following(Object value) throws Exception { return field(value, "R"); }
+            });
+            JSONObject first = pair.current, next = pair.following;
             boolean rerouting = flag(guided, "e"), requested = flag(guided, "f"), destination = flag(guided, "g");
             boolean gpsReady = flag(guided, "d"), onRoute = flag(nav, "l"), completed = flag(nav, "m");
-            boolean pending = !gpsReady && flag(currentRoute, "j");
+            // Read the same predicate used by Maps' active turn card (bdli,
+            // bdlp) and notification summary (bdfm). Raw rerouting can remain
+            // true during a background route refresh with usable guidance.
+            boolean visible = !(Boolean) guidanceSuppressed.invoke(null, guided);
+            boolean pending = (!gpsReady && flag(currentRoute, "j")) || (!destination && current == null && !rerouting);
             double meters = ((Number) field(nav, "f")).doubleValue();
             event.put("rerouting", rerouting).put("newRouteRequested", requested).put("destinationReached", destination)
                 .put("gpsReady", gpsReady).put("onRoute", onRoute).put("completed", completed)
+                .put("nativeGuidanceVisible", visible)
                 .put("routeId", System.identityHashCode(currentRoute)).put("routeGeneration", routeGeneration)
                 .put("locationPending", pending).put("metersToCurrent", meters)
-                .put("current", first == null ? JSONObject.NULL : first).put("following", next == null ? JSONObject.NULL : next);
+                .put("current", first == null ? JSONObject.NULL : first)
+                // Preserve unreadable versus absent for the consumer's independent
+                // following parser. This marker is deliberately not a usable step.
+                .put("following", pair.followingUnreadable ? new JSONObject().put("unreadable", true)
+                    : next == null ? JSONObject.NULL : next);
             // Optional location diagnostics must not invalidate a complete turn pair.
             try {
             Object location = field(guided, "a");
@@ -294,9 +321,9 @@ public final class NativeTurnBridge {
                     .put("ageMs", SystemClock.elapsedRealtime() - ((Number) call(location, "a")).longValue()));
             }
             } catch (Exception unavailable) { event.put("location", JSONObject.NULL); }
-            boolean valid = !rerouting && !requested && !destination && onRoute && !completed && !pending
-                && Double.isFinite(meters) && meters >= 0 && first != null && next != null
-                && !first.getString("drawable").equals("da_turn_unknown") && !next.getString("drawable").equals("da_turn_unknown");
+            boolean valid = visible && !destination && !completed
+                && Double.isFinite(meters) && meters >= 0 && first != null
+                && !first.getString("drawable").equals("da_turn_unknown");
             return event.put("valid", valid);
         }
     }

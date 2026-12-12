@@ -23,6 +23,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.util.AtomicFile
 import dev.bettertripperpod.ble.PodBenchWriteScope.Completion
@@ -138,6 +139,15 @@ internal class PodBenchTransport(
     }
 
     private val main = Handler(Looper.getMainLooper())
+    private val wakeLock = app.getSystemService(PowerManager::class.java)
+        ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "BetterTripperPod:activeLink")
+        ?.apply { setReferenceCounted(false) }
+    private val wakeLease = PodWakeLease(
+        acquire = { timeout -> checkNotNull(wakeLock).acquire(timeout) },
+        release = { wakeLock?.release() },
+        isHeld = { wakeLock?.isHeld == true },
+    )
+    private var wakeUnavailableReported = false
     private val manager = app.getSystemService(BluetoothManager::class.java)
     private val profile = PodProfile.PARKED_DISPLAY
     private val displayPreferences = PodDisplayPreferences(app)
@@ -636,6 +646,7 @@ internal class PodBenchTransport(
     }
 
     private fun closeAttempt(alreadyDisconnected: Boolean = false) {
+        wakeLease.close()
         endScan()
         devices.clear()
         val active = link
@@ -879,6 +890,7 @@ internal class PodBenchTransport(
             PodDeadline.NONE -> Unit
         }
         mirrorNavigationAt(active, currentTime)
+        updateWakeLease(active, currentTime)
         active.writes.pending?.let { return@withLink wakeAt(active, it.expiresAt) }
 
         val (write, due) = nextWrite(active, currentTime) ?: return@withLink wakeAt(active, active.phaseDeadline)
@@ -1112,6 +1124,7 @@ internal class PodBenchTransport(
     }
 
     private fun wakeAt(active: Link, eventAt: Long) {
+        updateWakeLease(active, now())
         val at = minOf(
             active.stopAt, active.phaseDeadline,
             mirror?.displayDeadline ?: Long.MAX_VALUE, mirror?.followingDeadline ?: Long.MAX_VALUE,
@@ -1184,7 +1197,31 @@ internal class PodBenchTransport(
         }
         active.phase = next
         active.phaseDeadline = timeout?.let { now() + it } ?: Long.MAX_VALUE
+        updateWakeLease(active, now())
         setPhase(next)
+    }
+
+    private fun updateWakeLease(active: Link, time: Long) {
+        if (link !== active || leaseOwner !== this) return
+        val setupDeadline = active.phaseDeadline.takeIf {
+            when (active.phase) {
+                Phase.REGISTERING, Phase.CONNECTING, Phase.DISCOVERING, Phase.REQUESTING_PIN, Phase.SUBMITTING_PIN,
+                Phase.RESUMING, Phase.SYNCING_CLOCK, Phase.FIRST_PING, Phase.SECOND_PING, Phase.SETTLING -> true
+                else -> false
+            }
+        }
+        val displayDeadline = if (mode == Mode.MIRROR && active.phase == Phase.READY) {
+            when {
+                mirrorNavigationAt(active, time) != null -> mirror?.displayDeadline
+                idleCompassAt(active, time) != null -> time + 2_000L
+                else -> null
+            }
+        } else null
+        val requiredUntil = maxOf(setupDeadline ?: 0L, active.writes.pending?.expiresAt ?: 0L, displayDeadline ?: 0L)
+            .takeIf { it > time }
+        val available = wakeLease.update(time, requiredUntil)
+        if (!available && !wakeUnavailableReported) trace(PodTransportEvent.WAKE_UNAVAILABLE)
+        wakeUnavailableReported = !available
     }
 
     private fun isProfileTarget(characteristic: BluetoothGattCharacteristic): Boolean =

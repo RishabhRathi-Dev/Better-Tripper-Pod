@@ -4,14 +4,16 @@ Better Tripper Pod is a Kotlin Android companion project for the Royal Enfield *
 
 Use **Better Tripper Pod** for the app's visible name and `betterTripperPod` for its programmatic project name. Refer to the hardware as **Tripper Pod** or **Pod**.
 
-**Status:** Debug and release contain the same features: Maps search and navigation, shared-place drafts, ordered stops with explicit continuation, offline preparation, custom notification-symbol mappings, 32 typed maneuvers, GPS Compass for bag/pocket use with optional assisted magnetic calibration for a mounted phone, clock sync, connection recovery, appearance, and diagnostics. All app code and replay assets live in `app/src/main`; both variants run the same app unit tests. Live output still requires an approved Maps cue and a separate rendering confirmation for that maneuver on the selected Pod. Physical compatibility, audio, ignition, and offline behavior require target-device validation. No external API integration or API key is required; in-app Places suggestions are deferred.
+**Status:** Debug and release contain the same features: Maps search and navigation, shared-place drafts, ordered stops with explicit continuation, offline preparation, custom notification-symbol mappings, 32 typed maneuvers, GPS Compass for bag/pocket use with optional assisted magnetic calibration for a mounted phone, clock sync, connection recovery, appearance, and diagnostics. All app code and replay assets live in `app/src/main`; both variants run the same app unit tests. Live output requires a usable Maps cue, verified selected Pod and explicit guidance arming. The standalone notification adapter additionally requires per-maneuver rendering confirmation; embedded Maps uses the registered protocol defaults described below. Physical compatibility, audio, ignition, and offline behavior require target-device validation. No external API integration or API key is required; in-app Places suggestions are deferred.
 
 **Integrated Maps work (6 December 2026):** the `:embedded` module now compiles the
 same Pod screens, transport, resources and replay assets into a private payload
 inside patched Maps. Its Pod button opens those controls in the same app/process.
 The existing `:app` builds remain a regression reference. Official Google Play
 services are still the first compatibility target; MicroG is not an established
-requirement. Full live navigation and physical-device acceptance remain pending.
+requirement. Real native navigation has now been exercised on the emulator;
+physical-device acceptance remains pending. The [12 December stream audit](docs/maps-stream-audit.md)
+records the r7 failure baseline, r10 fixes and the limits of each validation layer.
 Start continuation work with the [patched Maps decision and handoff](docs/patched-maps-handoff.md),
 then the [full integration record](docs/maps-full-integration.md) and
 [feature acceptance inventory](docs/maps-integration-acceptance.md).
@@ -21,6 +23,16 @@ Pod verification and explicit guidance arming, the embedded app allows the 32
 typed protocol maneuvers in both slots. Bench rendering results remain separate
 by Pod and slot. The full integration record lists the ARM release, emulator
 results and remaining physical checks.
+
+The earlier [guidance recovery work](docs/maps-guidance-recovery.md) addresses
+long reroutes, unreadable following steps and additional known symbols, and adds
+source-state diagnostics for the reported clock-only behavior. The
+[Maps update workflow](docs/maps-updates.md) keeps the integrated interface and
+requires a reviewed adapter for each changed Maps version.
+
+The [default symbol registry](docs/maps-default-symbols.md) supplies all 32 typed
+symbols for both arrows, shows them in Maps settings before any custom capture,
+and preserves corrections across Pod payload updates to the same Maps version.
 
 ## Build and test the preview
 

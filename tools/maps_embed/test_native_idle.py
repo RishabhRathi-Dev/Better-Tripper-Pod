@@ -1,4 +1,4 @@
-"""Production idle boundary regression, discoverable without proprietary APKs or Android tools."""
+"""Production source regressions, discoverable without proprietary APKs or Android tools."""
 from pathlib import Path
 import os
 import shutil
@@ -54,6 +54,12 @@ class NativeIdleBootstrapTests(unittest.TestCase):
             HERE / 'runtime/dev/bettertripperpod/bridge/NativePublisherDispatch.java',
             HERE / 'tests/NativePublisherDispatchTest.java',
         ], 'NativePublisherDispatch: 22 assertions passed')
+
+    def test_following_extraction_failure_preserves_current(self):
+        self.run_java_boundary('NativeStepPairTest', [
+            HERE / 'runtime/dev/bettertripperpod/bridge/NativeStepPair.java',
+            HERE / 'tests/NativeStepPairTest.java',
+        ], 'NativeStepPair: 15 assertions passed')
 
 
 if __name__ == '__main__':

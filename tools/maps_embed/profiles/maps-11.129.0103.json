@@ -1,0 +1,33 @@
+{
+  "id": "11.129.0103",
+  "version_name": "11.129.0103",
+  "version_code": 1067529190,
+  "package": "app.bettertripper.android.apps.maps",
+  "application": "com.google.android.apps.gmm.base.app.GoogleMapsApplication",
+  "component_factory": "androidx.core.app.CoreComponentFactory",
+  "variants": {
+    "official-gms-original-control": {
+      "classes.dex": "68bdb6a7067780899159c6a6d813356c6d54f0eb20fbd0d9a1d1f597564b65d4",
+      "classes2.dex": "ee4a4e90e4d44279edba3235e8dd3af3475676242ef4e29012e07c298b24e071",
+      "classes3.dex": "aa035fc95d8be97b363443c261f4b4c399520ade06c3c8c378603cdf2da698af",
+      "classes4.dex": "0c5c9b13e073142994ebb49509a13df2979112271baefa181cd75b300f57f857",
+      "classes5.dex": "2189bc01d9cdb550af155359d630ba9ea263fdcf8f24e63a1adc0e3f5c67b2ce",
+      "classes6.dex": "9d44ca33a45fbd4d641b940754d2a895e6d79f6458cca4379ee403243ad94301",
+      "classes7.dex": "d656ed587e6bad2e2066ef2696f7018b1403d48058944da0ba955d99975a9899",
+      "classes8.dex": "2d7185adb5d6799304ba1065e7594afd469adc9051b19c389c7969e2eb1dc264",
+      "resources.arsc": "20a114ece575a8ea4f307c51c28dc512cc0d411090d74359d099c03d07084920"
+    },
+    "official-gms-identity-corrected": {
+      "classes.dex": "68bdb6a7067780899159c6a6d813356c6d54f0eb20fbd0d9a1d1f597564b65d4",
+      "classes2.dex": "ee4a4e90e4d44279edba3235e8dd3af3475676242ef4e29012e07c298b24e071",
+      "classes3.dex": "aa035fc95d8be97b363443c261f4b4c399520ade06c3c8c378603cdf2da698af",
+      "classes4.dex": "1ce77ea60730690d021f74526c935c1d1392c92329400c57427e050e12a8d197",
+      "classes5.dex": "2189bc01d9cdb550af155359d630ba9ea263fdcf8f24e63a1adc0e3f5c67b2ce",
+      "classes6.dex": "0df8400bd33a99d482ea58de3e83cf384d1831b5698a7f6020fc4168ea39c34f",
+      "classes7.dex": "d656ed587e6bad2e2066ef2696f7018b1403d48058944da0ba955d99975a9899",
+      "classes8.dex": "2d7185adb5d6799304ba1065e7594afd469adc9051b19c389c7969e2eb1dc264",
+      "classes9.dex": "0e1a1f39bc635557e525185bb2e0c434f5002b1cbc1b1283261c3ce067e8029f",
+      "resources.arsc": "20a114ece575a8ea4f307c51c28dc512cc0d411090d74359d099c03d07084920"
+    }
+  }
+}

@@ -1,52 +1,108 @@
-# Phone/Pod test checklist
+# Embedded Maps / Tripper Pod acceptance checklist
 
-Copy **Better-Tripper-Pod-0.1.0-phone-test.apk** to your phone and open it to install: Android 12+, optimized release, local test certificate, package `dev.bettertripperpod`, about 2.8 MiB. Stop the separate debug copy if installed; use this copy for testing.
+The reported **r7 phone test failed with the Pod remaining on its clock**.
+**r9 has not been tested on the phone.** The [r10 audit candidate](maps-stream-audit.md)
+has software validation and still needs physical acceptance. Record the exact
+APK filename and SHA-256; software tests alone do not establish physical acceptance.
 
-**Operate the phone only while parked.** Use an observer for timing. Initially keep auto-connect and the next-trip watcher off.
+Use **Pod inside patched Maps**, package `app.bettertripper.android.apps.maps`.
+Update the existing clone with the same package/signing key; do not uninstall it.
+This embedded path does **not** require Notification access. The
+[standalone notification adapter](maps-adapter.md) is a separate legacy workflow.
 
-## Parked setup: two separate approvals
+Operate the phone while parked. Use a passenger/observer or controlled ride for
+moving checks. Initially leave auto-connect, the next-trip watcher and Compass off.
 
-- [ ] Keep Bluetooth on; stop competing Pod apps. **Open Pod controls → Set up your Pod → Grant Nearby devices access → Scan for Pod** before ignition-on. Select your Pod and **Submit displayed PIN** using its six-digit PIN.
-- [ ] **Confirm physical pairing cue → I saw the cue** only for an established success cue; otherwise stop. Then **Stop bench and disconnect → Reconnect remembered Pod** for fresh remembered setup before samples/handoff; check the clock.
-- [ ] **Show [maneuver] sample** for each needed maneuver; verify arrow/167 m before **Confirm [maneuver] at 167 m on Pod**. Check Day/Night. Library browsing is not approval; glyph support is device-specific.
-- [ ] **Use connected Pod for navigation**; grant Notification access. Start Maps navigation, return parked and **Attach current Maps trip**. **Review supported turn**: compare arrow/next-step distance before **Arrow and distance match**. Approve supported cues individually; leave unknowns unavailable. **Send Maps guidance to Pod** and verify physical output.
+## Parked setup and first live cue
 
-If Android reports restricted settings, use this app's **Settings → Apps → Better Tripper Pod → More → Allow restricted settings**, then retry Notification access. [Android's instructions](https://support.google.com/android/answer/12623953?hl=en).
+- [ ] Stop competing Pod apps. Open **Pod → Set up your Pod**, grant Nearby
+  devices access, scan before ignition-on, select your Pod and enter its displayed
+  PIN. Confirm the physical setup cue only when seen.
+- [ ] Reconnect the remembered Pod and check its clock. Physically verify and
+  confirm at least one main-arrow sample at **167 m** on this selected Pod. Check
+  left/right and a following-arrow sample too. Record the actual rendering.
+- [ ] **Maps guidance settings** must show **Built-in Maps symbols (32)** with
+  glyphs and registration for both arrows. Empty **Saved corrections** is normal;
+  no individual default-icon capture is needed. Check any existing disabled or
+  changed correction.
+- [ ] Start a route in the same patched Maps app. In Pod controls, choose
+  **Use connected Pod for navigation → Attach current Maps trip → Send Maps
+  guidance to Pod**. Verify the selected Pod, attached trip and enabled output.
+  Compare a recognized current maneuver/distance with the physical Pod.
+- [ ] An unsupported departure symbol may wait for review. A later known turn
+  should recover automatically in that same attachment, without another attach/arm.
 
-## Maps guidance and Stop
+Bench commands working does not prove the live Maps path is attached and armed.
 
-- [ ] Check turns, decreasing step distance and metre/kilometre transitions while locked. Compare speech/alerts/audio routing with Maps alone. Record wrong, missed and delayed displays.
-- [ ] Observe rerouting, stale/unreadable cues and arrival/end: old guidance must stop refreshing. With the next-trip watcher off, a separate trip needs explicit attachment. Mark unexercised cases.
-- [ ] Parked: **Stop Pod connection** during guidance and during retry. Connection, Compass and recovery stop while Maps continues; ignition cycling must not revive the stopped session. Withdrawal does **not** promise immediate blanking/native-clock return: record watchdog behavior and clock-return time.
+## Controlled ride and recovery
 
-## Reconnection and permissions
+- [ ] Check two different consecutive turns. The main arrow/distance must match
+  Maps' current step; the small arrow is the maneuver **after** it. Observe a pair
+  advance, such as **left / right → right / destination**, on the physical Pod.
+- [ ] Check decreasing distance, metre/kilometre changes and a roundabout if
+  available. Missing following data should blank only the small slot while a
+  valid main turn continues. Record wrong, missing and delayed cues separately.
+- [ ] Lock the phone for **5–10 minutes** spanning several turns. Guidance should
+  advance without reopening Pod controls. Record clock-only intervals, drops,
+  recovery delays and whether unlocking changes them. Check voice/headset routing.
+- [ ] When Maps hides guidance for rerouting/source loss, old Pod turns must stop
+  refreshing; fresh usable guidance should recover. A background route refresh
+  with a usable Maps turn card should not itself force the Pod to its clock.
+- [ ] Parked, cycle ignition/drop the link during an active session. Reconnect the
+  same Pod and verify only the current fresh pair returns. Repeat with the phone
+  locked; record recovery time and any stale turn.
+- [ ] Test arrival and **Stop Pod connection**, including during retry. Stop must
+  end output/recovery while Maps remains usable. Ignition must not revive a stopped
+  session. A separate trip needs explicit attachment and arming with the watcher off.
 
-- [ ] Active session: cycle ignition, including while locked. Time recovery to **Pod connected**; check same-Pod recovery without stale turns. **Try reconnect now** advances retry. Test [auto-connect modes](feature-roadmap.md#4-auto-connect-on-ignition-and-recover-a-dropped-link) separately.
-- [ ] Nearby permission loss/Bluetooth off must stop BLE; restore and reconnect explicitly. Notification-access loss stops Maps output but may retain the eligible clock link. Denying silent status notifications alone must not revoke guidance.
+Withdrawal stops refresh; immediate blanking/native-clock return is not promised.
+Record the actual watchdog/disconnect and clock-return time.
 
-## Idle Compass
+## Separate clock-only failure causes
 
-- [ ] Maps ended, Pod ready: enable **Show Compass when idle**. Default **Bag / pocket (GPS)** needs precise Location and movement (at least 2 m/s). Start from visible controls; test locked-screen delivery. Stationary/poor GPS withdraws heading; phone orientation must not affect it.
-- [ ] Optional **Mounted phone (magnetic)**: secure phone top-edge-forward, below 70° above horizontal. **Calibrate mount**, confirm placement, hold still until **Save alignment**, then **Confirm phone is secured in the calibrated mount**. Compare an independent compass. No Location needed; interference remains possible. Reconfirm after reconnect; recalibrate after repositioning. Choose GPS before removing the phone.
-- [ ] Navigation/pending Maps guidance suppresses Compass. Poor/stale magnetic data withdraws heading without silently switching to GPS.
+When parked, use **Ride diagnostics → Mark test moment**, then **Copy report**.
+Record Maps' cue, the phone's Pod preview and both physical arrows at that time.
 
-## Paired battery check
+| Evidence | Failure boundary to investigate |
+| --- | --- |
+| Maps waiting; visibility/distance/extraction unavailable | Source extraction or eligibility, before BLE |
+| Phone guiding; output disarmed or setup unverified | Selected Pod, attachment or arming |
+| Output eligible; no live navigation write submitted | Scheduling or transport admission |
+| Navigation write submitted, then timeout/disconnect without completion | Android/BLE delivery or deadlines |
+| Navigation write completed; physical Pod still shows clock | Hardware rendering/protocol or later refresh gaps |
+| Only keepalive or bench writes complete | Live Maps delivery remains unproven |
 
-- [ ] Match route, phone, Maps mode, voice/headset, brightness/lock pattern, network, Bluetooth, battery saver and starting charge/temperature. Run unplugged, without recording/probes.
-- [ ] **A: Maps alone** — stop/force-stop the companion. **B: Maps + bridge** — connect, attach and enable approved output. Run **30–60 minutes each**, repeating A→B then B→A. Keep Compass off; test idle Compass separately.
-- [ ] Record cue quality, drops/recovery and typical/worst turn-to-Pod delay alongside power. **Battery points/hour = (start % − end %) × 60 ÷ minutes**. Lower drain with worse guidance fails.
+**Android write completion is not proof of a rendered arrow.** Pair submitted and
+completed **navigation** writes with physical observations; keepalive callbacks
+prove neither arrow slot.
 
-## Results
+## Optional checks after guidance passes
 
-Phone/Android: ____  Maps version/language: ____  Pod model/firmware: ____
+- [ ] Test Nearby permission loss/Bluetooth off, then explicit restoration and
+  reconnect. Denying status notifications alone should not revoke guidance.
+- [ ] With Maps ended, test idle GPS Compass with precise Location and movement.
+  Stationary/poor GPS withdraws heading; navigation suppresses Compass. Test
+  mounted magnetic calibration separately using the [Compass guide](feature-roadmap.md).
+- [ ] Compare the same patched APK under matched conditions, unplugged:
+  **A: Pod connection stopped; B: connected, attached and armed**. Run 30–60 minutes
+  each, then reverse order. Record battery points/hour alongside cue quality and
+  drops. Stock Maps is a separate comparison because its version/package may differ.
 
-APK/SHA-256: ____  Date/route: ____  Failures or unexercised checks: ____
+## Record
 
-| Order / A or B | Minutes | Battery start→end / points per hour | Wrong/missed cues | Drops / recovery | Delay / heat / notes |
-| --- | --- | --- | --- | --- | --- |
-| 1 | | | | | |
-| 2 | | | | | |
-| 3 | | | | | |
-| 4 | | | | | |
+Phone / Android / power-saving setting: ____  Maps version / language: ____
 
-Parked: **Ride diagnostics → Mark test moment**; **Copy report** afterward. Logs do not prove rendering. Exclude PINs/private route details. Details: [Maps](maps-adapter.md), [Pod](pod-transport.md), [Compass/battery](feature-roadmap.md).
+Pod model / firmware: ____  APK / SHA-256: ____  Date / route: ____
+
+| Check | Physical main / following | Phone preview / output state | Timestamp / diagnostics |
+| --- | --- | --- | --- |
+| Parked samples and attach/arm | | | |
+| Consecutive turn pair | | | |
+| Locked-phone guidance | | | |
+| Reroute / unavailable cue | | | |
+| Reconnect | | | |
+| Arrival / Stop / later trip | | | |
+
+Mark unexercised cases. Exclude PINs/private route details from shared reports.
+Details: [Pod transport](pod-transport.md), [default symbols](maps-default-symbols.md),
+[patched Maps updates](maps-updates.md).

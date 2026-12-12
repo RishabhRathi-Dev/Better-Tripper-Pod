@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
@@ -102,28 +103,34 @@ internal fun EmbeddedMapsSettings(activity: Activity, onBack: () -> Unit) {
     var message by remember { mutableStateOf<Int?>(null) }
     val watching by MapsAttachment.watchingNextTrip.collectAsStateWithLifecycle()
     val mappings = remember(revision) { MapsAttachment.embeddedMappings() }
+    val defaults = remember(revision) { MapsAttachment.embeddedDefaultManeuvers() }
     LifecycleResumeEffect(activity) {
         MapsAttachment.refresh()
         revision++
         onPauseOrDispose { review = null }
     }
     AppScreen(stringResource(R.string.maps_settings_title), onBack = onBack) {
-        Text(stringResource(R.string.maps_next_trip_description))
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.maps_watch_next_trip), Modifier.weight(1f))
-            Switch(checked = watching, onCheckedChange = { enabled ->
-                if (!enabled) MapsAttachment.cancelNextTripWatch()
-                else if (!MapsAttachment.watchNextTrip(activity)) message = R.string.maps_watch_unavailable
-            })
+        Text(stringResource(R.string.maps_embedded_defaults_title, defaults.size), style = MaterialTheme.typography.titleMedium)
+        Text(stringResource(R.string.maps_embedded_defaults_status))
+        defaults.chunked(2).forEach { pair ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                pair.forEach { maneuver ->
+                    Row(Modifier.weight(1f).heightIn(min = 44.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        TurnGlyph(maneuver, MaterialTheme.colorScheme.primary, Modifier.size(24.dp))
+                        Text(maneuverLabel(maneuver), style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            }
         }
         HorizontalDivider()
-        Text(stringResource(R.string.maps_custom_symbols_title), style = MaterialTheme.typography.titleMedium)
+        Text(stringResource(R.string.maps_embedded_corrections_title), style = MaterialTheme.typography.titleMedium)
         Text(stringResource(R.string.maps_embedded_symbols_description))
         Button(onClick = {
             review = MapsAttachment.embeddedCurrentTurnForReview()
             message = if (review == null) R.string.maps_symbol_unavailable else null
         }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.maps_capture_symbol)) }
-        if (mappings.isEmpty()) Text(stringResource(R.string.maps_no_custom_symbols))
+        if (mappings.isEmpty()) Text(stringResource(R.string.maps_embedded_no_corrections))
         mappings.forEachIndexed { index, mapping ->
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(stringResource(R.string.maps_embedded_saved_symbol, index + 1, maneuverLabel(mapping.maneuver)),
@@ -149,6 +156,15 @@ internal fun EmbeddedMapsSettings(activity: Activity, onBack: () -> Unit) {
             Text(stringResource(R.string.maps_reset_symbols))
         }
         message?.let { Text(stringResource(it)) }
+        HorizontalDivider()
+        Text(stringResource(R.string.maps_next_trip_description))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.maps_watch_next_trip), Modifier.weight(1f))
+            Switch(checked = watching, onCheckedChange = { enabled ->
+                if (!enabled) MapsAttachment.cancelNextTripWatch()
+                else if (!MapsAttachment.watchNextTrip(activity)) message = R.string.maps_watch_unavailable
+            })
+        }
     }
     review?.let { offered ->
         EmbeddedTurnDialog(offered, onDismiss = { review = null }) { selected ->

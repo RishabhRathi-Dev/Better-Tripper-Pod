@@ -68,8 +68,13 @@ public final class EmbeddedAcceptance extends Instrumentation {
     private boolean nativeInspect;
     private boolean nativeOff;
     private boolean nativeDispatch;
+    private boolean nativeStream;
+    private Bundle arguments;
+    private JSONObject streamObservation;
+    private JSONArray guidedFixtureObservations;
     private final JSONArray nativeSnapshots = new JSONArray();
     private final JSONArray idleObservations = new JSONArray();
+    private final JSONArray settingsScrollAttempts = new JSONArray();
     private JSONObject dispatchObservation;
     private Object firstInspectedManager;
     private boolean screenChanged;
@@ -80,7 +85,9 @@ public final class EmbeddedAcceptance extends Instrumentation {
     @Override public void onCreate(Bundle args) {
         super.onCreate(args);
         String mode = args == null ? "full" : args.getString("mode", "full");
-        if (!mode.equals("full") && !mode.equals("ui-only") && !mode.equals("native-state-inspect") && !mode.equals("native-off-acceptance") && !mode.equals("native-dispatch-acceptance")) throw new IllegalArgumentException("Unknown harness mode");
+        if (!mode.equals("full") && !mode.equals("ui-only") && !mode.equals("native-state-inspect") && !mode.equals("native-off-acceptance") && !mode.equals("native-dispatch-acceptance") && !mode.equals("native-stream-audit")) throw new IllegalArgumentException("Unknown harness mode");
+        arguments = args == null ? new Bundle() : new Bundle(args);
+        nativeStream = mode.equals("native-stream-audit");
         uiOnly = mode.equals("ui-only");
         nativeOff = mode.equals("native-off-acceptance");
         nativeDispatch = mode.equals("native-dispatch-acceptance");
@@ -93,7 +100,11 @@ public final class EmbeddedAcceptance extends Instrumentation {
         try {
             target = getTargetContext();
             guard();
-            if (nativeInspect) {
+            if (nativeStream) {
+                noHardware("before native stream");
+                streamObservation = NativeStreamAudit.run(this, target, arguments);
+                noHardware("after native stream");
+            } else if (nativeInspect) {
                 exerciseNativeInspection();
             } else {
             if (!uiOnly) {
@@ -143,13 +154,16 @@ public final class EmbeddedAcceptance extends Instrumentation {
         Bundle result = new Bundle();
         JSONObject report = new JSONObject();
         try {
-            report.put("schema", 1).put("mode", nativeDispatch ? "native-dispatch-acceptance" : nativeOff ? "native-off-acceptance" : nativeInspect ? "native-state-inspect" : uiOnly ? "ui-only" : "full")
-                .put("evidence", nativeDispatch ? "two synthetic no-op native OFF inputs through bcpt.b and compiled dispatch; not read-only or real navigation" : nativeInspect ? "read-only cached native manager fields; no synthetic publications or provider calls" : uiOnly ? "component recreation, resources, assets and native loading; not guidance validation" : "synthetic callbacks and component launches; not real Maps navigation")
+            report.put("schema", 1).put("mode", nativeStream ? "native-stream-audit" : nativeDispatch ? "native-dispatch-acceptance" : nativeOff ? "native-off-acceptance" : nativeInspect ? "native-state-inspect" : uiOnly ? "ui-only" : "full")
+                .put("evidence", nativeStream ? "public route intent and read-only native publications; optional detached actual-native-object fixtures labeled separately" : nativeDispatch ? "two synthetic no-op native OFF inputs through bcpt.b and compiled dispatch; not read-only or real navigation" : nativeInspect ? "read-only cached native manager fields; no synthetic publications or provider calls" : uiOnly ? "component recreation, resources, assets and native loading; not guidance validation" : "synthetic callbacks and component launches; not real Maps navigation")
                 .put("package", TARGET).put("passed", passed).put("success", failure == null)
                 .put("hardware_commands", 0).put("assertions", assertions);
             if (nativeSnapshots.length() > 0) report.put("native_cached_state", nativeSnapshots);
             if (nativeOff) report.put("authoritative_idle_observations", idleObservations);
             if (dispatchObservation != null) report.put("synthetic_native_dispatch", dispatchObservation);
+            if (streamObservation != null) report.put("native_stream", streamObservation);
+            if (guidedFixtureObservations != null) report.put("detached_native_guided_fixtures", guidedFixtureObservations);
+            if (settingsScrollAttempts.length() > 0) report.put("settings_scroll_attempts", settingsScrollAttempts);
             if (failure != null && lastAccessibilityDiagnostic != null) report.put("accessibility_failure_context", lastAccessibilityDiagnostic);
         } catch (Exception impossible) { throw new AssertionError(impossible); }
         result.putString("report", report.toString());
@@ -193,6 +207,14 @@ public final class EmbeddedAcceptance extends Instrumentation {
         if (nativeOff) exerciseAuthoritativeIdle(resumed);
         if (nativeDispatch) exerciseNativeDispatch(resumed);
         noHardware("after native inspection");
+    }
+
+    void exerciseNativeGuidedFixtures(Object cachedManager) throws Exception {
+        Class<?> podHost = Class.forName(PREFIX + "host.PodHost", false, target.getClassLoader());
+        ClassLoader fixturePayload = (ClassLoader) main(() -> invoke(podHost, "loader"));
+        guidedFixtureObservations = (JSONArray) main(() -> NativeGuidedFixtures.run(target, cachedManager, fixturePayload));
+        for (int i = 0; i < guidedFixtureObservations.length(); i++)
+            check("actual native extraction: " + guidedFixtureObservations.getJSONObject(i).getString("name"), true);
     }
 
     private void exerciseNativeDispatch(Activity controls) throws Exception {
@@ -491,6 +513,8 @@ public final class EmbeddedAcceptance extends Instrumentation {
         JSONObject warning = navigation(SystemClock.elapsedRealtimeNanos(), false, false, 2).put("rerouting", true);
         publish(warning);
         check("rerouting withdraws both arrows", guidance() == null && following() == null);
+        check("active rerouting keeps attachment without recovery timeout", generation.equals(generation())
+            && "WAITING_FOR_FRESH_GUIDANCE".equals(phase()) && invoke(state(), "getDeadlineMillis") == null);
         checkPodPair("rerouting", null, null, null);
         publish(navigation(SystemClock.elapsedRealtimeNanos(), true, false, 3));
         check("fresh reroute recovers same attachment", generation.equals(generation()) && "LEFT".equals(maneuver(guidance())));
@@ -498,6 +522,15 @@ public final class EmbeddedAcceptance extends Instrumentation {
         publish(noFollowing);
         check("current remains valid without following", "RIGHT".equals(maneuver(guidance())) && following() == null);
         checkPodPair("following absent", "RIGHT", null, noFollowing.getLong("sourceElapsedRealtimeNanos") / 1_000_000 + 30_000);
+        JSONObject unreadableFollowing = navigation(SystemClock.elapsedRealtimeNanos(), false, false, 3)
+            .put("following", new JSONObject().put("unreadable", true));
+        publish(unreadableFollowing);
+        check("native following extraction failure preserves current", "RIGHT".equals(maneuver(guidance())) && following() == null);
+        check("native unreadable following marker survives parser", bool(main(() -> invoke(invoke(source, "getLatest"), "getFollowingUnreadable"))));
+        publish(envelope(SystemClock.elapsedRealtimeNanos(), 2).put("valid", false).put("reason", "missing-guided-state"));
+        check("native extraction error envelope withdraws both arrows", guidance() == null && following() == null);
+        check("native extraction reason survives missing route fields", "missing-guided-state".equals(
+            main(() -> invoke(invoke(source, "getLatest"), "getError"))));
         JSONObject unknown = navigation(SystemClock.elapsedRealtimeNanos(), false, false, 3);
         unknown.getJSONObject("current").put("drawable", "da_turn_unknown");
         publish(unknown);
@@ -552,15 +585,65 @@ public final class EmbeddedAcceptance extends Instrumentation {
         check("Stop cancels next-trip watch", !bool(main(() -> invoke(invoke(attachment, "getWatchingNextTrip"), "getValue"))));
         publish(navigation(SystemClock.elapsedRealtimeNanos(), true, false, 8));
         check("stopped watcher cannot autoattach later navigation", generation() == null && guidance() == null);
+        exerciseLongReroute();
         noHardware("after synthetic lifecycle");
     }
 
     private JSONObject manualReviewNavigation(long observed) throws Exception {
         JSONObject publication = navigation(observed, false, false, 1);
-        // Normal on-ramps reuse the ordinary turn drawable. They require review.
-        publication.getJSONObject("current").put("type", "5");
-        publication.getJSONObject("following").put("type", "5");
+        // Deliberately unsupported artwork/type pair exercises explicit review.
+        // Normal on-ramps (type 5) are now recognized automatically.
+        publication.getJSONObject("current").put("type", "8");
+        publication.getJSONObject("following").put("type", "8");
         return publication;
+    }
+
+    /** Detached production reducer with synthetic clocks; no wall wait or owner-clock mutation. */
+    private void exerciseLongReroute() throws Exception {
+        Class<?> function1 = payload.loadClass("kotlin.jvm.functions.Function1");
+        Object recognizer = Proxy.newProxyInstance(payload, new Class<?>[]{function1}, (proxy, method, args) -> {
+            if (method.getDeclaringClass() == Object.class) {
+                if (method.getName().equals("toString")) return "software-only native recognizer";
+                if (method.getName().equals("hashCode")) return System.identityHashCode(proxy);
+                if (method.getName().equals("equals")) return proxy == args[0];
+            }
+            if (method.getName().equals("invoke") && args != null && args.length == 1)
+                return invoke(args[0], "getSuggestedManeuver");
+            throw new UnsupportedOperationException(method.toString());
+        });
+        java.lang.reflect.Constructor<?> constructor = payload.loadClass(PREFIX + "maps.EmbeddedMapsSource")
+            .getDeclaredConstructor(function1, long.class);
+        constructor.setAccessible(true);
+        Object fixtureSource = constructor.newInstance(recognizer, 30_000L);
+        Object parser = singleton("maps.EmbeddedMapsSnapshotParser");
+        Object input = invoke(parser, "parse", navigation(100_000_000L, false, false, 1).toString());
+        invoke(fixtureSource, "accept", input, 100L, 100L, 100_000_000L);
+        Object fixtureGeneration = invoke(fixtureSource, "attach", 100L);
+        check("software reroute: initial guidance available", fixtureGeneration != null
+            && "RIGHT".equals(maneuver(invoke(invoke(fixtureSource, "getState"), "getGuidance"))));
+        for (long time : new long[]{200L, 8_000L, 16_000L, 24_000L}) {
+            JSONObject unavailable = navigation(time * 1_000_000L, false, false, 1)
+                .put("rerouting", true).put("onRoute", false).put("metersToCurrent", -1)
+                .put("current", JSONObject.NULL).put("following", JSONObject.NULL);
+            input = invoke(parser, "parse", unavailable.toString());
+            invoke(fixtureSource, "accept", input, time, time, time * 1_000_000L);
+            Object state = invoke(fixtureSource, "getState");
+            check("software reroute at " + time + "ms: attachment retained without arrows",
+                fixtureGeneration.equals(invoke(state, "getGeneration")) && invoke(state, "getGuidance") == null
+                && invoke(fixtureSource, "getFollowing") == null && invoke(state, "getDeadlineMillis") == null
+                && "WAITING_FOR_FRESH_GUIDANCE".equals(String.valueOf(invoke(state, "getPhase"))));
+        }
+        input = invoke(parser, "parse", navigation(25_000_000_000L, true, false, 2).toString());
+        invoke(fixtureSource, "accept", input, 25_000L, 25_000L, 25_000_000_000L);
+        Object recovered = invoke(fixtureSource, "getState");
+        check("software reroute: fresh replacement recovers same attachment after 25 seconds",
+            fixtureGeneration.equals(invoke(recovered, "getGeneration"))
+                && "LEFT".equals(maneuver(invoke(recovered, "getGuidance")))
+                && number(invoke(recovered, "getDeadlineMillis")) == 55_000L);
+        invoke(fixtureSource, "advanceTime", 55_000L);
+        check("software reroute: recovered cue expires at original deadline",
+            invoke(invoke(fixtureSource, "getState"), "getGuidance") == null && invoke(fixtureSource, "getFollowing") == null);
+        invoke(fixtureSource, "stop");
     }
 
     /** One real flow value owns both slots; separate legacy flows are only cross-checked here. */
@@ -717,6 +800,13 @@ public final class EmbeddedAcceptance extends Instrumentation {
         int appName = wrapped.getResources().getIdentifier("app_name", "string", "dev.bettertripperpod.payload");
         check("payload resources use package 0x80", appName >>> 24 == 0x80);
         for (String name : ACTIVITIES) {
+            if (name.equals("MapsSettingsActivity") && !uiOnly) {
+                check("settings starts without saved corrections", bool(main(() -> invoke(runtime, "reset"))) &&
+                    ((List<?>) main(() -> invoke(attachment, "embeddedMappings"))).isEmpty());
+                List<?> defaults = (List<?>) main(() -> invoke(attachment, "embeddedDefaultManeuvers"));
+                check("fresh settings has all 32 unique registered defaults", defaults.size() == 32 &&
+                    new java.util.HashSet<>(defaults).size() == 32);
+            }
             expectedActivity = PREFIX + name;
             resumed = null; activityReady = new CountDownLatch(1);
             main(() -> { target.startActivity(new Intent().setClassName(TARGET, expectedActivity).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return null; });
@@ -732,8 +822,73 @@ public final class EmbeddedAcceptance extends Instrumentation {
             check(name + " recreation uses new payload instance", replacement != null && replacement != actual && replacement.getClass().getClassLoader() == payload);
             check(name + " recreated with saved state", bool(main(() -> restoredActivities.get(replacement))));
             check(name + " recreation resolves resources", main(() -> replacement.getString(appName)).equals("Better Tripper Pod"));
+            if (name.equals("MapsSettingsActivity")) exerciseDefaultSymbolSettings();
             noHardware(name);
         }
+    }
+
+    private void exerciseDefaultSymbolSettings() throws Exception {
+        String title = String.format(java.util.Locale.ROOT, resourceString("maps_embedded_defaults_title"), 32);
+        check("settings shows registered default count", waitText(title, true));
+        check("settings explains defaults cover both arrows", waitText(resourceString("maps_embedded_defaults_status"), true));
+        check("settings shows named default straight symbol", waitText(resourceString("guidance_straight"), true));
+        check("settings shows named default left symbol", waitText(resourceString("guidance_left"), true));
+        // Accessibility labels can arrive before the activity's slide-in finishes.
+        // Keep this bounded wait in the harness so the artifact depicts the settled UI.
+        SystemClock.sleep(600);
+        getUiAutomation().waitForIdle(100, 3_000);
+        android.graphics.Bitmap screenshot = getUiAutomation().takeScreenshot();
+        check("default symbol layout screenshot captured", screenshot != null);
+        File artifacts = target.getExternalFilesDir(null);
+        check("default symbol screenshot directory available", artifacts != null);
+        try (java.io.FileOutputStream output = new java.io.FileOutputStream(new File(artifacts, "pod-default-symbols.png"))) {
+            check("default symbol layout screenshot saved", screenshot.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, output));
+        } finally {
+            screenshot.recycle();
+        }
+        check("saved corrections section reachable below default grid", scrollSettingsToText(resourceString("maps_embedded_corrections_title")));
+        if (!uiOnly) {
+            check("empty corrections do not imply empty default registration", scrollSettingsToText(resourceString("maps_embedded_no_corrections")));
+        }
+    }
+
+    private boolean scrollSettingsToText(String text) throws Exception {
+        for (int attempt = 0; attempt < 12; attempt++) {
+            // A screenshot/recreation can leave the framework's cached virtual
+            // nodes stale. Re-read the live Compose semantics on every attempt.
+            getUiAutomation().clearCache();
+            AccessibilityNodeInfo found = findText(text);
+            if (found != null && found.isVisibleToUser()) return true;
+            ArrayDeque<AccessibilityNodeInfo> pending = new ArrayDeque<>();
+            AccessibilityNodeInfo root = getUiAutomation().getRootInActiveWindow();
+            if (root != null) pending.add(root);
+            boolean scrolled = false;
+            JSONArray candidates = new JSONArray();
+            int visited = 0;
+            while (!pending.isEmpty() && visited++ < 512) {
+                AccessibilityNodeInfo node = pending.removeFirst();
+                if (node.isVisibleToUser() && (node.isScrollable() || node.getActionList().contains(
+                    AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD))) {
+                    boolean refreshed = node.refresh();
+                    boolean accepted = refreshed && node.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD);
+                    candidates.put(describe(node, 0).put("refreshed", refreshed).put("action_accepted", accepted));
+                    if (accepted) { scrolled = true; break; }
+                }
+                for (int i = 0; i < node.getChildCount(); i++) {
+                    AccessibilityNodeInfo child = node.getChild(i);
+                    if (child != null) pending.addLast(child);
+                }
+            }
+            settingsScrollAttempts.put(new JSONObject().put("query", text).put("attempt", attempt)
+                .put("action_accepted", scrolled).put("candidates", candidates));
+            // Scroll actions animate asynchronously. A temporarily unavailable
+            // action is retried from a fresh tree instead of ending the test.
+            SystemClock.sleep(350);
+            getUiAutomation().waitForIdle(100, 1_000);
+        }
+        getUiAutomation().clearCache();
+        AccessibilityNodeInfo found = findText(text);
+        return found != null && found.isVisibleToUser();
     }
 
     @Override public void callActivityOnCreate(Activity activity, Bundle savedState) {
@@ -849,7 +1004,8 @@ public final class EmbeddedAcceptance extends Instrumentation {
         String text = String.valueOf(node.getText());
         return result.put("class", String.valueOf(node.getClassName())).put("package", String.valueOf(node.getPackageName()))
             .put("text", text.length() > 100 ? text.substring(0, 100) : text).put("visible", node.isVisibleToUser())
-            .put("clickable", node.isClickable()).put("enabled", node.isEnabled()).put("children", node.getChildCount());
+            .put("clickable", node.isClickable()).put("enabled", node.isEnabled()).put("children", node.getChildCount())
+            .put("scrollable", node.isScrollable()).put("actions", node.getActionList().toString());
     }
     private boolean waitText(String text, boolean present) {
         long end = SystemClock.elapsedRealtime() + 4_000;
@@ -912,7 +1068,7 @@ public final class EmbeddedAcceptance extends Instrumentation {
     private String maneuver(Object value) throws Exception { return value == null ? null : invoke(value, "getManeuver").toString(); }
 
     private void noHardware(String stage) throws Exception {
-        if (uiOnly || nativeInspect) {
+        if (uiOnly || nativeInspect || nativeStream) {
             for (String file : new String[]{"better-tripper-pod.pod-hardware-evidence", "better-tripper-pod.bench-pod"}) {
                 check(stage + ": no stored hardware record " + file,
                     !new File(target.getNoBackupFilesDir(), file).exists() && !new File(target.getNoBackupFilesDir(), file + ".bak").exists());

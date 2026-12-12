@@ -5,6 +5,12 @@ official-Play-services Maps clone. It performs no emulator, phone or Pod actions
 The user-facing Pod entry is a button in Maps; the payload is never installed as
 a separate application. Build success is not runtime or physical-Pod acceptance.
 
+For Maps updates, use the [compatibility preflight and update workflow](../../docs/maps-updates.md).
+The Pod payload is reusable, but each changed Maps version needs a reviewed
+native adapter. The assembler checks the complete reviewed DEX/resource
+fingerprint before building; it cannot accept an arbitrary newer APK by changing
+the expected hash. The current supported Maps version remains 11.129.0103.
+
 ## Boundaries
 
 - Maps retains its original DEX classes, native library, resource table, assets,

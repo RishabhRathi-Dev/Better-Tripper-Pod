@@ -21,6 +21,7 @@ internal enum class PodTransportEvent(val label: String) {
     UNEXPECTED_WRITE_CALLBACK("Unexpected GATT write callback"),
     WRITE_REJECTED("Android rejected a GATT write"),
     WRITE_TIMEOUT("GATT write callback timed out"),
+    WAKE_UNAVAILABLE("Android could not keep active Pod deadlines awake"),
     SCAN_FAILED("Bluetooth scan failed"),
     SCAN_TIMEOUT("Scan window ended without finding the Pod"),
     PHASE_TIMEOUT("Setup phase reached its time limit"),

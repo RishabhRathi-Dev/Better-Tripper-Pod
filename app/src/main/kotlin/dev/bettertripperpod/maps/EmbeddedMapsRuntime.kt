@@ -19,6 +19,7 @@ internal object EmbeddedMapsRuntime {
     private var drainPosted = false
     private var overflow = false
     private val mappingsByKey = linkedMapOf<String, EmbeddedSymbolMapping>()
+    private var registeredDefaults: List<Maneuver> = emptyList()
     val source = EmbeddedMapsSource(approved = { step ->
         EmbeddedMapsSymbolRecognizer.resolve(step, mappingsByKey[step.symbolKey])
     })
@@ -26,7 +27,7 @@ internal object EmbeddedMapsRuntime {
         private set
     var diagnosticsContext: Application? = null
         private set
-    private var profile = ""
+    private var profile: EmbeddedSymbolProfile? = null
     private var mappingFile: AtomicFile? = null
 
     fun install(app: Application) {
@@ -35,8 +36,9 @@ internal object EmbeddedMapsRuntime {
         if (info.longVersionCode != 1067529190L || info.versionName != EmbeddedMapsSource.PROFILE ||
             app.packageName !in setOf("app.bettertripper.android.apps.maps", "app.morphe.android.apps.maps")
         ) return
+        registeredDefaults = EmbeddedMapsSymbolRecognizer.defaults.map { it.maneuver }
         diagnosticsContext = app
-        profile = "${app.packageName}|${info.longVersionCode}|${info.lastUpdateTime}|${Build.FINGERPRINT}"
+        profile = EmbeddedSymbolProfile(app.packageName, info.longVersionCode, checkNotNull(info.versionName), Build.FINGERPRINT)
         mappingFile = AtomicFile(File(app.noBackupFilesDir, "embedded-pod-symbols.properties"))
         loadMappings()
         installed = true
@@ -75,12 +77,15 @@ internal object EmbeddedMapsRuntime {
         MapsAttachment.embeddedChanged()
     }
 
+    /** Built-ins are registered from the versioned rule catalog, independently of saved overrides. */
+    fun defaultManeuvers(): List<Maneuver> =
+        if (installed) registeredDefaults else emptyList()
     fun mappings(): List<EmbeddedSymbolMapping> = mappingsByKey.values.sortedBy { it.symbolKey }
     fun review(): EmbeddedTurnReview? = source.review(SystemClock.elapsedRealtime())
     fun confirm(review: EmbeddedTurnReview, maneuver: Maneuver): Boolean {
         if (!source.matchesReview(review, SystemClock.elapsedRealtime()) || !review.step.permitsMapping(maneuver)) return false
         val changed = mappingsByKey.toMutableMap()
-        if (review.step.symbolKey !in changed && changed.size >= 64) return false
+        if (review.step.symbolKey !in changed && changed.size >= EmbeddedSymbolSettings.MAX_CORRECTIONS) return false
         changed[review.step.symbolKey] = EmbeddedSymbolMapping(review.step.symbolKey, maneuver)
         return saveMappings(changed)
     }
@@ -93,10 +98,7 @@ internal object EmbeddedMapsRuntime {
 
     private fun saveMappings(values: Map<String, EmbeddedSymbolMapping>): Boolean {
         val file = mappingFile ?: return false
-        val properties = Properties().apply {
-            setProperty("profile", profile)
-            values.forEach { (key, value) -> setProperty("symbol.$key", "${value.maneuver.name}:${value.enabled}") }
-        }
+        val properties = EmbeddedSymbolSettings.write(checkNotNull(profile), values.values)
         val output = try { file.startWrite() } catch (_: IOException) { return false }
         try {
             properties.store(output, null)
@@ -113,20 +115,14 @@ internal object EmbeddedMapsRuntime {
         if (file.baseFile.length() > 65_536) return
         val properties = Properties()
         try { file.openRead().use(properties::load) } catch (_: IOException) { return } catch (_: IllegalArgumentException) { return }
-        if (properties.getProperty("profile") != profile) return
-        properties.stringPropertyNames().filter { it.startsWith("symbol.") }.take(64).forEach { name ->
-            val key = name.removePrefix("symbol.")
-            val value = properties.getProperty(name).split(':')
-            if (key.length in 1..512 && value.size == 2 && value[1] in setOf("true", "false")) {
-                val maneuver = runCatching { Maneuver.valueOf(value[0]) }.getOrNull()
-                if (maneuver != null) mappingsByKey[key] = EmbeddedSymbolMapping(key, maneuver, value[1] == "true")
-            }
-        }
+        val currentProfile = profile ?: return
+        EmbeddedSymbolSettings.read(currentProfile, properties).forEach { mappingsByKey[it.symbolKey] = it }
     }
 
     fun summary(): String {
         val state = source.state
         return "In-process Maps source: ${if (source.sourceAvailable) "available" else "waiting"}\n" +
+            "Registered default symbols: ${defaultManeuvers().size} (main and following)\n" +
             "Trip: ${state.phase}\nGuidance: ${state.unavailableReason ?: state.guidance?.maneuver ?: "none"}\n" +
             "Following: ${source.following?.maneuver ?: "unavailable"}\n" +
             "Maps idle: ${source.idleCompassAllowed}\n" +

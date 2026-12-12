@@ -29,8 +29,8 @@ internal data class EmbeddedMapsStep(
 
     fun permitsMapping(maneuver: Maneuver): Boolean {
         if (drawable == "da_turn_unknown") return false
-        val number = maneuver.name.substringAfter("ROUNDABOUT_", "").toIntOrNull() ?: return true
-        return type == "11" && roundaboutExit == number && drivingSide in setOf("1", "2")
+        if (maneuver.name.substringAfter("ROUNDABOUT_", "").toIntOrNull() == null) return true
+        return EmbeddedMapsSymbolRecognizer.roundaboutManeuver(this) == maneuver
     }
 }
 
@@ -54,6 +54,7 @@ internal data class EmbeddedMapsPublication(
     val error: String? = null,
     val observedAtNanos: Long = observedAtMillis * 1_000_000,
     val followingUnreadable: Boolean = false,
+    val nativeGuidanceVisible: Boolean? = null,
 )
 
 internal data class EmbeddedFollowing(val maneuver: Maneuver, val step: EmbeddedMapsStep, val observedAtMillis: Long)
@@ -95,6 +96,7 @@ internal class EmbeddedMapsSource(
     private var withdrawalBarrier = -1L
     private var captureOrder = 0L
     private var trackedSource: String? = null
+    private var attachmentAdmittedAtMillis: Long? = null
     private var watchAfter: Long? = null
     private var lastNow = -1L
     private var blocked = false
@@ -207,12 +209,14 @@ internal class EmbeddedMapsSource(
         }
         val generation = session.attach(candidates, nowMillis)
         trackedSource = if (generation != null) candidates?.single()?.sourceKey else null
+        attachmentAdmittedAtMillis = nowMillis.takeIf { generation != null }
         refreshFollowing(nowMillis)
         return generation
     }
 
     fun stop() {
         invalidateReviews(); watchAfter = null; session.stop(); trackedSource = null; following = null
+        attachmentAdmittedAtMillis = null
         // A paused intermediate stop suppresses Compass while retaining the trip.
         // Explicit Stop releases that suppression only for previously accepted OFF.
         // It neither refreshes an observation nor revives uncertain/stale state.
@@ -310,9 +314,10 @@ internal class EmbeddedMapsSource(
 
     fun allows(maneuver: Maneuver, nowMillis: Long): Boolean {
         advanceTime(nowMillis)
-        val step = latest?.current ?: return false
-        return state.guidance?.maneuver == maneuver && state.deadlineMillis?.let { nowMillis < it } == true &&
-            approved(step) == maneuver && step.permitsMapping(maneuver)
+        val input = latest?.takeIf { latestUsable && fresh(it.observedAtMillis, nowMillis) } ?: return false
+        val current = (reading(input) as? GuidanceReading.Available)?.guidance ?: return false
+        return current.maneuver == maneuver && state.guidance == current &&
+            state.deadlineMillis?.let { nowMillis < it } == true
     }
 
     fun allowsFollowing(maneuver: Maneuver, nowMillis: Long): Boolean {
@@ -337,12 +342,23 @@ internal class EmbeddedMapsSource(
         val generation = state.generation ?: return
         val key = trackedSource ?: return
         if (state.phase == MapsTripPhase.PAUSED_AT_STOP) return
-        session.update(generation, ++captureOrder, key, reading, received, now, observedAtMillis = at)
+        val active = latest?.let {
+            latestUsable && fresh(it.observedAtMillis, now) && it.observedAtMillis == at &&
+                it.mode == 2 && it.error == null && !it.completed && !it.destinationReached
+        } == true
+        // The native inbox may receive a newer observation while an already queued
+        // Attach action is waiting on the main thread. Its original receipt can
+        // therefore precede attachment even though accept() has established source
+        // order and freshness. Admit it at the attachment boundary, retaining the
+        // original observation for cue expiry and never extending it to drain time.
+        val admittedReceipt = maxOf(received, attachmentAdmittedAtMillis ?: received)
+        session.update(generation, ++captureOrder, key, reading, admittedReceipt, now, observedAtMillis = at,
+            sourceActive = active)
     }
 
     private fun endAttachment() {
         state.generation?.let { generation -> trackedSource?.let { session.end(generation, ++captureOrder, it) } }
-        trackedSource = null; following = null
+        trackedSource = null; attachmentAdmittedAtMillis = null; following = null
     }
 
     private fun invalidateReviews() { reviewRevision++; continuationRevision++ }
@@ -352,12 +368,13 @@ internal class EmbeddedMapsSource(
         a.sourceSession == b.sourceSession && a.mode == b.mode && a.routeGeneration == b.routeGeneration &&
             a.routeId == b.routeId && a.current == b.current && a.rerouting == b.rerouting &&
             a.newRouteRequested == b.newRouteRequested && a.destinationReached == b.destinationReached &&
-            a.completed == b.completed && a.onRoute == b.onRoute && a.locationPending == b.locationPending && a.error == b.error
+            a.completed == b.completed && a.onRoute == b.onRoute && a.locationPending == b.locationPending &&
+            a.nativeGuidanceVisible == b.nativeGuidanceVisible && a.error == b.error
 
     private fun reading(input: EmbeddedMapsPublication): GuidanceReading {
         val failure = when {
             input.mode != 2 || input.error != null -> GuidanceUnavailableReason.UNSUPPORTED_LAYOUT
-            input.rerouting || input.newRouteRequested -> GuidanceUnavailableReason.REROUTING
+            input.newRouteRequested || input.rerouting && input.nativeGuidanceVisible != true -> GuidanceUnavailableReason.REROUTING
             !validNavigation(input) -> GuidanceUnavailableReason.SOURCE_LOST
             distance(input) == null -> GuidanceUnavailableReason.INVALID_DISTANCE
             input.current == null || input.current.drawable == "da_turn_unknown" -> GuidanceUnavailableReason.UNKNOWN_MANEUVER
@@ -400,8 +417,9 @@ internal class EmbeddedMapsSource(
     private fun EmbeddedMapsStep.toDiagnostic() = MapsArrowDiagnostic.from(drawable, mirrored, type, side, subtype, roundaboutExit, drivingSide)
 
     private fun validNavigation(input: EmbeddedMapsPublication): Boolean = input.mode == 2 && input.error == null &&
-        !input.rerouting && !input.newRouteRequested && !input.completed && !input.destinationReached &&
-        input.onRoute && !input.locationPending && input.routeId != null && input.routeGeneration?.let { it > 0 } == true
+        !input.newRouteRequested && !input.completed && !input.destinationReached && !input.locationPending &&
+        (input.nativeGuidanceVisible ?: (!input.rerouting && input.onRoute)) &&
+        input.routeId != null && input.routeGeneration?.let { it > 0 } == true
 
     private fun distance(input: EmbeddedMapsPublication): Int? = input.metersToCurrent?.takeIf {
         it.isFinite() && it >= 0 && it <= Guidance.MAX_DISTANCE_METERS

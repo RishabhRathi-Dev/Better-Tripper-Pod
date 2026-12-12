@@ -9,6 +9,7 @@ import dev.bettertripperpod.ble.PodTransportTimelineEntry
 import dev.bettertripperpod.ble.PodWriteCategory
 import dev.bettertripperpod.core.display.PodAppearancePreference
 import dev.bettertripperpod.core.maps.MapsTripPhase
+import dev.bettertripperpod.core.model.Guidance
 import dev.bettertripperpod.core.model.GuidanceUnavailableReason
 import dev.bettertripperpod.core.model.Maneuver
 import dev.bettertripperpod.core.protocol.PodAppearance
@@ -78,6 +79,36 @@ internal sealed interface RideDiagnosticEvent {
     data object Marker : RideDiagnosticEvent
     data class Transport(val entry: PodTransportTimelineEntry) : RideDiagnosticEvent
     data class MapsState(val phase: MapsTripPhase, val reason: GuidanceUnavailableReason?) : RideDiagnosticEvent
+    /** Fixed categories only: no route identifiers, distance values or exception text. */
+    data class EmbeddedMapsFeed private constructor(
+        val mode: String, val rerouting: Boolean, val requested: Boolean, val onRoute: Boolean,
+        val locationPending: Boolean, val routePresent: Boolean, val completed: Boolean, val arrival: Boolean,
+        val distance: String, val extraction: String,
+    ) : RideDiagnosticEvent {
+        companion object {
+            fun from(mode: Int, rerouting: Boolean, requested: Boolean, onRoute: Boolean,
+                locationPending: Boolean, routePresent: Boolean, completed: Boolean, arrival: Boolean,
+                meters: Double?, error: String?): EmbeddedMapsFeed = EmbeddedMapsFeed(
+                when (mode) { 0 -> "unavailable"; 1 -> "off"; 2 -> "navigation"; else -> "unknown" },
+                rerouting, requested, onRoute, locationPending, routePresent, completed, arrival,
+                when {
+                    meters == null -> "missing"
+                    !meters.isFinite() -> "nonfinite"
+                    meters < 0 -> "negative"
+                    meters > Guidance.MAX_DISTANCE_METERS -> "out of range"
+                    else -> "valid"
+                },
+                when (error) {
+                    null -> "ok"
+                    "missing-guided-state" -> "missing guided state"
+                    "capture-error" -> "capture error"
+                    "enqueue-rejected" -> "enqueue rejected"
+                    "delivery-overflow" -> "delivery overflow"
+                    else -> "other error"
+                },
+            )
+        }
+    }
     data class MapsSnapshot(
         val access: Boolean, val listener: Boolean, val mapsCards: Int?, val navigationCards: Int?, val overLimit: Boolean,
     ) : RideDiagnosticEvent
@@ -105,6 +136,9 @@ internal sealed interface RideDiagnosticEvent {
         Marker -> "Rider marked a test moment"
         is Transport -> entry.displayLine()
         is MapsState -> "Maps · ${phase.label()}" + (reason?.let { " · ${it.label()}" } ?: "")
+        is EmbeddedMapsFeed -> "Maps feed · mode=$mode · rerouting=$rerouting · requested=$requested · on route=$onRoute " +
+            "· location pending=$locationPending · route present=$routePresent · complete=$completed · arrival=$arrival " +
+            "· distance=$distance · extraction=$extraction"
         is MapsSnapshot -> "Maps snapshot · access=$access · listener=$listener · cards=${mapsCards.countLabel()} " +
             "· navigation=${navigationCards.countLabel()} · over limit=$overLimit"
         is MapsCue -> buildString {

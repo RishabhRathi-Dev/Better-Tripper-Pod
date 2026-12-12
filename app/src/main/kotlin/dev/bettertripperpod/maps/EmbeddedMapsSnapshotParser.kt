@@ -17,7 +17,10 @@ internal object EmbeddedMapsSnapshotParser {
         check(observedNanos >= 0 && sequence > 0)
         val mode = number("mode").also { check(it in Int.MIN_VALUE..Int.MAX_VALUE) }.toInt()
         val reason = root["reason"]?.let { it as? String ?: error("reason") }?.also { check(it.length <= 80) }
-        if (mode != 2) return@runCatching EmbeddedMapsPublication(profile, session, sequence, observedNanos / 1_000_000, mode,
+        // A native extraction failure may occur before route/step fields exist.
+        // Preserve its envelope for diagnostics, but never retain any attached
+        // cue or terminal flag from a failed snapshot.
+        if (mode != 2 || reason != null) return@runCatching EmbeddedMapsPublication(profile, session, sequence, observedNanos / 1_000_000, mode,
             error = reason, observedAtNanos = observedNanos)
         // Publisher 'valid' is historically all-or-nothing; independently validate
         // current and following availability instead of trusting that coarse flag.
@@ -28,12 +31,14 @@ internal object EmbeddedMapsSnapshotParser {
         check(meters.isFinite())
         val rawFollowing = root["following"]
         val following = runCatching { step(rawFollowing) }.getOrNull()
+        val nativeGuidanceVisible = root["nativeGuidanceVisible"]?.let { it as? Boolean ?: error("nativeGuidanceVisible") }
         EmbeddedMapsPublication(profile, session, sequence, observedNanos / 1_000_000, mode,
             routeGeneration, routeId, meters, runCatching { step(root["current"]) }.getOrNull(),
             following,
             bool("rerouting"), bool("newRouteRequested"), bool("destinationReached"), bool("completed"),
             bool("onRoute"), bool("locationPending"), reason, observedNanos,
-            followingUnreadable = rawFollowing != null && following == null)
+            followingUnreadable = rawFollowing != null && following == null,
+            nativeGuidanceVisible = nativeGuidanceVisible)
     }.getOrNull()
 
     private fun step(value: Any?): EmbeddedMapsStep? {

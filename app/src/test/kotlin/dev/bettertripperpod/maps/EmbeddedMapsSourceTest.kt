@@ -41,6 +41,107 @@ class EmbeddedMapsSourceTest {
         assertNotNull(source.state.guidance)
     }
 
+    @Test fun preAttachmentInboxWithdrawalsCannotLeaveTheAttachedCachedCueAuthorized() {
+        val cases = listOf(
+            publication(2, 200).copy(rerouting = true) to GuidanceUnavailableReason.REROUTING,
+            publication(2, 200).copy(onRoute = false) to GuidanceUnavailableReason.SOURCE_LOST,
+            publication(2, 200).copy(metersToCurrent = -1.0) to GuidanceUnavailableReason.INVALID_DISTANCE,
+            publication(2, 200).copy(mode = 0, error = "capture-error") to GuidanceUnavailableReason.UNSUPPORTED_LAYOUT,
+        )
+        for ((queued, reason) in cases) {
+            val source = approved()
+            source.accept(publication(), 100, 100)
+            val generation = source.attach(300)
+            // This newer event reached the inbox before the queued Attach action
+            // ran, but its drain runs afterwards. The symbol itself is unchanged.
+            source.accept(queued, 200, 400)
+            assertEquals(generation, source.state.generation)
+            assertEquals(reason, source.state.unavailableReason)
+            assertNull(source.state.guidance)
+            assertNull(source.following)
+            assertTrue(Maneuver.entries.none { source.allows(it, 400) || source.allowsFollowing(it, 400) })
+        }
+    }
+
+    @Test fun preAttachmentInboxGuidanceSupersedesTheCacheWithoutRenewingObservationAge() {
+        for (current in listOf(right, left.copy(index = 1))) {
+            val source = approved()
+            source.accept(publication(), 100, 100)
+            val generation = source.attach(300)
+            source.accept(publication(2, 200).copy(current = current, metersToCurrent = 950.0), 200, 400)
+            val maneuver = checkNotNull(current.suggestedManeuver)
+            assertEquals(generation, source.state.generation)
+            assertEquals(Guidance(maneuver, 950), source.state.guidance)
+            assertEquals(30_200L, source.state.deadlineMillis)
+            assertTrue(source.allows(maneuver, 400))
+            source.advanceTime(30_200)
+            assertNull(source.state.guidance)
+            assertFalse(source.allows(maneuver, 30_200))
+        }
+    }
+
+    @Test fun preAttachmentInboxExpiryDoesNotRestartAtDrainTime() {
+        val stale = approved()
+        stale.accept(publication(), 100, 100)
+        stale.attach(300)
+        stale.accept(publication(2, 200), 200, 30_200)
+        assertNull(stale.state.guidance)
+        assertNull(stale.state.deadlineMillis)
+        assertFalse(stale.allows(Maneuver.RIGHT, 30_200))
+    }
+
+    @Test fun terminalAndOverflowBatchesStayDisarmedWhenLaterGuidanceIsTheLatestEvent() {
+        for (terminal in listOf(publication(2, 200).copy(mode = 1),
+            publication(2, 200).copy(destinationReached = true),
+            publication(2, 200).copy(mode = 0, error = "delivery-overflow"))) {
+            val source = approved()
+            source.accept(publication(), 100, 100)
+            source.attach(300)
+            // Model one owner drain: there is no UI/flow publication between events.
+            source.accept(terminal, 200, 400)
+            source.accept(publication(3, 300), 300, 400)
+            assertEquals(3L, source.latest?.sequence)
+            assertNull(source.state.generation)
+            assertNull(source.state.guidance)
+            assertNull(source.following)
+            assertFalse(source.allows(Maneuver.RIGHT, 400))
+            source.accept(publication(4, 500), 500, 500)
+            assertNull(source.state.guidance)
+            assertFalse(source.allows(Maneuver.RIGHT, 500))
+        }
+    }
+
+    @Test fun rerouteBatchUsesOnlyTheFinalFreshPairWithItsOriginalDeadline() {
+        val source = approved()
+        source.accept(publication(), 100, 100)
+        source.attach(300)
+        source.accept(publication(2, 200).copy(rerouting = true), 200, 400)
+        source.accept(publication(3, 250).copy(current = left.copy(index = 0), following = right,
+            routeGeneration = 2, routeId = 20, metersToCurrent = 42.0), 250, 400)
+        assertEquals(Guidance(Maneuver.LEFT, 42), source.state.guidance)
+        assertEquals(30_250L, source.state.deadlineMillis)
+        assertEquals(Maneuver.RIGHT, source.following?.maneuver)
+        assertEquals(250L, source.following?.observedAtMillis)
+        assertFalse(source.allows(Maneuver.RIGHT, 400))
+        assertTrue(source.allows(Maneuver.LEFT, 400))
+    }
+
+    @Test fun unsupportedDepartureWaitsWithoutDisarmingAndKnownTurnRecoversAutomatically() {
+        val source = approved()
+        source.accept(publication().copy(current = right.copy(type = "8")), 100, 100)
+        val generation = source.attach(110)
+        assertEquals(GuidanceUnavailableReason.PHONE_APPROVAL_REQUIRED, source.state.unavailableReason)
+        assertNull(source.state.deadlineMillis)
+        assertFalse(source.allows(Maneuver.RIGHT, 110))
+        source.advanceTime(20_000)
+        assertEquals(generation, source.state.generation)
+        source.accept(publication(2, 20_100), 20_100, 20_100)
+        assertEquals(generation, source.state.generation)
+        assertEquals(Guidance(Maneuver.RIGHT, 120), source.state.guidance)
+        assertEquals(Maneuver.LEFT, source.following?.maneuver)
+        assertTrue(source.allows(Maneuver.RIGHT, 20_100))
+    }
+
     @Test fun semanticsRequireExplicitApprovalAndReviewKeepsOriginalAge() {
         val source = guiding(EmbeddedMapsSource())
         assertEquals(GuidanceUnavailableReason.PHONE_APPROVAL_REQUIRED, source.state.unavailableReason)
@@ -127,6 +228,39 @@ class EmbeddedMapsSourceTest {
             source.accept(publication(3).copy(routeGeneration = 2), 300, 300)
             assertNull(source.state.guidance); assertNull(source.state.generation); assertNull(source.following)
             assertNotEquals(oldGeneration, source.attach(310))
+        }
+    }
+
+    @Test fun activeReroutingLongerThanNotificationRecoveryWindowResumesWithoutReattaching() {
+        val source = guiding()
+        val generation = source.state.generation
+        for ((index, time) in listOf(200L, 8_000L, 16_000L, 24_000L).withIndex()) {
+            source.accept(publication(index + 2L, time).copy(rerouting = true, onRoute = false,
+                metersToCurrent = -1.0, current = null, following = null), time, time)
+            assertEquals(generation, source.state.generation)
+            assertEquals(MapsTripPhase.WAITING_FOR_FRESH_GUIDANCE, source.state.phase)
+            assertNull(source.state.guidance)
+            assertNull(source.following)
+            assertTrue(Maneuver.entries.none { source.allows(it, time) })
+        }
+        source.accept(publication(6, 25_000).copy(routeGeneration = 2, routeId = 11), 25_000, 25_000)
+        assertEquals(generation, source.state.generation)
+        assertEquals(Maneuver.RIGHT, source.state.guidance?.maneuver)
+        assertEquals(55_000L, source.state.deadlineMillis)
+        source.advanceTime(55_000)
+        assertNull(source.state.guidance)
+    }
+
+    @Test fun activeReroutingDoesNotSurviveAnOrderedEndOrProcessReplacement() {
+        for (end in listOf(publication(3, 12_000).copy(mode = 1),
+            publication(1, 12_000, "process-b"))) {
+            val source = guiding()
+            source.accept(publication(2, 200).copy(rerouting = true), 200, 200)
+            source.accept(end, 12_000, 12_000)
+            assertNull(source.state.generation)
+            assertNull(source.state.guidance)
+            source.accept(publication(4, 13_000, end.sourceSession), 13_000, 13_000)
+            assertNull(source.state.guidance)
         }
     }
 
@@ -258,13 +392,15 @@ class EmbeddedMapsSourceTest {
         }
     }
 
-    @Test fun numberedMappingsRequireActualMatchingExitAndKnownDrivingSide() {
-        val step = right.copy(drawable = "ic_roundabout_right", type = "11", roundaboutExit = 3, drivingSide = "1")
+    @Test fun numberedMappingsRequireActualMatchingExitAndConsistentRotation() {
+        val step = left.copy(drawable = "ic_roundabout_right", type = "11", roundaboutExit = 3, drivingSide = "1")
         assertTrue(step.permitsMapping(Maneuver.CLOCKWISE_ROUNDABOUT_3))
         assertFalse(step.permitsMapping(Maneuver.CLOCKWISE_ROUNDABOUT_4))
+        assertFalse(step.permitsMapping(Maneuver.COUNTERCLOCKWISE_ROUNDABOUT_3))
+        assertFalse(step.copy(mirrored = false).permitsMapping(Maneuver.CLOCKWISE_ROUNDABOUT_3))
         assertFalse(step.copy(roundaboutExit = null).permitsMapping(Maneuver.CLOCKWISE_ROUNDABOUT_3))
         assertFalse(step.copy(drivingSide = "0").permitsMapping(Maneuver.CLOCKWISE_ROUNDABOUT_3))
-        assertNull(step.suggestedManeuver)
+        assertEquals(Maneuver.CLOCKWISE_ROUNDABOUT_3, step.suggestedManeuver)
     }
 
     @Test fun symbolReviewSurvivesHeartbeatsAndDistanceChangesWithoutRenewingOfferedAge() {
@@ -282,6 +418,7 @@ class EmbeddedMapsSourceTest {
             publication(2).copy(current = left), publication(2).copy(routeId = 20),
             publication(2).copy(routeGeneration = 2), publication(2).copy(rerouting = true),
             publication(2).copy(locationPending = true), publication(2).copy(mode = 1),
+            publication(2).copy(nativeGuidanceVisible = false),
             publication(2).copy(destinationReached = true), publication(2).copy(error = "delivery-overflow", mode = 0),
         )
         for (changed in changes) {
@@ -336,6 +473,7 @@ class EmbeddedMapsSourceTest {
             publication(4).copy(routeGeneration = 2), publication(4).copy(rerouting = true),
             publication(4).copy(mode = 1), publication(4).copy(destinationReached = true),
             publication(4).copy(metersToCurrent = 110.0),
+            publication(4).copy(nativeGuidanceVisible = false),
         )
         for (changed in changes) {
             val source = continuationSource()
