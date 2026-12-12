@@ -6,6 +6,27 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
 class AssistedMountCalibrationTest {
+    @Test fun calibrationStoresTheChosenPhysicalLandscapeBasisWithItsStableTilt() {
+        for (basis in listOf(1, 3)) {
+            val calibration = AssistedMountCalibration(sensorQuarterTurns = basis).apply { setAligned(true) }
+            completeWindow.forEach { calibration.update(sample(it), it) }
+            val saved = assertNotNull(calibration.calibrationAt(3_000))
+            assertEquals(basis, saved.sensorQuarterTurns)
+            assertEquals(0.0, saved.offsetDegrees)
+            assertEquals(-20.0, saved.pitchDegrees)
+            assertEquals(10.0, saved.rollDegrees)
+        }
+    }
+
+    @Test fun aDifferentLiveBasisAtSaveRejectsEarlierStableReadingsAndRequiresNewConsent() {
+        val calibration = AssistedMountCalibration(sensorQuarterTurns = 1).apply { setAligned(true) }
+        completeWindow.forEach { calibration.update(sample(it), it) }
+        assertNotNull(calibration.calibrationAt(3_000, expectedSensorQuarterTurns = 1))
+        assertNull(calibration.calibrationAt(3_000, expectedSensorQuarterTurns = 3))
+        assertNull(calibration.calibrationAt(3_000, expectedSensorQuarterTurns = 1))
+        for (at in 3_250L..5_500L step 250L) assertNull(calibration.update(sample(at), at))
+    }
+
     private val completeWindow = listOf(1_000L, 1_250L, 1_500L, 1_750L, 2_000L, 2_250L, 2_500L, 3_000L)
 
     private fun sample(at: Long, heading: Double = 90.0, pitch: Double = -20.0, roll: Double = 10.0) =

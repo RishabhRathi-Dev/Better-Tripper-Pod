@@ -3,10 +3,11 @@ package dev.bettertripperpod.core.display
 import kotlin.math.abs
 
 /**
- * Calibrates an explicitly aligned, secured phone: its top edge must point along the bike's forward
+ * Calibrates an explicitly aligned, secured phone: its displayed top edge must point along the bike's forward
  * direction. Sensors check orientation stability and mount tilt, never that physical alignment or consent.
  */
-class AssistedMountCalibration {
+class AssistedMountCalibration(private val sensorQuarterTurns: Int = 0) {
+    init { require(sensorQuarterTurns in 0..3) }
     private var aligned = false
     private var anchor: MountOrientation? = null
     private var latest: MountOrientation? = null
@@ -61,7 +62,11 @@ class AssistedMountCalibration {
     }
 
     /** Readiness expires when observations stop; saving never relies on a previously rendered value. */
-    fun calibrationAt(nowMillis: Long): MountCalibration? {
+    fun calibrationAt(nowMillis: Long, expectedSensorQuarterTurns: Int = sensorQuarterTurns): MountCalibration? {
+        if (expectedSensorQuarterTurns != sensorQuarterTurns) {
+            reset()
+            return null
+        }
         if (!acceptClock(nowMillis) || !aligned) return null
         val sample = latest ?: return null
         val receivedAt = latestReceivedAtMillis ?: return null
@@ -77,7 +82,8 @@ class AssistedMountCalibration {
         if (observations < MIN_OBSERVATIONS || sample.observedAtMillis - first.observedAtMillis < MIN_STABLE_MS) return null
         // All accepted values remain close to the initial anchor. Taking the latest validated
         // tilt avoids unbounded accumulation and circular-average errors around +/-180 degrees.
-        return MountCalibration(offsetDegrees = 0.0, pitchDegrees = sample.pitchDegrees, rollDegrees = sample.rollDegrees)
+        return MountCalibration(offsetDegrees = 0.0, pitchDegrees = sample.pitchDegrees, rollDegrees = sample.rollDegrees,
+            sensorQuarterTurns = sensorQuarterTurns)
     }
 
     /** Pause, deselection, or a new calibration session also withdraws the alignment assertion. */

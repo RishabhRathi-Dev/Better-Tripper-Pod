@@ -1,11 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="pod_live_display_heading">Pod display</string>
+    <string name="pod_live_display_heading">Automatic appearance</string>
     <string name="pod_live_display_day">Day</string>
     <string name="pod_live_display_night">Night</string>
-    <string name="pod_live_display_by_time">By local time</string>
-    <string name="pod_live_display_time_description">Uses Day from 06:00 to 18:00 and Night from 18:00 to 06:00, in your phone’s time zone.</string>
-    <string name="pod_live_display_appearance_scope">Applies to navigation and Compass. The Pod controls its native clock appearance.</string>
+    <string name="pod_live_display_time_description">Day from 07:00 to 19:00; Night from 19:00 to 07:00, using your phone’s local time.</string>
+    <string name="pod_live_display_appearance_scope">Navigation, Compass and companion screens change automatically. The Pod controls its native clock appearance.</string>
     <string name="pod_live_display_parked_check">Open parked display check</string>
     <string name="pod_live_display_parked_check_heading">Parked display check</string>
     <string name="pod_live_display_parked_check_help">While parked, compare the same left-at-167 m screen in Day and Night. Each sample stops refreshing after six seconds.</string>

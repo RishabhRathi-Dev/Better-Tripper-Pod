@@ -32,6 +32,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import dev.bettertripperpod.core.display.AutomaticPodAppearance
 import dev.bettertripperpod.core.protocol.PodCommand
 import dev.bettertripperpod.core.session.FakePodSession
 import dev.bettertripperpod.core.session.PodLinkPhase
@@ -123,7 +124,7 @@ internal class PodSessionPreviewModel : ViewModel() {
     val state = mutableState.asStateFlow()
     private val mutableAvailable = MutableStateFlow(true)
     val available = mutableAvailable.asStateFlow()
-    private val wake = Runnable { change(fake::advance) }
+    private val wake = Runnable { change { now -> setDisplay(now); fake.advance(now) } }
 
     init {
         viewModelScope.launch { MapsAttachment.state.collect { updateDisplay() } }
@@ -148,7 +149,7 @@ internal class PodSessionPreviewModel : ViewModel() {
     fun forget() = change { fake.forget() }
     fun dropLink() = change(fake::dropLink)
     fun syncClock() = change(fake::requestClockSync)
-    fun clockChanged() = change(fake::phoneClockChanged)
+    fun clockChanged() = change { now -> setDisplay(now); fake.phoneClockChanged(now) }
     fun setForeground(enabled: Boolean) = change { fake.setForegroundAutoConnect(enabled, it) }
     fun setPresence(enabled: Boolean) = change { fake.setPresenceAutoConnect(enabled, it) }
 
@@ -161,7 +162,7 @@ internal class PodSessionPreviewModel : ViewModel() {
 
     private fun setDisplay(now: Long) {
         val maps = MapsAttachment.state.value
-        fake.display(maps.guidance?.let { PodCommand.Navigation(it) }, maps.deadlineMillis, now)
+        fake.display(maps.guidance?.let { PodCommand.Navigation(it, AutomaticPodAppearance.resolve()) }, maps.deadlineMillis, now)
     }
 
     private fun change(action: (Long) -> Unit) {

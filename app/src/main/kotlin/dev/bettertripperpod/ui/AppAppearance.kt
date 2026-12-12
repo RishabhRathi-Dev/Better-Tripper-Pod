@@ -1,34 +1,37 @@
 package dev.bettertripperpod.ui
 
 import android.app.UiModeManager
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.SharedPreferences
 import androidx.annotation.StringRes
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.State
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import dev.bettertripperpod.R
+import dev.bettertripperpod.core.display.AutomaticPodAppearance
+import dev.bettertripperpod.core.protocol.PodAppearance
+import dev.bettertripperpod.integration.PodEnvironment
+import java.time.LocalTime
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-
-internal enum class AppearanceMode(val id: String, @param:StringRes val label: Int, val platformMode: Int) {
-    SYSTEM("system", R.string.appearance_system, UiModeManager.MODE_NIGHT_AUTO),
-    LIGHT("light", R.string.appearance_light, UiModeManager.MODE_NIGHT_NO),
-    DARK("dark", R.string.appearance_dark, UiModeManager.MODE_NIGHT_YES);
-
-    fun isDark(systemDark: Boolean): Boolean = when (this) {
-        SYSTEM -> systemDark
-        LIGHT -> false
-        DARK -> true
-    }
-}
 
 internal enum class AppPalette(
     val id: String,
@@ -61,18 +64,17 @@ internal enum class AppPalette(
 }
 
 internal data class AppAppearance(
-    val mode: AppearanceMode = AppearanceMode.SYSTEM,
     val theme: AppPalette = AppPalette.DEFAULT,
 ) {
     companion object {
-        fun fromIds(mode: String?, palette: String?) = AppAppearance(
-            AppearanceMode.entries.firstOrNull { it.id == mode } ?: AppearanceMode.SYSTEM,
-            AppPalette.entries.firstOrNull { it.id == palette } ?: AppPalette.DEFAULT,
+        /** Legacy manual brightness is deliberately ignored; retain only the selected palette. */
+        fun fromSaved(stored: Map<String, *>) = AppAppearance(
+            AppPalette.entries.firstOrNull { it.id == stored["palette"] } ?: AppPalette.DEFAULT,
         )
     }
 }
 
-/** Shared by activities in this process. Only the two appearance choices are saved. */
+/** Shared by activities in this process. Only the color palette is saved. */
 internal object AppAppearancePreferences {
     private const val MODE = "mode"
     private const val PALETTE = "palette"
@@ -81,9 +83,10 @@ internal object AppAppearancePreferences {
 
     fun observe(context: Context): StateFlow<AppAppearance> {
         if (!::preferences.isInitialized) {
-            preferences = context.applicationContext.getSharedPreferences(dev.bettertripperpod.integration.PodEnvironment.storageName("appearance"), Context.MODE_PRIVATE)
+            preferences = context.applicationContext.getSharedPreferences(PodEnvironment.storageName("appearance"), Context.MODE_PRIVATE)
             val stored = preferences.all
-            settings.value = AppAppearance.fromIds(stored[MODE] as? String, stored[PALETTE] as? String)
+            settings.value = AppAppearance.fromSaved(stored)
+            if (MODE in stored) preferences.edit { remove(MODE) }
         }
         return settings
     }
@@ -92,13 +95,9 @@ internal object AppAppearancePreferences {
         val previous = observe(context).value
         if (previous == appearance) return
         preferences.edit {
-            putString(MODE, appearance.mode.id)
             putString(PALETTE, appearance.theme.id)
         }
         settings.value = appearance
-        if (previous.mode != appearance.mode && !dev.bettertripperpod.integration.PodEnvironment.isEmbedded()) {
-            context.getSystemService(UiModeManager::class.java)?.setApplicationNightMode(appearance.mode.platformMode)
-        }
     }
 }
 
@@ -106,6 +105,51 @@ internal object AppAppearancePreferences {
 internal fun appAppearance(): State<AppAppearance> {
     val context = LocalContext.current
     return remember(context) { AppAppearancePreferences.observe(context) }.collectAsStateWithLifecycle()
+}
+
+internal val LocalAppDarkMode = staticCompositionLocalOf { false }
+
+/** Visible UI shares the Pod's clock schedule; resume and wall-clock edits resample immediately. */
+@Composable
+internal fun automaticAppDarkMode(): Boolean {
+    val context = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val dark by produceState(
+        initialValue = AutomaticPodAppearance.resolve(LocalTime.now()) == PodAppearance.NIGHT,
+        context, lifecycle,
+    ) {
+        var appliedDark: Boolean? = null
+        fun refresh() {
+            val current = AutomaticPodAppearance.resolve(LocalTime.now()) == PodAppearance.NIGHT
+            value = current
+            if (appliedDark != current && !PodEnvironment.isEmbedded()) {
+                // Replace any older persisted application override using the shared schedule.
+                context.getSystemService(UiModeManager::class.java)?.setApplicationNightMode(
+                    if (current) UiModeManager.MODE_NIGHT_YES else UiModeManager.MODE_NIGHT_NO,
+                )
+                appliedDark = current
+            }
+        }
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            val receiver = object : BroadcastReceiver() {
+                override fun onReceive(context: Context, intent: Intent) = refresh()
+            }
+            ContextCompat.registerReceiver(context, receiver, IntentFilter().apply {
+                addAction(Intent.ACTION_TIME_CHANGED)
+                addAction(Intent.ACTION_TIMEZONE_CHANGED)
+                addAction(Intent.ACTION_DATE_CHANGED)
+            }, ContextCompat.RECEIVER_NOT_EXPORTED)
+            try {
+                while (true) {
+                    refresh()
+                    delay(60_000L - System.currentTimeMillis().mod(60_000L))
+                }
+            } finally {
+                context.unregisterReceiver(receiver)
+            }
+        }
+    }
+    return dark
 }
 
 private fun lightPalette(primary: Long, surface: Long, onSurface: Long, variant: Long, onVariant: Long, inversePrimary: Long) =

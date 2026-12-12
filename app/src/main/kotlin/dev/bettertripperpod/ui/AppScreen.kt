@@ -2,7 +2,6 @@ package dev.bettertripperpod.ui
 
 import android.view.inputmethod.EditorInfo
 import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,6 +24,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -43,7 +43,7 @@ import dev.bettertripperpod.R
 @Composable
 internal fun AppTheme(content: @Composable () -> Unit) {
     val appearance by appAppearance()
-    val dark = appearance.mode.isDark(isSystemInDarkTheme())
+    val dark = automaticAppDarkMode()
     val view = LocalView.current
     SideEffect {
         val controller = view.windowInsetsController
@@ -51,17 +51,19 @@ internal fun AppTheme(content: @Composable () -> Unit) {
             android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
         controller?.setSystemBarsAppearance(if (dark) 0 else lightBars, lightBars)
     }
-    MaterialTheme(colorScheme = appearance.theme.colors(dark)) {
-        InterceptPlatformTextInput(
-            interceptor = { request, nextHandler ->
-                nextHandler.startInputMethod(PlatformTextInputMethodRequest { editorInfo ->
-                    request.createInputConnection(editorInfo).also {
-                        editorInfo.imeOptions = editorInfo.imeOptions or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
-                    }
-                })
-            },
-            content = content,
-        )
+    CompositionLocalProvider(LocalAppDarkMode provides dark) {
+        MaterialTheme(colorScheme = appearance.theme.colors(dark)) {
+            InterceptPlatformTextInput(
+                interceptor = { request, nextHandler ->
+                    nextHandler.startInputMethod(PlatformTextInputMethodRequest { editorInfo ->
+                        request.createInputConnection(editorInfo).also {
+                            editorInfo.imeOptions = editorInfo.imeOptions or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+                        }
+                    })
+                },
+                content = content,
+            )
+        }
     }
 }
 

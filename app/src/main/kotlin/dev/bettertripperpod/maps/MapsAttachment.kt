@@ -583,7 +583,9 @@ internal object MapsAttachment {
             }
         }
         mutableState.value = current
-        mutablePodGuidance.value = MapsPodGuidance(current, if (isEmbedded) EmbeddedMapsRuntime.source.following else null)
+        mutablePodGuidance.value = MapsPodGuidance(current,
+            if (isEmbedded) EmbeddedMapsRuntime.source.following else null,
+            if (isEmbedded) EmbeddedMapsRuntime.source.distanceMotion() else null)
         main.removeCallbacks(deadline)
         current.deadlineMillis?.let {
             main.postDelayed(deadline, (it - SystemClock.elapsedRealtime()).coerceAtLeast(0))

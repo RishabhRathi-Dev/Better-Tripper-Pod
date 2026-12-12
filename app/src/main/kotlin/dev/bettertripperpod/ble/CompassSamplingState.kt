@@ -28,3 +28,13 @@ internal class CompassSamplingState {
 
     fun allowRetry() { retryRequired = false }
 }
+
+/** Native feed availability can recover; it is not a rider's permission grant. */
+internal fun compassSessionPermissionFailure(
+    headingAuthorizationFailure: CompassFailure?,
+    embedded: Boolean,
+    guidanceAccess: Boolean,
+): CompassFailure? = headingAuthorizationFailure ?: when {
+    !embedded && !guidanceAccess -> CompassFailure.NOTIFICATION_ACCESS
+    else -> null
+}

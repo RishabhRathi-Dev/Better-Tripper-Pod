@@ -9,6 +9,8 @@ import dev.bettertripperpod.core.model.Maneuver
  * selectors. Other entries follow the documented icon families, with explicit
  * U-turn direction and roundabout exit. See docs/pod-resources.md and the pinned
  * TripperProtocol.nextManeuverByte reference in docs/upstream-comparison.md.
+ * The rider's Pod renders following roundabouts without an exit number. These
+ * selectors retain the route meaning; only the main slot is tested for numbers.
  * The application decides which candidates to allow and tracks rendering evidence
  * separately for each slot. This helper does not choose when the secondary arrow
  * appears or encode a second distance.

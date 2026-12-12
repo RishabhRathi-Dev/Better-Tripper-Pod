@@ -34,10 +34,7 @@ import dev.bettertripperpod.ble.PodDisplayPreferences
 import dev.bettertripperpod.ble.PodHardwareService
 import dev.bettertripperpod.ble.PodCompassState
 import dev.bettertripperpod.ble.PodCompassStatus
-import dev.bettertripperpod.core.display.PodAppearancePreference
 import dev.bettertripperpod.core.display.CompassMode
-import dev.bettertripperpod.diagnostics.RideDiagnosticEvent
-import dev.bettertripperpod.diagnostics.RideDiagnostics
 import dev.bettertripperpod.maps.MapsProbe
 import dev.bettertripperpod.route.ForegroundCourse
 import dev.bettertripperpod.route.CompassFailure
@@ -48,7 +45,6 @@ internal fun PodDisplayControls(controls: ComponentActivity, ready: Boolean, map
     val context = LocalContext.current
     val preferences = remember(context) { PodDisplayPreferences(context) }
     val course = remember(context) { ForegroundCourse(context) }
-    var appearance by remember(preferences) { mutableStateOf(preferences.appearance) }
     var compass by remember(preferences) { mutableStateOf(preferences.idleCompass) }
     var compassMode by remember(preferences) { mutableStateOf(preferences.compassMode) }
     var locationAllowed by remember(course) { mutableStateOf(course.authorized()) }
@@ -62,7 +58,6 @@ internal fun PodDisplayControls(controls: ComponentActivity, ready: Boolean, map
     LifecycleResumeEffect(context, ready, compass, compassMode, locationAllowed, guidanceAccess) {
         // Another controls instance may have changed these while this screen was hidden.
         // Refresh the displayed choice before deciding whether to request its live source.
-        appearance = preferences.appearance
         compass = preferences.idleCompass
         compassMode = preferences.compassMode
         locationAllowed = course.authorized()
@@ -72,28 +67,7 @@ internal fun PodDisplayControls(controls: ComponentActivity, ready: Boolean, map
     }
 
     SectionTitle(stringResource(R.string.pod_live_display_heading))
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        for (mode in PodDisplayPreferences.appearances) {
-            val name = when (mode) {
-                PodAppearancePreference.DAY -> R.string.pod_live_display_day
-                PodAppearancePreference.NIGHT -> R.string.pod_live_display_night
-                PodAppearancePreference.BY_LOCAL_TIME -> R.string.pod_live_display_by_time
-                PodAppearancePreference.FOLLOW_APP -> continue
-            }
-            FilterChip(
-                selected = appearance == mode,
-                onClick = {
-                    preferences.appearance = mode
-                    appearance = mode
-                    RideDiagnostics.record(context, RideDiagnosticEvent.Appearance(mode))
-                },
-                label = { Text(stringResource(name)) },
-            )
-        }
-    }
-    if (appearance == PodAppearancePreference.BY_LOCAL_TIME) {
-        Text(stringResource(R.string.pod_live_display_time_description), style = MaterialTheme.typography.bodyMedium)
-    }
+    Text(stringResource(R.string.pod_live_display_time_description), style = MaterialTheme.typography.bodyMedium)
     Text(stringResource(R.string.pod_live_display_appearance_scope), style = MaterialTheme.typography.bodyMedium)
     if (ready && !mapsAttached) {
         OutlinedButton(
@@ -198,6 +172,7 @@ private fun compassStatusMessage(state: PodCompassState, mode: CompassMode): Int
         CompassFailure.CALIBRATION_REQUIRED -> R.string.compass_mount_calibration_required
         CompassFailure.MOUNT_CONFIRMATION_REQUIRED -> R.string.compass_mount_confirmation_required
         CompassFailure.MOUNT_CHANGED -> R.string.compass_mount_changed
+        CompassFailure.MOUNT_TILTED -> R.string.compass_mount_tilted
         CompassFailure.ORIENTATION_UNAVAILABLE -> R.string.compass_mount_unavailable
         CompassFailure.ORIENTATION_ACCURACY_UNKNOWN, CompassFailure.MAGNETIC_INTERFERENCE -> R.string.compass_mount_inaccurate
         null -> when (state.status) {

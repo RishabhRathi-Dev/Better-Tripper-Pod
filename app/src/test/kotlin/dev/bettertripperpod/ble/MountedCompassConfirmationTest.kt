@@ -2,6 +2,12 @@ package dev.bettertripperpod.ble
 
 import dev.bettertripperpod.core.display.CompassMode
 import dev.bettertripperpod.core.display.MountCalibration
+import dev.bettertripperpod.core.display.MountOrientation
+import dev.bettertripperpod.core.display.MountedBearing
+import dev.bettertripperpod.core.display.PodDisplayPolicy
+import dev.bettertripperpod.core.display.PodDisplayState
+import dev.bettertripperpod.core.display.DisplayRoute
+import dev.bettertripperpod.core.protocol.PodAppearance
 import dev.bettertripperpod.route.MountConfirmation
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -40,18 +46,40 @@ class MountedCompassConfirmationTest {
     )
 
     @Test
-    fun aRecoveredPhysicalLinkCannotInheritThePreviousMountConfirmation() {
-        for (interruption in PodBenchTransport.Phase.entries.filter { it != PodBenchTransport.Phase.READY }) {
-            assertTrue(tap())
-            retainMountedCompassForLink(PodBenchTransport.Phase.READY, PodBenchTransport.Mode.MIRROR)
-            assertTrue(MountConfirmation.allows(calibration))
-            retainMountedCompassForLink(interruption, PodBenchTransport.Mode.MIRROR)
-            assertFalse("Confirmation survived $interruption", MountConfirmation.allows(calibration))
-            retainMountedCompassForLink(PodBenchTransport.Phase.READY, PodBenchTransport.Mode.MIRROR)
-            assertFalse("Reconnect restored confirmation without a tap", MountConfirmation.allows(calibration))
-        }
+    fun sameSessionRadioRecoveryRetainsTheMountButNeedsFreshHeading() {
         assertTrue(tap())
+        val policy = PodDisplayPolicy()
+        val beforeDrop = MountedBearing(MountOrientation(60.0, -20.0, 0.0, 5.0, true, 1_000), calibration, true)
+        val retries = listOf(
+            PodBenchTransport.Phase.RETRY_WAIT, PodBenchTransport.Phase.SCANNING,
+            PodBenchTransport.Phase.REGISTERING, PodBenchTransport.Phase.CONNECTING,
+            PodBenchTransport.Phase.DISCOVERING,
+        )
+        for (phase in retries) {
+            retainMountedCompassForLink(phase, PodBenchTransport.Mode.MIRROR)
+            assertTrue("Radio recovery revoked the unchanged mount at $phase", MountConfirmation.allows(calibration))
+            assertEquals(PodDisplayState.Disconnected,
+                policy.select(false, DisplayRoute.Idle, true, true, beforeDrop, PodAppearance.DAY, 10_000))
+        }
+        retainMountedCompassForLink(PodBenchTransport.Phase.READY, PodBenchTransport.Mode.MIRROR)
         assertTrue(MountConfirmation.allows(calibration))
+        assertEquals(PodDisplayState.NativeClock,
+            policy.select(true, DisplayRoute.Idle, true, true, beforeDrop, PodAppearance.DAY, 10_000))
+        val afterReady = beforeDrop.copy(sample = beforeDrop.sample.copy(observedAtMillis = 10_000))
+        assertTrue(policy.select(true, DisplayRoute.Idle, true, true, afterReady, PodAppearance.DAY, 10_000) is PodDisplayState.Active)
+        assertEquals(1, grants)
+    }
+
+    @Test
+    fun stoppedOrFailedSessionCannotCarryConfirmationIntoAnotherConnection() {
+        for (terminal in listOf(PodBenchTransport.Phase.IDLE, PodBenchTransport.Phase.ERROR)) {
+            assertTrue(tap())
+            retainMountedCompassForLink(terminal, PodBenchTransport.Mode.MIRROR)
+            assertFalse(MountConfirmation.allows(calibration))
+            retainMountedCompassForLink(PodBenchTransport.Phase.CONNECTING, PodBenchTransport.Mode.MIRROR)
+            retainMountedCompassForLink(PodBenchTransport.Phase.READY, PodBenchTransport.Mode.MIRROR)
+            assertFalse("New session restored confirmation without a tap", MountConfirmation.allows(calibration))
+        }
     }
 
     @Test

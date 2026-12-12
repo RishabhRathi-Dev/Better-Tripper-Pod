@@ -31,6 +31,7 @@ import dev.bettertripperpod.maps.MapsProbe
 import dev.bettertripperpod.diagnostics.RideDiagnosticEvent
 import dev.bettertripperpod.diagnostics.RideDiagnostics
 import dev.bettertripperpod.diagnostics.PodOutputStatus
+import dev.bettertripperpod.diagnostics.CompassSetupAction
 import dev.bettertripperpod.route.CompassFailure
 import dev.bettertripperpod.route.ForegroundCourse
 import dev.bettertripperpod.route.MountConfirmation
@@ -124,7 +125,7 @@ internal class PodHardwareService : PodService() {
             STOP -> {
                 requestGeneration++
                 PodCompanionPresence.cancelAssociationRequest(notifyResult = true)
-                disarmAutomatic(this)
+                automaticConnections.stopCurrentSession()
                 finishSession()
                 MapsAttachment.stop()
             }
@@ -313,13 +314,14 @@ internal class PodHardwareService : PodService() {
         transport.setMirrorGuidance(connection, maps.guidance, maps.deadlineMillis,
             following = following?.maneuver,
             followingValidUntilMillis = following?.let { it.observedAtMillis + MapsPodGuidance.MAX_AGE_MILLIS },
-            stillCurrent = { MapsAttachment.podGuidance.value == snapshot })
+            stillCurrent = { MapsAttachment.podGuidance.value == snapshot }, motion = snapshot.pairedMotion)
     }
 
     private fun readyForCompass(): Boolean = running && startedBy != BENCH &&
         updates.value.link?.phase == PodBenchTransport.Phase.READY
 
     private fun startRideCompass() {
+        recordCompassSetup(this, CompassSetupAction.START_REQUESTED)
         if (!displayPreferences.idleCompass) return
         if (!readyForCompass()) {
             publishCompass(this, PodCompassStatus.WAITING_FOR_LINK)
@@ -351,12 +353,11 @@ internal class PodHardwareService : PodService() {
             displayPreferences.idleCompass &&
             foregroundCourse.authorized()
 
-    private fun compassPermissionFailure(): CompassFailure? = when {
-        !foregroundCourse.authorized() -> foregroundCourse.authorizationFailure()
-        !MapsProbe.hasGuidanceAccess(this) -> if (dev.bettertripperpod.integration.PodEnvironment.isEmbedded())
-            CompassFailure.MAPS_STATUS_UNAVAILABLE else CompassFailure.NOTIFICATION_ACCESS
-        else -> null
-    }
+    private fun compassPermissionFailure(): CompassFailure? = compassSessionPermissionFailure(
+        headingAuthorizationFailure = foregroundCourse.authorizationFailure(),
+        embedded = dev.bettertripperpod.integration.PodEnvironment.isEmbedded(),
+        guidanceAccess = MapsProbe.hasGuidanceAccess(this),
+    )
 
     private fun refreshRideCompass() {
         if (!compassEnabledForSession) return
@@ -473,8 +474,9 @@ internal class PodHardwareService : PodService() {
 
     private fun onLinkState(link: PodBenchTransport.State) {
         if (!running) return
-        // Revoke before publishing readiness or refreshing sources: reconnect keeps this service
-        // alive, but a mount confirmation belongs to the previous ready physical connection.
+        // A retry stays in this same remembered-Pod session. Keep its mount assertion,
+        // but suspend sampling/output until READY; the new link accepts only fresh samples.
+        // Terminal or bench transitions revoke before readiness is published.
         retainMountedCompassForLink(link.phase, link.mode)
         val bench = link.mode == PodBenchTransport.Mode.BENCH
         when (link.phase) {
@@ -580,6 +582,7 @@ internal class PodHardwareService : PodService() {
         private var nextConnection = 0L
         private var requestGeneration = 0L
         private var activeService: PodHardwareService? = null
+        private val automaticConnections = PodAutomaticConnectionPolicy()
         private val updates = MutableStateFlow(PodHardwareState())
         val state = updates.asStateFlow()
 
@@ -587,7 +590,16 @@ internal class PodHardwareService : PodService() {
             ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
         }
 
-        fun start(context: Context) = requestStart(context, Intent(context, PodHardwareService::class.java).setAction(START))
+        fun start(context: Context) {
+            automaticConnections.explicitConnect()
+            requestStart(context, Intent(context, PodHardwareService::class.java).setAction(START))
+        }
+
+        internal fun newForegroundSession() = automaticConnections.newForegroundSession()
+        internal fun foregroundPreferenceEnabled(context: Context) {
+            automaticConnections.foregroundPreferenceEnabled()
+            foreground(context)
+        }
 
         /** Called from the visible bench before leaving it, so its sample can be withdrawn during handoff. */
         fun useConnectedBench(context: Context): Boolean {
@@ -600,15 +612,17 @@ internal class PodHardwareService : PodService() {
             requestStart(context, Intent(context, PodHardwareService::class.java).setAction(BENCH).putExtra(BENCH_RECONNECT, reconnect))
 
         fun foreground(context: Context) {
-            if (activeService == null && nearbyGranted(context) && PodHardwareEvidence.foregroundEnabled(context)) {
+            if (activeService == null && automaticConnections.mayStartForeground() && nearbyGranted(context) && PodHardwareEvidence.foregroundEnabled(context)) {
                 requestStart(context, Intent(context, PodHardwareService::class.java).setAction(FOREGROUND))
             }
         }
 
         fun presence(context: Context, event: PodCompanionPresenceEvent) {
-            if (!event.present || activeService != null || !nearbyGranted(context) || PodHardwareEvidence.presence(context) != event.association ||
-                event.observationEpoch != PodCompanionPresence.observationEpoch
+            if (!nearbyGranted(context) || PodHardwareEvidence.presence(context) != event.association ||
+                event.observationEpoch != PodCompanionPresence.observationEpoch ||
+                event.elapsedRealtimeMillis < 0 || SystemClock.elapsedRealtime() - event.elapsedRealtimeMillis !in 0..5_000
             ) return
+            if (!automaticConnections.acceptPresence(event.present) || activeService != null) return
             requestStart(context, Intent(context, PodHardwareService::class.java).setAction(PRESENCE)
                 .putExtra(PRESENCE_TIME, event.elapsedRealtimeMillis)
                 .putExtra(PRESENCE_PEER, event.association.address)
@@ -619,7 +633,7 @@ internal class PodHardwareService : PodService() {
         fun stop(context: Context) {
             requestGeneration++
             PodCompanionPresence.cancelAssociationRequest(notifyResult = true)
-            disarmAutomatic(context)
+            automaticConnections.stopCurrentSession()
             val service = activeService
             if (service != null) service.finishSession() else MapsAttachment.stop()
         }
@@ -650,13 +664,15 @@ internal class PodHardwareService : PodService() {
         fun startRideCompass(controls: ComponentActivity) {
             if (!controls.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
             val service = activeService
-            if (service == null) publishCompass(controls, PodCompassStatus.WAITING_FOR_LINK)
-            else service.startRideCompass()
+            if (service == null) {
+                recordCompassSetup(controls, CompassSetupAction.START_REQUESTED)
+                publishCompass(controls, PodCompassStatus.WAITING_FOR_LINK)
+            } else service.startRideCompass()
         }
 
         fun confirmMountedCompass(controls: ComponentActivity): Boolean {
             val service = activeService
-            return confirmMountedCompassForConnection(
+            val accepted = confirmMountedCompassForConnection(
                 controlsResumed = controls.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED),
                 connectionReady = service?.readyForCompass() == true,
                 mode = service?.displayPreferences?.compassMode,
@@ -665,9 +681,12 @@ internal class PodHardwareService : PodService() {
                 revoke = MountConfirmation::revoke,
                 start = { service?.startRideCompass() },
             )
+            recordCompassSetup(controls, if (accepted) CompassSetupAction.CONFIRMATION_ACCEPTED else CompassSetupAction.CONFIRMATION_DENIED)
+            return accepted
         }
 
         fun stopRideCompass(context: Context) {
+            recordCompassSetup(context, CompassSetupAction.STOP_REQUESTED)
             MountConfirmation.revoke()
             val service = activeService
             if (service == null) publishCompass(context, PodCompassStatus.INACTIVE)
@@ -677,6 +696,13 @@ internal class PodHardwareService : PodService() {
         fun recordCompassStatus(context: Context) {
             val current = compassUpdates.value
             RideDiagnostics.record(context, RideDiagnosticEvent.Compass(current.status, current.failure))
+        }
+
+        fun recordCompassSetup(context: Context, action: CompassSetupAction) {
+            val preferences = activeService?.displayPreferences ?: PodDisplayPreferences(context)
+            val calibration = preferences.mountCalibration
+            RideDiagnostics.record(context, RideDiagnosticEvent.CompassSetup(action, preferences.compassMode,
+                preferences.idleCompass, calibration != null, MountConfirmation.allows(calibration)))
         }
 
         private fun publishCompass(context: Context, status: PodCompassStatus, reason: CompassFailure? = null) {
@@ -702,11 +728,6 @@ internal class PodHardwareService : PodService() {
                 requestGeneration++
                 activeService?.finishSession()
             }
-        }
-
-        private fun disarmAutomatic(context: Context) {
-            PodHardwareEvidence.setForeground(context, false)
-            PodHardwareEvidence.disarmPresence(context)?.let { PodCompanionPresence.stop(context, it) }
         }
 
         private fun requestStart(context: Context, intent: Intent) {

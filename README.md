@@ -51,14 +51,41 @@ On Linux or macOS, run the same tasks with `bash ./gradlew`. For the device prob
 The [automated emulator driving test](docs/maps-adapter.md#automated-emulator-test) steps through all 23 in-app checkpoints. Its live mode compares the Maps banner and notifications with the fake display and exercises the debug attach and Stop actions.
 
 Use **Open Pod controls → Connect to Pod** for a remembered Pod, or **Use connected Pod for navigation** after bench setup.
-Then **Attach current Maps trip → Send Maps guidance to Pod** to enable approved turns with the selected Day/Night appearance.
+Then **Attach current Maps trip → Send Maps guidance to Pod** to enable approved turns with automatic Day/Night appearance.
 Inside patched Maps, r11 combines these into **Send current Maps trip to Pod**
 when the verified Pod is already connected. The [r10 report and r11 follow-up](docs/r10-stationary-ride-followup.md)
 records the departure-arrow fix and explains stationary versus moving Compass.
 Use **Ride diagnostics** to inspect connection events. [Parked device test instructions](docs/pod-transport.md#parked-device-test-build)
 
-The bench's **Start all 72 symbols** runs the [automatic symbol check](docs/automatic-symbol-check.md)
-in the selected appearance. It records Android write failures separately from
+The [r13 ride follow-up](docs/r13-ride-followup.md) adds switchable recording,
+2,000-event retention and full report export, repairs idle Compass recovery, and
+keeps numbered roundabout tests in the main slot only. It also documents the
+native-clock theme limitation and adds measurements for the reported distance lag.
+
+The [r14 ride follow-up](docs/r14-ride-followup.md) introduced bounded speed-based
+distance updates and saved connection preferences that remain effective after
+Stop and a later app opening or ignition cycle. Its experimental custom clock
+was removed at the user's request in [r15](docs/r15-native-clock-only.md).
+Normal navigation/Compass Day/Night flags remain; native-clock appearance is
+still under investigation.
+
+The [r16 native-clock test](docs/r16-native-clock-test.md) adds an explicit,
+one-shot parked comparison of native clock byte 6 (`00 → 01 → 00`). Normal
+clock synchronization stays unchanged; a successful write does not prove that
+the clock appearance changed.
+
+The [r17 follow-up](docs/r17-automatic-appearance.md) makes companion screens,
+navigation and Compass use Day from 07:00 to 19:00 and Night otherwise, using
+phone local time. Manual brightness overrides are removed; color palettes
+remain. It also adds forward-edge selection for landscape mount calibration.
+The R16 physical observation did not establish a native-clock theme override.
+
+The [r18 follow-up](docs/r18-calibration-compass.md) adds an illustrated mount
+calibration guide, audits automatic appearance through ordinary display builders,
+and adds Compass setup diagnostics and bounded magnetic-source fallback.
+
+The bench's **Start all 54 symbols** runs the [automatic symbol check](docs/automatic-symbol-check.md)
+in the automatic appearance resolved when it starts. It records Android write failures separately from
 symbols the rider marks missing or wrong, and saves a copyable report.
 
 ### GitHub Actions APKs
@@ -67,7 +94,7 @@ The Android workflow checks Python tools, builds both app variants and the instr
 
 ## Roadmap and validation guides
 
-The mirror targets one selected Pod and one explicitly attached Maps trip. It mirrors verified maneuvers and distances, syncs the local 24-hour clock, and recovers a dropped connection while the session remains eligible. Optional foreground/presence connection, idle Compass, display appearance, and diagnostics share the same source in both variants. The integrated source can supply a following maneuver from the same original observation as the current turn; output also requires its own selected-Pod small-slot approval. Missing or ineligible following data leaves that slot blank without suppressing a valid current turn. The standalone notification adapter supplies no following maneuver. The bottom line remains blank. The roadmap separates source implementation from build and device evidence.
+The mirror targets one selected Pod and one explicitly attached Maps trip. It mirrors verified maneuvers and distances, syncs the local 24-hour clock, and recovers a dropped connection while the session remains eligible. Optional foreground/presence connection, idle Compass, display appearance, and diagnostics share the same source in both variants. The integrated source can supply a following maneuver from the same original observation as the current turn; output also requires its own selected-Pod small-slot approval. Missing or ineligible following data leaves that slot blank without suppressing a valid current turn. The standalone notification adapter supplies no following maneuver. The bottom line remains blank during live guidance. The roadmap separates source implementation from build and device evidence.
 
 | Guide | What it covers |
 | --- | --- |

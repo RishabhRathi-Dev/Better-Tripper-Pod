@@ -12,7 +12,7 @@
     <string name="pod_bench_following_instructions">First confirm a large navigation symbol on this Pod. You can then check following-turn symbols in the small slot while parked. Save a bench result only when the selected symbol appears correctly.</string>
     <string name="pod_bench_following_choose">Choose following-turn sample</string>
     <string name="pod_bench_following_reconnect">After confirming a large symbol, stop the bench and reconnect the remembered Pod to test the small slot.</string>
-    <string name="pod_bench_following_layout">The large arrow stays straight at 75 m. Your selection appears in the small following-turn slot. These samples are separate from large-symbol approvals.</string>
+    <string name="pod_bench_following_layout">The large arrow stays straight at 75 m. Your selection appears in the small following-turn slot. Roundabout exit numbers are shown only by the main arrow, so numbered roundabouts are omitted here. These samples are separate from large-symbol approvals.</string>
     <string name="pod_bench_following_displaying">Large: straight at 75 m · Small following: %1$s</string>
     <string name="pod_bench_following_confirm">I see %1$s in the small following slot</string>
     <string name="pod_bench_following_confirmation_failed">Approval was not saved. First confirm a large symbol on this Pod, then show and review the small-slot sample again on the ready connection.</string>

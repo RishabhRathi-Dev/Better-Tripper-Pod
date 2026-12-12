@@ -20,7 +20,8 @@ public final class InspectPayload {
         ClassDef facade = classes.get("Ldev/bettertripperpod/integration/EmbeddedRuntime;");
         if (facade == null) throw new IllegalArgumentException("Missing unrenamed EmbeddedRuntime facade");
         Map<String, List<String>> required = Map.of("install", List.of("Landroid/app/Application;"),
-            "onSnapshot", List.of("Ljava/lang/String;", "J"), "isInterested", List.of());
+            "onSnapshot", List.of("Ljava/lang/String;", "J"), "isInterested", List.of(),
+            "onHostResumed", List.of("Landroid/app/Activity;"));
         for (var spec : required.entrySet()) {
             int count = 0;
             for (Method method : facade.getMethods()) {

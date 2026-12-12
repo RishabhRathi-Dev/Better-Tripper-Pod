@@ -19,13 +19,14 @@ class PodSymbolSweepTest {
     @Test fun completeCatalogCoversBothSlotsAndCompassWithoutChangingTheChosenAppearance() {
         for (appearance in PodAppearance.entries) {
             val samples = PodSymbolSweep.samples(appearance)
-            assertEquals(72, samples.size)
-            assertEquals((0..71).toList(), samples.map { it.index })
+            assertEquals(54, samples.size)
+            assertEquals((0..53).toList(), samples.map { it.index })
             val current = samples.filter { it.slot == Slot.CURRENT }
             val following = samples.filter { it.slot == Slot.FOLLOWING }
             val compass = samples.filter { it.slot == Slot.COMPASS }
             assertEquals(Maneuver.entries, current.map { it.maneuver })
-            assertEquals(Maneuver.entries, following.map { it.maneuver })
+            assertEquals(Maneuver.entries.filterNot { "ROUNDABOUT" in it.name }, following.map { it.maneuver })
+            assertEquals(18, current.count { "ROUNDABOUT" in checkNotNull(it.maneuver).name })
             assertEquals(CompassSector.entries, compass.map { it.sector })
             for (sample in current) {
                 assertEquals(PodCommand.Navigation(Guidance(checkNotNull(sample.maneuver), 167), appearance), sample.command)
@@ -67,11 +68,11 @@ class PodSymbolSweepTest {
         assertEquals(1, sweep.state?.activeIndex)
     }
 
-    @Test fun completingAllSeventyTwoWritesNeverCreatesVisualPasses() {
+    @Test fun completingAllFiftyFourWritesNeverCreatesVisualPasses() {
         val sweep = PodSymbolSweep()
         sweep.start(PodAppearance.NIGHT, 0)
         var now = 0L
-        repeat(72) { index ->
+        repeat(54) { index ->
             val sample = current(sweep)
             assertEquals(index, sample.sample.index)
             assertTrue(sweep.onWriteSubmitted(sample.token, now))

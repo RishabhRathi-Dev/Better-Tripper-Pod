@@ -572,7 +572,8 @@ def validate_payload_parity(debug_apk, release_apk, source=None):
     source = source or source_inventory()
     signatures = {}
     facade = "Ldev/bettertripperpod/integration/EmbeddedRuntime;"
-    required_methods = {"install(Landroid/app/Application;)V", "onSnapshot(Ljava/lang/String;J)V", "isInterested()Z"}
+    required_methods = {"install(Landroid/app/Application;)V", "onSnapshot(Ljava/lang/String;J)V", "isInterested()Z",
+                        "onHostResumed(Landroid/app/Activity;)V"}
     for name, path, item in (("debug", debug_apk, debug), ("release", release_apk, release)):
         manifest = item["manifest"]
         if manifest["package"] != "dev.bettertripperpod.payload":

@@ -344,6 +344,71 @@ class EmbeddedMapsSourceTest {
         assertFalse(source.sourceAvailable); assertFalse(source.idleCompassAllowed)
     }
 
+    @Test fun freshNativeCompletionAllowsIdleCompassWithoutWaitingForOff() {
+        for (terminal in listOf(publication(2).copy(completed = true), publication(2).copy(destinationReached = true))) {
+            val source = guiding()
+            assertEquals("COMPLETED", source.accept(terminal, 200, 200))
+            assertEquals(MapsTripPhase.TRIP_ENDED, source.state.phase)
+            assertNull(source.state.generation); assertNull(source.state.guidance); assertNull(source.following)
+            assertTrue(source.idleCompassAllowed)
+            source.advanceTime(60_000)
+            assertTrue(source.idleCompassAllowed) // Accepted completion is state; heading still expires separately.
+            source.stop()
+            assertTrue(source.idleCompassAllowed)
+            assertEquals(200L, source.latest?.observedAtMillis)
+            source.accept(publication(3, 60_010), 60_010, 60_010)
+            assertFalse(source.idleCompassAllowed)
+            assertNull(source.state.generation) // A new route does not re-arm the old attachment.
+        }
+    }
+
+    @Test fun uncertainOrStaleCompletionCannotAuthorizeCompassEvenAfterStop() {
+        val completed = publication(2).copy(completed = true)
+        for (terminal in listOf(
+            completed.copy(error = "capture-error"), completed.copy(mode = 0), completed.copy(mode = 3),
+            completed.copy(rerouting = true), completed.copy(newRouteRequested = true), completed,
+        )) {
+            val source = guiding()
+            val now = if (terminal == completed) 30_200L else 200L
+            source.accept(terminal, now, now)
+            assertFalse(terminal.toString(), source.idleCompassAllowed)
+            source.stop()
+            assertFalse(source.idleCompassAllowed)
+        }
+    }
+
+    @Test fun pausedIntermediateStopKeepsCompassBlockedUntilExplicitStopAfterCompletion() {
+        for (terminal in listOf(publication(2).copy(completed = true), publication(2).copy(destinationReached = true))) {
+            val source = guiding()
+            val generation = source.state.generation
+            assertTrue(source.pauseAtStop(150))
+            assertEquals("PAUSED_AT_STOP", source.accept(terminal, 200, 200))
+            assertEquals(generation, source.state.generation)
+            assertFalse(source.idleCompassAllowed)
+            source.advanceTime(60_000)
+            assertFalse(source.idleCompassAllowed)
+            source.stop()
+            assertNull(source.state.generation)
+            assertTrue(source.idleCompassAllowed)
+        }
+    }
+
+    @Test fun sourceLossAndOlderTerminalCannotRestoreCompassAfterNewNavigation() {
+        val source = guiding()
+        source.accept(publication(2).copy(completed = true), 200, 200)
+        assertTrue(source.idleCompassAllowed)
+        source.unavailable(250)
+        assertFalse(source.idleCompassAllowed)
+        source.stop()
+        assertFalse(source.idleCompassAllowed)
+        source.accept(publication(3), 300, 300)
+        assertFalse(source.idleCompassAllowed)
+        assertEquals("REORDERED", source.accept(publication(2).copy(completed = true), 310, 310))
+        assertFalse(source.idleCompassAllowed)
+        source.accept(publication(4).copy(mode = 1), 400, 400)
+        assertTrue(source.idleCompassAllowed)
+    }
+
     @Test fun explicitOneShotNextTripWatcherDoesNotRestoreAfterStop() {
         val source = approved()
         assertFalse(source.watchNextTrip(0))

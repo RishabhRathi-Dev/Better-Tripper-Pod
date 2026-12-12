@@ -108,11 +108,23 @@ class PodDisplayPolicyTest {
     @Test
     fun timeBasedAppearanceUsesTheLocalDayAndNightBoundaries() {
         val byTime = PodAppearancePreference.BY_LOCAL_TIME
-        assertEquals(PodAppearance.NIGHT, byTime.resolve(false, LocalTime.of(5, 59)))
-        assertEquals(PodAppearance.DAY, byTime.resolve(true, LocalTime.of(6, 0)))
-        assertEquals(PodAppearance.DAY, byTime.resolve(true, LocalTime.of(17, 59)))
-        assertEquals(PodAppearance.NIGHT, byTime.resolve(false, LocalTime.of(18, 0)))
+        assertEquals(PodAppearance.NIGHT, byTime.resolve(false, LocalTime.of(6, 59, 59)))
+        assertEquals(PodAppearance.DAY, byTime.resolve(true, LocalTime.of(7, 0)))
+        assertEquals(PodAppearance.DAY, byTime.resolve(true, LocalTime.of(18, 59, 59)))
+        assertEquals(PodAppearance.NIGHT, byTime.resolve(false, LocalTime.of(19, 0)))
         assertEquals(PodAppearance.NIGHT, byTime.resolve(false, LocalTime.MIDNIGHT))
+    }
+
+    @Test
+    fun automaticAppearanceIsIndependentOfPhoneThemeAcrossTheWholeDay() {
+        for (minute in 0 until 24 * 60) {
+            val localTime = LocalTime.of(minute / 60, minute % 60)
+            val expected = if (minute in 420 until 1140) PodAppearance.DAY else PodAppearance.NIGHT
+            assertEquals(expected, AutomaticPodAppearance.resolve(localTime))
+            for (appDark in listOf(false, true)) {
+                assertEquals(expected, PodAppearancePreference.BY_LOCAL_TIME.resolve(appDark, localTime))
+            }
+        }
     }
 
     private fun display(

@@ -17,8 +17,9 @@ moving checks. Initially leave auto-connect, the next-trip watcher and Compass o
 ## Parked setup and first live cue
 
 The [automatic symbol check](automatic-symbol-check.md) runs all 32 main arrows,
-32 following arrows and eight fixed Compass directions with one tap, recording
+14 non-roundabout following arrows and eight fixed Compass directions with one tap, recording
 write failures and rider-marked missing/wrong samples in a copyable report.
+Roundabout exit numbers are checked only on the main arrow.
 
 - [ ] Stop competing Pod apps. Open **Pod → Set up your Pod**, grant Nearby
   devices access, scan before ignition-on, select your Pod and enter its displayed
@@ -90,7 +91,10 @@ prove neither arrow slot.
 - [ ] With Maps ended, test idle GPS Compass with precise Location and movement.
   Stationary/poor GPS withdraws heading; navigation suppresses Compass. Test
   stationary direction with **Mounted phone (magnetic)**, calibrate the secured
-  mount and confirm it for this connection. See the [Compass guide](feature-roadmap.md).
+  mount and use **Save and start Compass**, or confirm the saved mount for this ride session.
+  After a brief same-Pod radio interruption, Compass should resume only with a fresh
+  heading after reconnect; stopping the session requires a new mount confirmation.
+  See the [Compass guide](feature-roadmap.md).
 - [ ] Compare the same patched APK under matched conditions, unplugged:
   **A: Pod connection stopped; B: connected, attached and armed**. Run 30–60 minutes
   each, then reverse order. Record battery points/hour alongside cue quality and

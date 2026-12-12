@@ -240,6 +240,7 @@ class PodBenchActivity : PodComponentActivity() {
                 }
             }
         }
+        if (!mapsOwnsLink && state.symbolSweep?.active != true) NativeClockTestControls(state)
         if (state.symbolSweep?.active == true || !mapsOwnsLink || state.symbolSweepReport != null) {
             PodSymbolSweepControls(
                 sweep = state.symbolSweep,
@@ -423,6 +424,38 @@ class PodBenchActivity : PodComponentActivity() {
     }
 
     @Composable
+    private fun NativeClockTestControls(state: PodBenchTransport.State) {
+        val test = state.clockAppearanceTest
+        val available = test.available && test.pending == null && state.phase == Phase.READY &&
+            state.mode == Mode.BENCH && state.hasRememberedPod && state.canUseActiveConnection && hasNearbyAccess
+        SectionTitle(stringResource(R.string.pod_clock_test_heading))
+        Text(stringResource(R.string.pod_clock_test_help), style = MaterialTheme.typography.bodyMedium)
+        OutlinedButton(
+            onClick = { transport.requestClockAppearanceTest(PodAppearance.NIGHT) },
+            enabled = available,
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text(stringResource(R.string.pod_clock_test_night)) }
+        OutlinedButton(
+            onClick = { transport.requestClockAppearanceTest(PodAppearance.DAY) },
+            enabled = available,
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text(stringResource(R.string.pod_clock_test_standard)) }
+        val status = when {
+            test.pending == PodAppearance.NIGHT -> R.string.pod_clock_test_pending_night
+            test.pending == PodAppearance.DAY -> R.string.pod_clock_test_pending_standard
+            test.completed == PodAppearance.NIGHT -> R.string.pod_clock_test_sent_night
+            test.completed == PodAppearance.DAY -> R.string.pod_clock_test_sent_standard
+            else -> null
+        }
+        status?.let {
+            Text(stringResource(it), modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+        }
+        if (!available && test.pending == null) {
+            Text(stringResource(R.string.pod_clock_test_unavailable), style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+
+    @Composable
     private fun FollowingSymbolDialog() {
         AlertDialog(
             onDismissRequest = { showFollowingSymbols = false },
@@ -431,7 +464,7 @@ class PodBenchActivity : PodComponentActivity() {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(stringResource(R.string.pod_bench_following_layout))
                     LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 320.dp).selectableGroup()) {
-                        items(Maneuver.entries, key = { it.name }) { maneuver ->
+                        items(dev.bettertripperpod.ble.PodSymbolSweep.followingManeuvers, key = { it.name }) { maneuver ->
                             SymbolChoice(
                                 label = maneuverLabel(maneuver),
                                 selected = selectedFollowingSample == maneuver,

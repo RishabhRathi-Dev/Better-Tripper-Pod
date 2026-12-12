@@ -1,10 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="pod_display_preview_title">Pod display preview</string>
-    <string name="pod_display_preview_description">Try Compass, turn guidance, and Pod appearance with simulated inputs.</string>
+    <string name="pod_display_preview_description">Try Compass and turn guidance with simulated inputs.</string>
     <string name="pod_preview_display_states">Display states</string>
     <string name="pod_preview_symbols">Symbols</string>
-    <string name="pod_preview_appearance">Pod appearance</string>
     <string name="pod_preview_scenario">Simulated scenario</string>
     <string name="pod_preview_moving">Moving with a reliable bearing</string>
     <string name="pod_preview_stationary">Stationary</string>
@@ -31,12 +30,6 @@
     <string name="pod_preview_exit_value">Exit %1$d</string>
     <string name="pod_preview_roundabout">%1$s, exit %2$d</string>
 
-    <string-array name="pod_preview_appearance_options">
-        <item>Follow app</item>
-        <item>Day</item>
-        <item>Night</item>
-        <item>@string/pod_live_display_by_time</item>
-    </string-array>
     <string-array name="pod_preview_sectors">
         <item>north</item>
         <item>northeast</item>

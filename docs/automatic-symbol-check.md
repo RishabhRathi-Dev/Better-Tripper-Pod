@@ -1,21 +1,27 @@
 # Automatic symbol check
 
-The bench now has **Start all 72 symbols**. With the remembered Pod connected
-in bench mode, one tap runs the complete supported display inventory:
+The bench now has **Start all 54 symbols**. With the remembered Pod connected
+in bench mode, one tap runs the display test inventory:
 
 1. All 32 main arrows, with a fixed distance of 167 m and no following arrow.
-2. All 32 following arrows, alongside a fixed large straight arrow at 75 m.
+2. The 14 non-roundabout following arrows, alongside a fixed large straight arrow at 75 m.
 3. All eight fixed Compass directions.
 
-The run freezes the currently selected Pod Day/Night appearance when it starts.
-For By local time, it uses the resolved appearance at that instant. A normal run
-takes about four minutes. No unknown firmware selectors or catalog-only symbols
+The run freezes the automatic Pod Day/Night appearance resolved when it starts.
+Day is 07:00–18:59 in phone local time; Night applies otherwise. A normal run
+takes about three minutes. No unknown firmware selectors or catalog-only symbols
 are added to this sweep.
+
+The rider confirmed on 12 December 2026 that the small following slot does not
+display roundabout exit numbers. The 18 numbered roundabouts remain in the main
+arrow test; their following-slot repetitions are omitted from the sweep and
+manual following-sample picker. Live following guidance still retains the route's
+roundabout maneuver. Previously saved 72-case reports remain readable.
 
 ## Use
 
 While parked, open **Pod → Setup and tests**, reconnect the remembered Pod, then
-tap **Start all 72 symbols**. If navigation currently owns the connection, use
+tap **Start all 54 symbols**. If navigation currently owns the connection, use
 the bench's existing connected-Pod handoff first. The screen shows the active
 symbol, arrow position, appearance and progress. The normal bench actions are
 hidden during the run and the screen stays awake.
@@ -72,7 +78,7 @@ The pure controller tests cover case inventory, frozen appearance, first-callbac
 timing, refreshes, identity fencing, interruptions and report outcomes. The
 production transport host runner exercises the actual scheduling, command encoding
 and write guard against deterministic Android/GATT fakes, including a complete
-72-case run and failure/reconnect paths. The emulator checks the real bench UI
+54-case run and failure/reconnect paths. The emulator checks the real bench UI
 in debug and minified release, including disabled start without a ready Pod.
 These checks do not claim physical rendering; the sweep is the tool for recording
 that evidence on the rider's Pod.

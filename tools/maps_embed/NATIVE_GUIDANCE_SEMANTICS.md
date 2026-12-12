@@ -28,6 +28,22 @@ completion, destination reached, extraction failures, missing/unsupported
 current steps, source age, authorization and numeric distance constraints still
 withdraw guidance. Negative native distance is never replaced with zero.
 
+## Idle Compass after a terminal route event
+
+The native `completed` or `destinationReached` flags already end the attachment
+and withdraw both navigation arrows even if the native banner predicate remains
+true for its last step. A fresh, ordered, error-free terminal publication in mode
+2, with no pending new route or reroute, now also establishes idle Compass state.
+It does not require a later mode-1 OFF publication. As with accepted OFF, the idle
+state persists until a new publication, source loss, or invalidation changes it;
+heading freshness is checked independently. Paused intermediate stops keep
+Compass blocked until explicit Stop. Stale first delivery, unknown mode, capture
+errors, and reordering cannot grant idle permission.
+
+The 12 December r12 ride ended with `completed=true` while mode remained navigation;
+no later OFF was retained. Native-object fixtures verify terminal extraction and
+consumer eligibility, but physical Compass recovery still requires a ride test.
+
 ## Nullable driving-side metadata
 
 `rpw` assigns `I = rpv.v` without a nonnull constraint. `rpn` creates a
@@ -73,6 +89,27 @@ An extraction failure and delivery overflow now clear duplicate-comparison
 state, so a subsequent identical usable cue is eligible immediately instead
 of being coalesced against the cue before the withdrawal. Original observation
 timestamps remain unchanged; there is no republishing timer.
+
+## Optional motion for short distance estimates
+
+The pinned `xmd.W(Location)` copies Android speed, speed accuracy and original
+elapsed-realtime nanoseconds into `wjn`, which builds `wjo`. Guided state `a`
+contains this location. The bridge prefers its `j` raw fix when present over a
+normalized wrapper and rejects nested raw fixes. It accepts only gps/fused
+locations with explicit speed and accuracy fields and positive horizontal
+accuracy up to 25 m. The optional payload carries only speed, speed accuracy
+and monotonic time; it does not copy coordinates or request another GPS stream.
+An optional-motion extraction failure leaves otherwise valid guidance intact.
+
+Consumer checks bind motion to the same attached, usable, on-route publication
+and its original cue timestamp. Stale, future, inaccurate, stopped, rerouting
+or missing motion cannot keep prediction running. Route/step identity and the
+original speed fix distinguish a repeated heartbeat from a new observation.
+The [R14 follow-up](../../docs/r14-ride-followup.md) documents the 1.5-second,
+30-metre estimate cap and refresh cadence. Thirteen detached native fixtures
+exercise the actual `xmd.X(Location)` conversion and `Profile.motion` extraction;
+they passed in the R14 debug emulator run without publishing a route or issuing
+Bluetooth commands. Real ride accuracy remains a separate validation step.
 
 ## Validation boundary
 

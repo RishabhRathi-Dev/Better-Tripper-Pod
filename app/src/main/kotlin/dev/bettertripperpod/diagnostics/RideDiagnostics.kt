@@ -1,13 +1,17 @@
 package dev.bettertripperpod.diagnostics
 
+import android.annotation.SuppressLint
 import android.content.Context
+import android.content.SharedPreferences
 import android.util.AtomicFile
+import androidx.core.content.edit
 import dev.bettertripperpod.ble.PodCompassStatus
 import dev.bettertripperpod.ble.PodDisplayPreferences
 import dev.bettertripperpod.ble.PodHardwareService
 import dev.bettertripperpod.ble.PodTransportTimelineEntry
 import dev.bettertripperpod.ble.PodWriteCategory
 import dev.bettertripperpod.core.display.PodAppearancePreference
+import dev.bettertripperpod.core.display.CompassMode
 import dev.bettertripperpod.core.maps.MapsTripPhase
 import dev.bettertripperpod.core.model.Guidance
 import dev.bettertripperpod.core.model.GuidanceUnavailableReason
@@ -23,6 +27,8 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
 
 internal enum class PodOutputStatus {
     ARMED, ARM_REJECTED, WAITING_FOR_CUE, MAPS_APPROVAL_NEEDED, POD_APPROVAL_NEEDED, ELIGIBLE, DISARMED,
@@ -30,6 +36,10 @@ internal enum class PodOutputStatus {
 
 internal enum class FollowingPreviewStatus {
     AVAILABLE, MISSING_FROM_MAPS, UNREADABLE, NOT_AFTER_CURRENT, UNRECOGNIZED, WAITING_FOR_CURRENT,
+}
+
+internal enum class CompassSetupAction {
+    START_REQUESTED, STOP_REQUESTED, CALIBRATION_SAVED, CALIBRATION_RESET, CONFIRMATION_ACCEPTED, CONFIRMATION_DENIED,
 }
 
 /** Only fixed drawable tokens and bounded maneuver metadata can enter the local ride log. */
@@ -125,11 +135,19 @@ internal sealed interface RideDiagnosticEvent {
         val preview: Maneuver?, val previewStatus: FollowingPreviewStatus,
     ) : RideDiagnosticEvent
     data class Compass(val status: PodCompassStatus, val reason: CompassFailure? = null) : RideDiagnosticEvent
+    /** Setup evidence only; never stores heading, calibration angles or location. */
+    data class CompassSetup(
+        val action: CompassSetupAction, val mode: CompassMode, val enabled: Boolean,
+        val calibrated: Boolean, val confirmed: Boolean,
+    ) : RideDiagnosticEvent
     data class Output(val status: PodOutputStatus, val maneuver: Maneuver? = null) : RideDiagnosticEvent
     data class Appearance(val preference: PodAppearancePreference) : RideDiagnosticEvent
     data class DisplaySubmitted(val category: PodWriteCategory, val appearance: PodAppearance, val arrows: PodArrowDiagnostic) : RideDiagnosticEvent
     data class DisplayCompleted(
         val category: PodWriteCategory, val appearance: PodAppearance, val arrows: PodArrowDiagnostic?,
+    ) : RideDiagnosticEvent
+    data class NavigationTiming(
+        val samples: Int, val maxSourceAgeMillis: Long, val maxQueueWaitMillis: Long, val maxCallbackMillis: Long,
     ) : RideDiagnosticEvent
 
     fun describe(): String = when (this) {
@@ -153,11 +171,17 @@ internal sealed interface RideDiagnosticEvent {
         is MapsArrows -> "Maps arrows · main=${main?.describe() ?: "none"} → ${currentCue?.arrowLabel() ?: "unavailable"} · " +
             "following=${following?.describe() ?: "none"} → ${preview?.arrowLabel() ?: previewStatus.label()}"
         is Compass -> "Compass · ${status.label()}" + (reason?.let { " · ${it.label()}" } ?: "")
+        is CompassSetup -> "Compass setup · ${action.label()} · mode=${mode.label()} · enabled=$enabled " +
+            "· calibrated=$calibrated · confirmed=$confirmed"
         is Output -> "Pod guidance · ${status.label()}" + (maneuver?.let { " · ${it.label()}" } ?: "")
         is Appearance -> "Pod appearance preference · ${preference.label()}"
         is DisplaySubmitted -> "Submitted ${category.label} write · ${appearance.label()} · ${arrows.describe()}"
         is DisplayCompleted -> "Android completed ${category.label} write · ${appearance.label()}" +
             (arrows?.let { " · ${it.describe()}" } ?: "")
+        is NavigationTiming -> "Maps delivery timing · samples=${samples.coerceIn(0, 10_000)}" +
+            " · max source age=${maxSourceAgeMillis.coerceIn(0, 60_000)} ms" +
+            " · max transport wait=${maxQueueWaitMillis.coerceIn(0, 60_000)} ms" +
+            " · max Android callback=${maxCallbackMillis.coerceIn(0, 60_000)} ms"
     }
 
     private fun Enum<*>.label(): String = name.lowercase().replace('_', ' ')
@@ -170,22 +194,38 @@ internal sealed interface RideDiagnosticEvent {
 
 /** Local report shared by both variants. Disk writes run off BLE and notification callback threads. */
 internal object RideDiagnostics {
-    private const val MAX_LINES = 400
-    private const val MAX_LINE_LENGTH = 320
-    private const val MAX_FILE_BYTES = MAX_LINES * MAX_LINE_LENGTH * 4L
     private const val FILE_NAME = "pod-ride-diagnostics.log"
+    private const val PREFERENCES_NAME = "ride-diagnostics"
+    private const val RECORDING_KEY = "recording_enabled"
+    // The larger history is batched to avoid rewriting five times as much data
+    // at the old cadence. Abrupt process death can lose this pending batch;
+    // slow storage or write failures can extend the normal 2.5-second window.
+    private const val FLUSH_INTERVAL_MILLIS = 2_500L
     private val timestamp = DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm:ss")
     private val worker = Executors.newSingleThreadScheduledExecutor()
     private val updates = MutableStateFlow<List<String>>(emptyList())
     val lines = updates.asStateFlow()
+    private val recordingUpdates = MutableStateFlow(true)
+    val recordingEnabled = recordingUpdates.asStateFlow()
 
     // These fields are owned by the worker.
     private var target: AtomicFile? = null
+    private var preferences: SharedPreferences? = null
+    private var buffer: RideDiagnosticBuffer? = null
     private var flushScheduled = false
+    private var dirty = false
 
     fun start(context: Context) {
         val app = context.applicationContext
         worker.execute { open(app) }
+    }
+
+    suspend fun snapshot(context: Context): List<String> = suspendCancellableCoroutine { continuation ->
+        val app = context.applicationContext
+        worker.execute {
+            open(app)
+            continuation.resume(updates.value)
+        }
     }
 
     fun mark(context: Context) {
@@ -196,18 +236,35 @@ internal object RideDiagnostics {
         PodHardwareService.recordCompassStatus(context)
     }
 
-    fun record(context: Context, event: RideDiagnosticEvent) {
+    @SuppressLint("ApplySharedPref") // The worker persists this choice before processing later events.
+    fun setRecording(context: Context, enabled: Boolean) {
         val app = context.applicationContext
-        val row = "${timestamp.format(LocalDateTime.now())} · ${event.describe()}".take(MAX_LINE_LENGTH)
         worker.execute {
             open(app)
-            updates.value = (updates.value + row).takeLast(MAX_LINES)
+            val current = checkNotNull(buffer)
+            current.setRecording(enabled)
+            recordingUpdates.value = enabled
+            // Persist off the UI/BLE threads. History and the setting are separate.
+            checkNotNull(preferences).edit(commit = true) { putBoolean(RECORDING_KEY, enabled) }
+            if (!enabled) flush()
+        }
+    }
+
+    fun record(context: Context, event: RideDiagnosticEvent) {
+        val app = context.applicationContext
+        val row = "${timestamp.format(LocalDateTime.now())} · ${event.describe()}".take(RideDiagnosticReport.MAX_LINE_LENGTH)
+        worker.execute {
+            open(app)
+            val current = checkNotNull(buffer)
+            if (!current.record(row)) return@execute
+            updates.value = current.rows
+            dirty = true
             if (!flushScheduled) {
                 flushScheduled = true
                 worker.schedule({
                     flushScheduled = false
                     flush()
-                }, 500, TimeUnit.MILLISECONDS)
+                }, FLUSH_INTERVAL_MILLIS, TimeUnit.MILLISECONDS)
             }
         }
     }
@@ -216,7 +273,9 @@ internal object RideDiagnostics {
         val app = context.applicationContext
         worker.execute {
             open(app)
-            updates.value = emptyList()
+            checkNotNull(buffer).clear()
+            updates.value = checkNotNull(buffer).rows
+            dirty = true
             flush()
         }
     }
@@ -226,17 +285,27 @@ internal object RideDiagnostics {
         if (target?.baseFile == file) return
         val store = AtomicFile(file)
         target = store
-        updates.value = try {
+        val settings = app.getSharedPreferences(
+            dev.bettertripperpod.integration.PodEnvironment.storageName(PREFERENCES_NAME), Context.MODE_PRIVATE,
+        )
+        preferences = settings
+        val rows = try {
             store.openRead().use { input ->
-                if (input.channel.size() > MAX_FILE_BYTES) emptyList()
-                else input.bufferedReader().readLines().takeLast(MAX_LINES).filter { it.length <= MAX_LINE_LENGTH }
+                if (input.channel.size() > RideDiagnosticReport.MAX_FILE_BYTES) emptyList()
+                else RideDiagnosticReport.retain(input.bufferedReader().readLines())
             }
         } catch (_: IOException) {
             emptyList()
         }
+        buffer = RideDiagnosticBuffer(rows, settings.getBoolean(RECORDING_KEY, true)).also {
+            updates.value = it.rows
+            recordingUpdates.value = it.recordingEnabled
+        }
+        dirty = false
     }
 
     private fun flush() {
+        if (!dirty) return
         val store = target ?: return
         val output = try {
             store.startWrite()
@@ -246,6 +315,7 @@ internal object RideDiagnostics {
         try {
             output.write(updates.value.joinToString("\n").toByteArray(Charsets.UTF_8))
             store.finishWrite(output)
+            dirty = false
         } catch (_: IOException) {
             store.failWrite(output)
         }

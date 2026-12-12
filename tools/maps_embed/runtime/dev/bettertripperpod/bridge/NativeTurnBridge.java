@@ -273,6 +273,28 @@ public final class NativeTurnBridge {
                 .put("metersFromPrevious", field(value, "l"));
         }
 
+        /** Copy only bounded motion from the native location; never request GPS or retain coordinates. */
+        JSONObject motion(Object value) throws Exception {
+            if (value == null || !value.getClass().getName().equals("wjo")) return null;
+            Object raw = field(value, "j");
+            // Maps' wjn.w explicitly prohibits nested raw locations. Prefer the
+            // original fix over a snapped/normalized location with a newer clock.
+            if (raw != null) value = raw;
+            if (!value.getClass().getName().equals("wjo") || field(value, "j") != null) return null;
+            String provider = String.valueOf(field(value, "a"));
+            if (!provider.equals("gps") && !provider.equals("fused")) return null;
+            if (!(Boolean) call(value, "z") || !(Boolean) call(value, "A") || !(Boolean) call(value, "t")) return null;
+            double speed = ((Number) field(value, "f")).doubleValue();
+            double speedAccuracy = ((Number) call(value, "k")).doubleValue();
+            double horizontalAccuracy = ((Number) field(value, "d")).doubleValue();
+            long observed = ((Number) field(value, "g")).longValue();
+            if (!Double.isFinite(speed) || speed < 0 || speed > 55 ||
+                !Double.isFinite(speedAccuracy) || speedAccuracy < 0 || speedAccuracy > 2 ||
+                !Double.isFinite(horizontalAccuracy) || horizontalAccuracy <= 0 || horizontalAccuracy > 25 || observed <= 0) return null;
+            return new JSONObject().put("speedMetersPerSecond", speed)
+                .put("speedAccuracyMetersPerSecond", speedAccuracy).put("observedElapsedRealtimeNanos", observed);
+        }
+
         JSONObject read(Object state) throws Exception {
             if (!stateType.isInstance(state)) throw new IllegalArgumentException("Unexpected state class");
             int mode = (Integer) field(state, "c");
@@ -321,6 +343,10 @@ public final class NativeTurnBridge {
                     .put("ageMs", SystemClock.elapsedRealtime() - ((Number) call(location, "a")).longValue()));
             }
             } catch (Exception unavailable) { event.put("location", JSONObject.NULL); }
+            // Motion is optional. Unlike jitter-only location diagnostics it is
+            // part of duplicate identity, so a stop withdraws prediction promptly.
+            try { event.put("motion", motion(field(guided, "a"))); }
+            catch (Exception unavailable) { event.put("motion", JSONObject.NULL); }
             boolean valid = visible && !destination && !completed
                 && Double.isFinite(meters) && meters >= 0 && first != null
                 && !first.getString("drawable").equals("da_turn_unknown");

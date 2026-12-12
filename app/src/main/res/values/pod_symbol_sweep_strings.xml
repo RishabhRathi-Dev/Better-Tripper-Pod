@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="pod_sweep_title">Automatic symbol check</string>
-    <string name="pod_sweep_description">While parked, check all 32 main arrows, 32 following arrows and 8 Compass directions in one run. Each stays on for 3 seconds after its write completes, about 4 minutes total. Uses your current Pod appearance setting.</string>
-    <string name="pod_sweep_start">Start all 72 symbols</string>
+    <string name="pod_sweep_description">While parked, check 32 main arrows, 14 following arrows and 8 Compass directions in one run. Roundabout exit numbers are tested only on the main arrow. Each stays on for 3 seconds after its write completes, about 3 minutes total. Uses your current Pod appearance setting.</string>
+    <string name="pod_sweep_start">Start all 54 symbols</string>
     <string name="pod_sweep_connection_needed">Connect your remembered Pod in this bench to start.</string>
     <string name="pod_sweep_progress">Symbol %1$d of %2$d</string>
     <string name="pod_sweep_slot_current">Main arrow</string>

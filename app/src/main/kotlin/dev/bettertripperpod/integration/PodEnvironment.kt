@@ -47,6 +47,7 @@ abstract class PodComponentActivity : ComponentActivity() {
     override fun attachBaseContext(newBase: Context) = super.attachBaseContext(PodEnvironment.wrap(newBase))
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        dev.bettertripperpod.ble.PodAppVisibility.install(application)
         savedInstanceState?.classLoader = javaClass.classLoader
         setTheme(R.style.Theme_BetterTripperPod)
         super.onCreate(savedInstanceState)

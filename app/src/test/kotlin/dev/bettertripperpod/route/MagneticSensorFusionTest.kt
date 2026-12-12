@@ -67,6 +67,27 @@ class MagneticSensorFusionTest {
         assertEquals(30.0, pitched.pitchDegrees, 0.000_001)
     }
 
+    @Test fun landscapeFallbackUsesTheSelectedSideEdgeForTiltCompensatedHeading() {
+        val incline = Math.toRadians(30.0)
+        for (basis in listOf(1, 3)) {
+            // Independent world gravity/north-field vectors projected into a phone
+            // whose selected side edge points north, 30 degrees above horizontal.
+            val direction = if (basis == 1) 1.0 else -1.0
+            val gravity = vector(direction * 9.81 * sin(incline), 0.0, 9.81 * cos(incline))
+            val field = vector(direction * (30.0 * cos(incline) + 40.0 * sin(incline)),
+                0.0, -30.0 * sin(incline) + 40.0 * cos(incline))
+            val samples = MagneticSensorSamples(basis)
+            samples.update(true, gravity, 1_000)
+            val sample = (samples.update(false, field, 1_000) as MagneticReading.Ready).sample
+            assertEquals(0.0, sample.azimuthDegrees, 0.000_001)
+            assertEquals(-30.0, sample.pitchDegrees, 0.000_001)
+            assertEquals(0.0, sample.rollDegrees, 0.000_001)
+            assertNull(sample.accuracyDegrees)
+            assertEquals(MagneticAccuracyEvidence.CHECKED_SENSOR_STATUS, sample.accuracyEvidence)
+            assertEquals(BearingQuality.RELIABLE, sample.qualityAt(1_000))
+        }
+    }
+
     @Test
     fun pairedHeadingKeepsTheOlderObservationAndRejectsExcessiveSkew() {
         val sample = ready(gravity.copy(at = 1_000), north.copy(at = 1_250), now = 1_250)

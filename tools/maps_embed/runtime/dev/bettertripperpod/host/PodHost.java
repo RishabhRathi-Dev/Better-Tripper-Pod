@@ -47,6 +47,7 @@ public final class PodHost {
     private static AppComponentFactory payloadFactory;
     private static ResourcesLoader resourcesLoader;
     private static volatile Method snapshotMethod;
+    private static Method foregroundMethod;
     private static Throwable initializationFailure;
     private static boolean installed;
     private static String latest;
@@ -72,8 +73,21 @@ public final class PodHost {
         installed = true;
         application.registerActivityLifecycleCallbacks(new Application.ActivityLifecycleCallbacks() {
             @Override public void onActivityResumed(Activity activity) {
-                if (activity.getClass().getName().equals("com.google.android.maps.MapsActivity"))
+                if (activity.getClass().getName().equals("com.google.android.maps.MapsActivity")) {
                     activity.getWindow().getDecorView().post(() -> addButton(activity));
+                    // Only a boolean loader hint crosses this boundary. The payload
+                    // rechecks its verified Pod record and runtime BLE permission.
+                    if (payloadReady() || application.getSharedPreferences(
+                            "better-tripper-pod.connection-startup", Context.MODE_PRIVATE)
+                            .getBoolean("foreground_enabled", false)) {
+                        try {
+                            loader();
+                            foregroundMethod.invoke(null, activity);
+                        } catch (Exception | LinkageError unavailable) {
+                            Log.e("PodHost", "Pod app-open handling failed: " + unavailable.getClass().getSimpleName());
+                        }
+                    }
+                }
                 if (payloadReady() && (activity.getClass().getName().equals("com.google.android.maps.MapsActivity")
                         || PayloadConfig.isComponent("activity", activity.getClass().getName())))
                     NativeTurnBridge.requestIdle();
@@ -163,8 +177,9 @@ public final class PodHost {
             Method install = facade.getMethod("install", Application.class);
             Method onSnapshot = facade.getMethod("onSnapshot", String.class, long.class);
             Method isInterested = facade.getMethod("isInterested");
+            Method onHostResumed = facade.getMethod("onHostResumed", Activity.class);
             // Publish the loader before facade initialization so attach wrappers can reenter.
-            payloadLoader = candidate; resourcesLoader = resources; payloadFactory = factory;
+            payloadLoader = candidate; resourcesLoader = resources; payloadFactory = factory; foregroundMethod = onHostResumed;
             attachResources(application.getResources());
             install.invoke(null, application);
             if (!Boolean.TRUE.equals(isInterested.invoke(null))) throw new IllegalStateException("Payload refused host profile");
@@ -180,7 +195,7 @@ public final class PodHost {
             // Initialization may have run child static initializers or loaded JNI. Do not
             // retry with a second loader in this process or leave resource providers attached.
             initializationFailure = error;
-            payloadLoader = null; resourcesLoader = null; payloadFactory = null; snapshotMethod = null;
+            payloadLoader = null; resourcesLoader = null; payloadFactory = null; snapshotMethod = null; foregroundMethod = null;
             if (addedResources != null) {
                 for (java.util.Iterator<java.util.Map.Entry<Resources, ResourcesLoader>> iterator = ATTACHED.entrySet().iterator(); iterator.hasNext();) {
                     java.util.Map.Entry<Resources, ResourcesLoader> entry = iterator.next();

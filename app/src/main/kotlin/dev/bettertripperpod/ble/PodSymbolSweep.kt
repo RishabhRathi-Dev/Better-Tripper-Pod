@@ -153,10 +153,19 @@ internal class PodSymbolSweep {
     companion object {
         const val DWELL_MILLIS = 3_000L
 
+        // The rider's Pod shows no exit number in the small slot. Keep numbered
+        // roundabouts in the main-slot test only; live following cues stay intact.
+        val followingManeuvers: List<Maneuver> = listOf(
+            Maneuver.STRAIGHT, Maneuver.LEFT, Maneuver.RIGHT, Maneuver.DESTINATION,
+            Maneuver.SHARP_LEFT, Maneuver.SHARP_RIGHT, Maneuver.SLIGHT_LEFT, Maneuver.SLIGHT_RIGHT,
+            Maneuver.KEEP_LEFT, Maneuver.KEEP_RIGHT, Maneuver.EXIT_LEFT, Maneuver.EXIT_RIGHT,
+            Maneuver.CLOCKWISE_U_TURN, Maneuver.COUNTERCLOCKWISE_U_TURN,
+        )
+
         fun samples(appearance: PodAppearance): List<Sample> = buildList {
             for (maneuver in Maneuver.entries) add(Sample(size, Slot.CURRENT, maneuver, null,
                 PodCommand.Navigation(Guidance(maneuver, 167), appearance)))
-            for (maneuver in Maneuver.entries) add(Sample(size, Slot.FOLLOWING, maneuver, null,
+            for (maneuver in followingManeuvers) add(Sample(size, Slot.FOLLOWING, maneuver, null,
                 PodCommand.Navigation(Guidance(Maneuver.STRAIGHT, 75), appearance, maneuver)))
             for (sector in CompassSector.entries) add(Sample(size, Slot.COMPASS, null, sector,
                 PodCommand.Compass(sector, appearance)))

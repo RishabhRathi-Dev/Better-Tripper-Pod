@@ -36,6 +36,11 @@
     <string name="pod_hardware_foreground_off">Turn off connection on app open</string>
     <string name="pod_hardware_presence_on">Set up ignition auto-connect</string>
     <string name="pod_hardware_presence_off">Turn off ignition auto-connect</string>
+    <string name="pod_hardware_foreground_enabled">Connection on app open is enabled.</string>
+    <string name="pod_hardware_foreground_disabled">Connection on app open is disabled.</string>
+    <string name="pod_hardware_presence_enabled">Ignition auto-connect is enabled.</string>
+    <string name="pod_hardware_presence_disabled">Ignition auto-connect is disabled.</string>
+    <string name="pod_hardware_auto_help">These choices stay saved when you stop a connection. Stop pauses automatic connection for this app session and the current Pod presence; opening the app again or the next ignition cycle can reconnect. Use the options below to turn either preference off.</string>
     <string name="pod_hardware_association_failed">Android could not observe the selected Pod association.</string>
     <string name="pod_hardware_preference_failed">The connection preference could not be saved.</string>
     <string name="pod_hardware_sample_run">Show %1$s sample</string>

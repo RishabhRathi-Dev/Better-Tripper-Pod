@@ -2,9 +2,9 @@ package dev.bettertripperpod.ble
 
 import dev.bettertripperpod.ble.PodBenchWriteScope.Completion
 import dev.bettertripperpod.ble.PodBenchWriteScope.Submission
+import dev.bettertripperpod.core.display.AutomaticPodAppearance
 import dev.bettertripperpod.core.model.Guidance
 import dev.bettertripperpod.core.model.Maneuver
-import dev.bettertripperpod.core.protocol.CompassSector
 import dev.bettertripperpod.core.protocol.PodAppearance
 import dev.bettertripperpod.core.protocol.PodCodec
 import dev.bettertripperpod.core.protocol.PodCommand
@@ -97,7 +97,6 @@ class PodBenchReferenceScreensTest {
             command.copy(appearance = PodAppearance.DAY),
             command.copy(guidance = Guidance(Maneuver.RIGHT, 167)),
             command.copy(guidance = Guidance(Maneuver.LEFT, 168)),
-            PodBenchReferenceScreens.SOUTHEAST_NIGHT.copy(sector = CompassSector.EAST),
         )) {
             val unsupported = PodCodec.encodeDisplayPreview(variant)
             val scope = PodBenchWriteScope<PodCommand>(PodProfile.INITIAL)
@@ -118,6 +117,26 @@ class PodBenchReferenceScreensTest {
         assertEquals(Submission.INVALID_FRAME, scope.submitReferenceScreen(command, command, changed, 1_200, 1_000, { true }) {
             error("A modified reference frame reached the platform")
         })
+    }
+
+    @Test
+    fun everyLibraryTemplateSupportsBothThemesWithoutChangingItsPayloadOrAllowlist() {
+        for (symbol in PodBenchSymbols.entries) {
+            val day = PodCodec.encodeDisplayPreview(symbol.command)
+            val night = AutomaticPodAppearance.withAppearance(symbol.command, PodAppearance.NIGHT)
+            val frame = PodCodec.encodeDisplayPreview(night)
+            assertTrue(symbol.label, PodBenchReferenceScreens.supports(night))
+            assertTrue(symbol.label, PodBenchReferenceScreens.allows(night, frame))
+            assertEquals(1.toByte(), frame[6])
+            for (index in 0 until 18) if (index != 6) assertEquals(symbol.label, day[index], frame[index])
+            val modified = frame.copyOf().apply {
+                this[11] = 0
+                val crc = PodCodec.crc16CcittFalse(this, 18)
+                this[18] = (crc ushr 8).toByte()
+                this[19] = crc.toByte()
+            }
+            assertFalse(PodBenchReferenceScreens.allows(night, modified))
+        }
     }
 
     @Test

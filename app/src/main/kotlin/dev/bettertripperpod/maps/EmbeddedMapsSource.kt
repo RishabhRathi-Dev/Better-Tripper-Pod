@@ -1,5 +1,7 @@
 package dev.bettertripperpod.maps
 
+import dev.bettertripperpod.ble.PodDistanceMotion
+
 import dev.bettertripperpod.core.maps.MapsTripCandidate
 import dev.bettertripperpod.core.maps.MapsTripPhase
 import dev.bettertripperpod.core.maps.MapsTripSession
@@ -55,9 +57,12 @@ internal data class EmbeddedMapsPublication(
     val observedAtNanos: Long = observedAtMillis * 1_000_000,
     val followingUnreadable: Boolean = false,
     val nativeGuidanceVisible: Boolean? = null,
+    val motion: PodDistanceMotion? = null,
 )
 
 internal data class EmbeddedFollowing(val maneuver: Maneuver, val step: EmbeddedMapsStep, val observedAtMillis: Long)
+
+internal data class EmbeddedMotion(val value: PodDistanceMotion, val cueObservedAtMillis: Long)
 
 internal data class EmbeddedTurnReview(
     val sourceSession: String,
@@ -105,6 +110,18 @@ internal class EmbeddedMapsSource(
     private var continuationRevision = 0L
     var latest: EmbeddedMapsPublication? = null
         private set
+
+    fun distanceMotion(): EmbeddedMotion? {
+        val input = latest ?: return null
+        if (!latestUsable || state.generation == null || state.guidance == null ||
+            !validNavigation(input) || !input.onRoute || input.rerouting || input.newRouteRequested ||
+            input.error != null || input.locationPending ||
+            state.deadlineMillis != input.observedAtMillis + maxAgeMillis) return null
+        val step = input.current ?: return null
+        val anchorIdentity = listOf(input.sourceSession, input.routeId, input.routeGeneration,
+            step.index, step.symbolKey).joinToString(":")
+        return input.motion?.let { EmbeddedMotion(it.copy(anchorIdentity = anchorIdentity), input.observedAtMillis) }
+    }
     var sourceAvailable = false
         private set
     var idleCompassAllowed = false
@@ -157,7 +174,7 @@ internal class EmbeddedMapsSource(
         // Millisecond owner events cannot distinguish publications earlier within
         // that same tick. Conservatively wait for a strictly later observation.
         latestUsable = fresh(observed, nowMillis) && observed > withdrawalBarrier
-        idleCompassAllowed = latestUsable && input.mode == 1 && input.error == null
+        idleCompassAllowed = latestUsable && knownIdle(input)
         if (input.error == "delivery-overflow") {
             endAttachment(); watchAfter = null
             withdraw(nowMillis, GuidanceUnavailableReason.SOURCE_LOST)
@@ -174,7 +191,6 @@ internal class EmbeddedMapsSource(
                 return "PAUSED_AT_STOP"
             }
             endAttachment()
-            if (input.mode != 1) idleCompassAllowed = false
             following = null
             return if (input.mode == 1) "OFF" else "COMPLETED"
         }
@@ -218,10 +234,10 @@ internal class EmbeddedMapsSource(
         invalidateReviews(); watchAfter = null; session.stop(); trackedSource = null; following = null
         attachmentAdmittedAtMillis = null
         // A paused intermediate stop suppresses Compass while retaining the trip.
-        // Explicit Stop releases that suppression only for previously accepted OFF.
+        // Explicit Stop releases that suppression only for previously accepted idle state.
         // It neither refreshes an observation nor revives uncertain/stale state.
         idleCompassAllowed = sourceAvailable && !blocked && latestUsable &&
-            latest?.let { it.mode == 1 && it.error == null } == true
+            latest?.let(::knownIdle) == true
     }
 
     fun watchNextTrip(nowMillis: Long): Boolean {
@@ -246,7 +262,7 @@ internal class EmbeddedMapsSource(
         if (nowMillis < 0 || nowMillis < lastNow) { unavailable(maxOf(lastNow, 0)); blocked = true; return }
         lastNow = nowMillis
         session.advanceTime(nowMillis)
-        if (latest?.let { it.mode != 1 && !fresh(it.observedAtMillis, nowMillis) } == true) {
+        if (latest?.let { !knownIdle(it) && !fresh(it.observedAtMillis, nowMillis) } == true) {
             latestUsable = false; following = null
         }
         if (state.generation == null || state.guidance == null) following = null
@@ -370,6 +386,11 @@ internal class EmbeddedMapsSource(
             a.newRouteRequested == b.newRouteRequested && a.destinationReached == b.destinationReached &&
             a.completed == b.completed && a.onRoute == b.onRoute && a.locationPending == b.locationPending &&
             a.nativeGuidanceVisible == b.nativeGuidanceVisible && a.error == b.error
+
+    /** An accepted terminal publication is durable state, just like OFF, until Maps changes it. */
+    private fun knownIdle(input: EmbeddedMapsPublication): Boolean = input.error == null &&
+        (input.mode == 1 || input.mode == 2 && (input.completed || input.destinationReached) &&
+            !input.rerouting && !input.newRouteRequested)
 
     private fun reading(input: EmbeddedMapsPublication): GuidanceReading {
         val failure = when {

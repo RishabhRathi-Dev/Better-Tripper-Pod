@@ -7,7 +7,6 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,7 +17,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
@@ -38,7 +36,7 @@ import dev.bettertripperpod.ui.AppAppearancePreferences
 import dev.bettertripperpod.ui.AppPalette
 import dev.bettertripperpod.ui.AppScreen
 import dev.bettertripperpod.ui.AppTheme
-import dev.bettertripperpod.ui.AppearanceMode
+import dev.bettertripperpod.ui.LocalAppDarkMode
 import dev.bettertripperpod.ui.appAppearance
 
 class AppearanceActivity : PodComponentActivity() {
@@ -49,17 +47,9 @@ class AppearanceActivity : PodComponentActivity() {
             val appearance by appAppearance()
             AppTheme {
                 AppScreen(title = stringResource(R.string.appearance_title), onBack = ::finish) {
-                    SectionTitle(stringResource(R.string.appearance_mode_label))
-                    Column(Modifier.selectableGroup()) {
-                        AppearanceMode.entries.forEach { mode ->
-                            AppearanceChoice(stringResource(mode.label), appearance.mode == mode, onClick = {
-                                AppAppearancePreferences.save(this@AppearanceActivity, appearance.copy(mode = mode))
-                            })
-                        }
-                    }
-                    HorizontalDivider()
+                    Text(stringResource(R.string.appearance_automatic))
                     SectionTitle(stringResource(R.string.appearance_palette_label))
-                    val dark = appearance.mode.isDark(isSystemInDarkTheme())
+                    val dark = LocalAppDarkMode.current
                     Column(Modifier.selectableGroup()) {
                         AppPalette.entries.forEach { palette ->
                             AppearanceChoice(stringResource(palette.label), appearance.theme == palette, onClick = {

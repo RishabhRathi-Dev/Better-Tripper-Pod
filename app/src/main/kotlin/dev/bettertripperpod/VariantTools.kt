@@ -44,8 +44,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.LifecycleResumeEffect
-import dev.bettertripperpod.ble.PodHardwareService
 import dev.bettertripperpod.core.model.Maneuver
 import dev.bettertripperpod.ui.AppScreen
 
@@ -60,11 +58,6 @@ internal fun VariantHome(activity: Activity, podContent: @Composable ColumnScope
     var selectedTab by rememberSaveable { mutableStateOf(HomeTab.POD_CONTROLS) }
     val podScroll = rememberScrollState()
     val diagnosticsScroll = rememberScrollState()
-
-    LifecycleResumeEffect(activity) {
-        PodHardwareService.foreground(activity)
-        onPauseOrDispose {}
-    }
 
     AppScreen(
         title = stringResource(R.string.app_name),

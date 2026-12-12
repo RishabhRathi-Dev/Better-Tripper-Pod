@@ -26,7 +26,25 @@ Power assertions cover real-link setup, active display refresh, immediate
 withdrawal/stop/disconnect release, scan/retry idle behavior, and the independent
 15-second timeout if the owner stops running.
 
-The automatic symbol sweep checks run all 72 production cases against the fake
+Manual native clock comparison checks cover the standard `0x50` payload with
+only byte 6 and its checksum varied, explicit Day/Night requests, callback-only
+completion, the 200 ms write gap, a clean physical link before any display,
+bench visibility and competing operations. Pause, handoff, Stop, disconnect,
+old callbacks and timeout recovery cannot replay an experimental request.
+Ordinary setup clock writes keep byte 6 at zero; no custom clock display is sent.
+
+Automatic appearance checks change the fake preference inside the final write
+guard, between command construction and dispatch. Navigation and Compass retry
+the new appearance on the same link, and still honor simultaneous source or
+Compass withdrawal. Watchdog refreshes also update appearance without a new cue.
+
+Normal main/following samples and every library template are checked in automatic
+Night mode, including re-theming their refreshes while preserving selected slots
+and explicit rider review. Named fixed reference frames stay fixed. Mounted
+Compass checks cover the first fresh confirmed bearing reaching GATT from native
+clock idle, navigation takeover, withdrawal and post-reconnect freshness.
+
+The automatic symbol sweep checks run all 54 production cases against the fake
 GATT stack, including exact main/following/Compass selectors, checksums, frozen
 appearance and first-callback dwell. They exercise slow refresh failures, stale
 callbacks/marks after restart, pause, connection handoff, disconnect/reconnect,
@@ -40,3 +58,15 @@ display silence while the link was still `READY` and its cue was fresh. That
 demonstrates the handler-clock gap; it does not establish the cause of the
 December 6 physical ride failure. The fixed check models the partial wake lease
 preventing that suspension while eligible display refresh is required.
+
+After the same debug compilation, `python tools/tests/run_mounted_compass_host.py`
+executes production `MountedCompassSource` and magnetic fusion against deterministic
+sensor registrations, callbacks and elapsed-time scheduling. It covers a backend
+that never emits its first sample, a silent member of a raw sensor pair, bounded
+fallback through magnetic sources, preservation of the landscape basis, unsupported
+heading-accuracy format, low-quality rejection/recovery, original observation age,
+late callbacks and Stop. Generated artifacts stay under
+`.tooling/mounted-compass-host-tests`. No hardware record, GPS or Bluetooth is used.
+This validates source lifecycle and gates, not the phone's sensor quality or a
+physical Compass rendering; the retained ride log does not prove a silent backend
+caused its missing Compass.

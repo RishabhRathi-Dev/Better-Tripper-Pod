@@ -15,6 +15,26 @@ import org.junit.Test
 
 class PodBenchFollowingSampleTest {
     @Test
+    fun automaticFollowingSampleCanChangeThemeWithoutChangingItsReviewIdentityOrSlots() {
+        val day = PodBenchFollowingSamples.command(Maneuver.RIGHT)
+        val night = PodBenchFollowingSamples.command(Maneuver.RIGHT, PodAppearance.NIGHT)
+        val bench = PodBenchDisplay().apply { select(day, null, automaticAppearance = true, referenceScreen = false) }
+        assertEquals(night, bench.commandAt(PodAppearance.NIGHT))
+        assertTrue(bench.isCurrent(night, 1_000, PodAppearance.NIGHT))
+        assertFalse(bench.isCurrent(day, 1_000, PodAppearance.NIGHT))
+        bench.submitted(night)
+        bench.completed()
+        val review = checkNotNull(bench.followingConfirmable)
+        assertEquals(Maneuver.RIGHT, review.maneuver)
+        bench.submitted(day)
+        bench.completed()
+        assertSame(review, bench.followingConfirmable)
+        assertNull(bench.confirmable)
+        bench.select(day.copy(following = Maneuver.LEFT), null, automaticAppearance = true, referenceScreen = false)
+        assertFalse(bench.recordConfirmedFollowingSample(review))
+    }
+
+    @Test
     fun eachSmallSlotSampleKeepsLargeStraight75AndRequiresItsOwnRiderReview() {
         val record = PodHardwareRecord(PEER, Maneuver.STRAIGHT.evidenceBit())
         for (maneuver in Maneuver.entries) {

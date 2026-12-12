@@ -29,6 +29,7 @@ import android.util.AtomicFile
 import dev.bettertripperpod.ble.PodBenchWriteScope.Completion
 import dev.bettertripperpod.ble.PodBenchWriteScope.Submission
 import dev.bettertripperpod.core.display.DisplayRoute
+import dev.bettertripperpod.core.display.AutomaticPodAppearance
 import dev.bettertripperpod.core.display.CompassBearing
 import dev.bettertripperpod.core.display.PodDisplayPolicy
 import dev.bettertripperpod.core.display.PodDisplayState
@@ -95,6 +96,7 @@ internal class PodBenchTransport(
         val followingSampleConfirmable: PodBenchFollowingConfirmation? = null,
         val symbolSweep: PodSymbolSweep.State? = null,
         val symbolSweepReport: String? = null,
+        val clockAppearanceTest: PodClockAppearanceTestState = PodClockAppearanceTestState(),
     )
 
     private class Link(val device: BluetoothDevice, val remembered: Boolean, var stopAt: Long, profile: PodProfile) {
@@ -111,7 +113,12 @@ internal class PodBenchTransport(
         val sweepRefresh = PodDisplayRefresh()
         var pendingSweepToken: PodSymbolSweep.Token? = null
         val referenceClock = PodBenchReferenceClock()
+        var queuedClockAppearance: PodAppearance? = null
+        var pendingClockAppearance: PodAppearance? = null
+        var completedClockAppearance: PodAppearance? = null
         val mirrorRefresh = PodDisplayRefresh()
+        val navigationTiming = PodNavigationTiming()
+        var lastTimedNavigationRevision: Long? = null
         val compassRefresh = PodCompassRefresh(mirrorRefresh)
         var compassPolicy = PodDisplayPolicy()
         var compassBearing: CompassBearing? = null
@@ -128,13 +135,22 @@ internal class PodBenchTransport(
     }
 
     private enum class Write {
-        SHOW_PIN, PIN, RESUME, CLOCK, FIRST_PING, SECOND_PING, IDLE_PING, SAMPLE, SWEEP, REFERENCE_SCREEN, REFERENCE_CLOCK, LIVE_CLOCK, MIRROR, COMPASS;
+        SHOW_PIN, PIN, RESUME, CLOCK, FIRST_PING, SECOND_PING, IDLE_PING, SAMPLE, SWEEP, REFERENCE_SCREEN, REFERENCE_CLOCK, LIVE_CLOCK, MIRROR, COMPASS, CLOCK_TEST_DAY, CLOCK_TEST_NIGHT;
+
+        val clockTestAppearance: PodAppearance?
+            get() = when (this) {
+                CLOCK_TEST_DAY -> PodAppearance.DAY
+                CLOCK_TEST_NIGHT -> PodAppearance.NIGHT
+                else -> null
+            }
 
         val category: PodWriteCategory
             get() = when (this) {
                 IDLE_PING -> PodWriteCategory.KEEPALIVE
                 SAMPLE, SWEEP, REFERENCE_SCREEN -> PodWriteCategory.TEST_DISPLAY
                 REFERENCE_CLOCK -> PodWriteCategory.TEST_CLOCK
+                CLOCK_TEST_DAY -> PodWriteCategory.CLOCK_TEST_DAY
+                CLOCK_TEST_NIGHT -> PodWriteCategory.CLOCK_TEST_NIGHT
                 LIVE_CLOCK -> PodWriteCategory.CLOCK
                 MIRROR -> PodWriteCategory.MAPS_DISPLAY
                 COMPASS -> PodWriteCategory.COMPASS_DISPLAY
@@ -209,6 +225,11 @@ internal class PodBenchTransport(
         }
         val active = link
         active?.referenceClock?.cancelRequest()
+        if (active != null && active.queuedClockAppearance != null) {
+            active.queuedClockAppearance = null
+            publish()
+            drive(active)
+        }
         if (heldPeer == null && (scan != null || devices.isNotEmpty() || (active != null && active.phase != Phase.READY))) {
             trace(PodTransportEvent.BENCH_PAUSED)
             stop("Bench setup paused. Scan again to start a new attempt.")
@@ -331,11 +352,13 @@ internal class PodBenchTransport(
         // Keep the GATT generation and any already-submitted operation in the same write scope.
         // No operation from the former display owner can be selected after this point.
         active.compassBearing = null
+        active.queuedClockAppearance = null
         active.compassAllowed = null
         active.compassPolicy = PodDisplayPolicy()
         active.compassRefresh.select(null)
         active.lastReportedDisplay = null
         active.lastSubmittedArrows = null
+        finishNavigationTiming(active)
         mode = nextMode
         trace(PodTransportEvent.MODE_HANDOFF, active = active)
         setPhase(Phase.READY)
@@ -349,11 +372,22 @@ internal class PodBenchTransport(
         following: Maneuver? = null,
         followingValidUntilMillis: Long? = null,
         stillCurrent: () -> Boolean = { true },
+    ) = setMirrorGuidance(sessionGeneration, guidance, validUntilMillis, following, followingValidUntilMillis, stillCurrent, null)
+
+    /** The legacy signature remains available to existing callers and instrumentation. */
+    fun setMirrorGuidance(
+        sessionGeneration: Long,
+        guidance: Guidance?,
+        validUntilMillis: Long?,
+        following: Maneuver?,
+        followingValidUntilMillis: Long?,
+        stillCurrent: () -> Boolean,
+        motion: PodDistanceMotion?,
     ) {
         val session = mirror?.takeIf { it.generation == sessionGeneration } ?: return
         val hadDisplay = session.displayDeadline != null
         val changed = session.replace(sessionGeneration, guidance, validUntilMillis, now(), currentAppearance(),
-            following, followingValidUntilMillis, stillCurrent)
+            following, followingValidUntilMillis, stillCurrent, motion)
         link?.let { active ->
             traceMirrorWithdrawal(active, hadDisplay, session)
             if (session.displayDeadline != null) active.compassRefresh.select(null, navigationActive = true)
@@ -553,6 +587,7 @@ internal class PodBenchTransport(
     fun startSymbolSweep(): Boolean {
         if (symbolSweep.state?.active == true || mode != Mode.BENCH || !visible) return false
         val active = readyRememberedLink(rememberedAddress ?: return false) ?: return false
+        if (clockAppearanceBusy(active)) return false
         if (active.referenceClock.requested || active.writes.pending?.operation == Write.REFERENCE_CLOCK) return false
         active.benchDisplay.select(null)
         active.sweepRefresh.reset()
@@ -598,21 +633,25 @@ internal class PodBenchTransport(
         it.active && mode == Mode.BENCH && visible && canHandoff(active, rememberedAddress)
     }?.current?.sample?.command
 
-    fun runSample(maneuver: Maneuver): Boolean = startBenchSample(PodCommand.Navigation(Guidance(maneuver, 167)))
+    fun runSample(maneuver: Maneuver): Boolean = startBenchSample(
+        PodCommand.Navigation(Guidance(maneuver, 167), currentAppearance()), automaticAppearance = true, referenceScreen = false,
+    )
 
     fun runFollowingSample(maneuver: Maneuver): Boolean {
         val active = link ?: return false
         if (!canHandoff(active, rememberedAddress)) return false
-        return startBenchSample(PodBenchFollowingSamples.command(maneuver))
+        return startBenchSample(PodBenchFollowingSamples.command(maneuver, currentAppearance()), automaticAppearance = true)
     }
 
     fun runAppearanceCheck(appearance: PodAppearance): Boolean {
         val command = if (appearance == PodAppearance.NIGHT) PodBenchReferenceScreens.LEFT_167_NIGHT
-            else PodCommand.Navigation(Guidance(Maneuver.LEFT, 167))
+            else PodCommand.Navigation(Guidance(Maneuver.LEFT, 167), PodAppearance.DAY)
         return startBenchSample(command, expiresAt = now() + APPEARANCE_CHECK_MS)
     }
 
-    fun runLibrarySymbol(symbol: PodBenchSymbol): Boolean = runReferenceScreen(symbol.command)
+    fun runLibrarySymbol(symbol: PodBenchSymbol): Boolean = PodBenchReferenceScreens.supports(symbol.command) &&
+        startBenchSample(AutomaticPodAppearance.withAppearance(symbol.command, currentAppearance()),
+            automaticAppearance = true, referenceScreen = true)
 
     fun runReferenceScreen(command: PodCommand.Display): Boolean {
         return PodBenchReferenceScreens.supports(command) && startBenchSample(command)
@@ -626,17 +665,43 @@ internal class PodBenchTransport(
         return link === active
     }
 
-    private fun startBenchSample(command: PodCommand.Display, expiresAt: Long? = null): Boolean {
+    /** Explicit one-shot parked comparison on a clean link; never stored or automatically retried. */
+    fun requestClockAppearanceTest(appearance: PodAppearance): Boolean {
+        val active = link ?: return false
+        if (clockAppearanceBusy(active) || !clockAppearanceEligible(active, now()) || availabilityError() != null) return false
+        active.queuedClockAppearance = appearance
+        active.completedClockAppearance = null
+        publish()
+        drive(active)
+        return link === active
+    }
+
+    private fun clockAppearanceBusy(active: Link): Boolean =
+        active.queuedClockAppearance != null || active.pendingClockAppearance != null
+
+    private fun clockAppearanceEligible(active: Link, time: Long): Boolean =
+        mode == Mode.BENCH && visible && link === active && leaseOwner === this &&
+            canHandoff(active, rememberedAddress) && !clockSync.displaySubmittedOnLink &&
+            active.benchDisplay.command == null && symbolSweep.state?.active != true &&
+            !active.referenceClock.requested && active.writes.pending?.operation != Write.REFERENCE_CLOCK && time < active.stopAt
+
+    private fun startBenchSample(
+        command: PodCommand.Display,
+        expiresAt: Long? = null,
+        automaticAppearance: Boolean = false,
+        referenceScreen: Boolean = PodBenchReferenceScreens.supports(command),
+    ): Boolean {
         val active = link ?: return false
         val pending = active.writes.pending?.operation
         if (symbolSweep.state?.active == true || mode != Mode.BENCH || leaseOwner !== this || !visible || active.phase != Phase.READY || !active.readyConfirmed ||
+            clockAppearanceBusy(active) ||
             !samplePhaseAllowed(command, active.remembered) ||
             active.referenceClock.requested || pending == Write.REFERENCE_CLOCK ||
-            availabilityError() != null || (PodBenchReferenceScreens.supports(command) &&
+            availabilityError() != null || (referenceScreen &&
                 !rememberedReferenceAllowed(active.readyConfirmed, active.remembered, active.device.address == rememberedAddress)) ||
             (expiresAt != null && !canHandoff(active, rememberedAddress))
         ) return false
-        active.benchDisplay.select(command, expiresAt)
+        active.benchDisplay.select(command, expiresAt, automaticAppearance, referenceScreen)
         active.lastReportedDisplay = null
         active.lastSubmittedArrows = null
         trace(PodTransportEvent.SAMPLE_STARTED)
@@ -717,6 +782,8 @@ internal class PodBenchTransport(
         val active = link
         link = null
         if (active != null) {
+            active.queuedClockAppearance = null
+            finishNavigationTiming(active)
             active.wakeup?.let(main::removeCallbacks)
             active.pendingPin = null
             clearLegacyPin(active)
@@ -905,8 +972,9 @@ internal class PodBenchTransport(
 
     private fun complete(active: Link, operation: Write) {
         active.writeHistory.confirmed(operation.category, active.writes.lastCompletedAt)
+        if (operation == Write.MIRROR) recordNavigationTiming(active.navigationTiming.completed(active.writes.lastCompletedAt))
         active.pendingDisplayResult?.let { result ->
-            if (result != active.lastReportedDisplay) {
+            if (operation.clockTestAppearance != null || result != active.lastReportedDisplay) {
                 RideDiagnostics.record(app, result)
                 active.lastReportedDisplay = result
             }
@@ -938,6 +1006,11 @@ internal class PodBenchTransport(
                 active.pendingSweepToken = null
             }
             Write.LIVE_CLOCK -> publish()
+            Write.CLOCK_TEST_DAY, Write.CLOCK_TEST_NIGHT -> {
+                active.completedClockAppearance = active.pendingClockAppearance
+                active.pendingClockAppearance = null
+                publish()
+            }
             Write.IDLE_PING, Write.REFERENCE_SCREEN, Write.REFERENCE_CLOCK, Write.MIRROR, Write.COMPASS -> Unit
         }
     }
@@ -989,7 +1062,7 @@ internal class PodBenchTransport(
 
     private fun nextWrite(active: Link, time: Long): Pair<Write, Long>? {
         val idlePing = Write.IDLE_PING to active.writes.keepaliveAt
-        val sample = active.benchDisplay.command
+        val sample = active.benchDisplay.commandAt(currentAppearance())
         return when (active.phase) {
             Phase.REQUESTING_PIN -> Write.SHOW_PIN to 0L
             Phase.SUBMITTING_PIN -> Write.PIN to 0L
@@ -999,9 +1072,11 @@ internal class PodBenchTransport(
             Phase.SECOND_PING -> Write.SECOND_PING to 0L
             Phase.AWAITING_PIN, Phase.PROVISIONAL -> idlePing
             Phase.READY -> when {
+                active.queuedClockAppearance != null && clockAppearanceEligible(active, time) ->
+                    (if (active.queuedClockAppearance == PodAppearance.NIGHT) Write.CLOCK_TEST_NIGHT else Write.CLOCK_TEST_DAY) to 0L
                 sweepCommand(active) != null -> Write.SWEEP to active.sweepRefresh.dueAt
                 mode == Mode.BENCH && sample != null -> {
-                    if (PodBenchReferenceScreens.supports(sample)) {
+                    if (active.benchDisplay.referenceScreen) {
                         if (referenceEligible(active, sample, time)) Write.REFERENCE_SCREEN to active.benchDisplay.refresh.dueAt else idlePing
                     } else if (visible) Write.SAMPLE to active.benchDisplay.refresh.dueAt else idlePing
                 }
@@ -1042,14 +1117,27 @@ internal class PodBenchTransport(
         if (hadDisplay && session.displayDeadline == null && active.phase == Phase.READY) {
             active.lastSubmittedArrows = null
             active.lastReportedDisplay = null
+            finishNavigationTiming(active)
             trace(PodTransportEvent.MAPS_DISPLAY_WITHDRAWN, active = active)
         }
+    }
+
+    private fun finishNavigationTiming(active: Link) {
+        recordNavigationTiming(active.navigationTiming.finish(now()))
+        active.lastTimedNavigationRevision = null
+    }
+
+    private fun recordNavigationTiming(report: PodNavigationTiming.Report?) {
+        if (report == null) return
+        RideDiagnostics.record(app, RideDiagnosticEvent.NavigationTiming(
+            report.samples, report.maxSourceAgeMillis, report.maxQueueWaitMillis, report.maxCallbackMillis,
+        ))
     }
 
     private fun referenceEligible(active: Link, command: PodCommand.Display, time: Long): Boolean =
         mode == Mode.BENCH && visible && link === active && leaseOwner === this && active.phase == Phase.READY &&
             rememberedReferenceAllowed(active.readyConfirmed, active.remembered, active.device.address == rememberedAddress) &&
-            active.benchDisplay.isCurrent(command, time) &&
+            active.benchDisplay.referenceScreen && active.benchDisplay.isCurrent(command, time, currentAppearance()) &&
             time < active.stopAt
 
     private fun liveClockEligible(active: Link, time: Long): Boolean = mode == Mode.MIRROR &&
@@ -1060,7 +1148,7 @@ internal class PodBenchTransport(
         )
 
     private fun referenceClockEligible(active: Link, time: Long): Boolean =
-        symbolSweep.state?.active != true && mode == Mode.BENCH && visible && link === active && leaseOwner === this && active.phase == Phase.READY &&
+        !clockAppearanceBusy(active) && symbolSweep.state?.active != true && mode == Mode.BENCH && visible && link === active && leaseOwner === this && active.phase == Phase.READY &&
             active.remembered && active.readyConfirmed && active.device.address == rememberedAddress &&
             active.benchDisplay.command == null && time < active.stopAt
 
@@ -1071,7 +1159,7 @@ internal class PodBenchTransport(
         val (eligibleOperation, dueAt) = nextWrite(active, time) ?: return fail("GATT phase has no eligible write")
         if (eligibleOperation != operation &&
             (operation == Write.MIRROR || operation == Write.SAMPLE || operation == Write.SWEEP || operation == Write.REFERENCE_SCREEN ||
-                operation == Write.REFERENCE_CLOCK || operation == Write.LIVE_CLOCK || operation == Write.COMPASS)
+                operation == Write.REFERENCE_CLOCK || operation == Write.LIVE_CLOCK || operation == Write.COMPASS || operation.clockTestAppearance != null)
         ) return drive(active)
         if (link !== active || leaseOwner !== this || (mode == Mode.BENCH && !visible && active.phase != Phase.READY && heldPeer == null) ||
             availabilityError() != null ||
@@ -1081,29 +1169,33 @@ internal class PodBenchTransport(
             time >= minOf(active.stopAt, active.phaseDeadline)
         ) return fail("GATT write blocked by the active connection guard")
         val requiresRemembered = when (operation) {
-            Write.RESUME, Write.CLOCK, Write.FIRST_PING, Write.SECOND_PING, Write.REFERENCE_CLOCK, Write.LIVE_CLOCK, Write.SWEEP -> true
+            Write.RESUME, Write.CLOCK, Write.FIRST_PING, Write.SECOND_PING, Write.REFERENCE_CLOCK, Write.LIVE_CLOCK, Write.SWEEP,
+            Write.CLOCK_TEST_DAY, Write.CLOCK_TEST_NIGHT -> true
             else -> false
         }
         if ((requiresRemembered && (!active.remembered || active.device.address != rememberedAddress)) ||
             (operation == Write.SHOW_PIN && active.remembered) ||
             (operation == Write.SAMPLE && (!active.readyConfirmed || !visible ||
-                active.benchDisplay.command?.let { samplePhaseAllowed(it, active.remembered) } != true))
+                active.benchDisplay.commandAt(currentAppearance())?.let { samplePhaseAllowed(it, active.remembered) } != true))
         ) return fail("GATT write blocked by the bench phase guard")
         if (mode == Mode.MIRROR && (!active.remembered || active.device.address != mirror?.peer ||
             operation == Write.SHOW_PIN || operation == Write.PIN || operation == Write.SAMPLE || operation == Write.SWEEP ||
             operation == Write.REFERENCE_SCREEN || operation == Write.REFERENCE_CLOCK ||
+            operation.clockTestAppearance != null ||
             ((operation == Write.MIRROR || operation == Write.COMPASS) && !active.readyConfirmed))
         ) return fail("GATT write blocked by the mirror phase guard")
 
-        val reference = if (operation == Write.REFERENCE_SCREEN) active.benchDisplay.command ?: return drive(active) else null
+        val reference = if (operation == Write.REFERENCE_SCREEN) active.benchDisplay.commandAt(currentAppearance()) ?: return drive(active) else null
         val sweepToken = if (operation == Write.SWEEP) symbolSweep.state?.current?.token ?: return drive(active) else null
+        val clockAppearance = operation.clockTestAppearance
         val command = when (operation) {
             Write.SHOW_PIN -> PodCommand.ShowPin
             Write.PIN -> PodCommand.SubmitPin(active.pendingPin ?: return fail("Missing explicit PIN submission"))
             Write.RESUME -> PodCommand.Resume
-            Write.CLOCK, Write.REFERENCE_CLOCK, Write.LIVE_CLOCK -> LocalTime.now().let { PodCommand.Clock(it.hour, it.minute) }
+            Write.CLOCK, Write.REFERENCE_CLOCK, Write.LIVE_CLOCK, Write.CLOCK_TEST_DAY, Write.CLOCK_TEST_NIGHT ->
+                LocalTime.now().let { PodCommand.Clock(it.hour, it.minute) }
             Write.FIRST_PING, Write.SECOND_PING, Write.IDLE_PING -> PodCommand.KeepAlive
-            Write.SAMPLE -> active.benchDisplay.command ?: return drive(active)
+            Write.SAMPLE -> active.benchDisplay.commandAt(currentAppearance()) ?: return drive(active)
             Write.SWEEP -> sweepCommand(active) ?: return drive(active)
             Write.REFERENCE_SCREEN -> checkNotNull(reference)
             Write.MIRROR -> mirrorNavigationAt(active, time) ?: return drive(active)
@@ -1111,7 +1203,8 @@ internal class PodBenchTransport(
         }
         active.pendingPin = null
         val frame = try {
-            if (reference == null) PodCodec.encode(command, profile) else PodCodec.encodeDisplayPreview(reference)
+            if (clockAppearance != null) PodBenchClockAppearance.encode(command as PodCommand.Clock, clockAppearance)
+            else if (reference == null) PodCodec.encode(command, profile) else PodCodec.encodeDisplayPreview(reference)
         } catch (_: IllegalArgumentException) {
             return fail("GATT write blocked by the codec")
         }
@@ -1125,17 +1218,27 @@ internal class PodBenchTransport(
                 if (operation == Write.REFERENCE_CLOCK) active.referenceClock.consume()
                 if (operation == Write.SWEEP) active.sweepRefresh.submitted(time)
                 if (operation == Write.MIRROR || operation == Write.COMPASS) {
-                    active.mirrorRefresh.submitted(time)
+                    active.mirrorRefresh.submitted(time,
+                        if (operation == Write.MIRROR) mirror?.refreshIntervalAt(time) ?: 2_000L else 2_000L)
                     active.referenceClock.consume()
                 }
                 submit(client, target, it, active.writeType, operation.category)
             }
-            val submission = if (reference == null) {
+            val submission = if (clockAppearance != null) {
+                active.writes.submitClockAppearanceTest(operation, command as PodCommand.Clock, clockAppearance, frame, time, dueAt,
+                    stillEligible = {
+                        active.queuedClockAppearance == clockAppearance && clockAppearanceEligible(active, now()) && availabilityError() == null
+                    }, dispatch = dispatch)
+            } else if (reference == null) {
                 active.writes.submit(operation, command, frame, time, dueAt, stillEligible = {
                     when (operation) {
-                        Write.MIRROR -> command is PodCommand.Navigation && mirrorNavigationAt(active, now()) == command
+                        Write.MIRROR -> {
+                            val dispatchedAt = now()
+                            command is PodCommand.Navigation && mirrorNavigationAt(active, dispatchedAt) != null &&
+                                mirror?.permitsPrepared(command, time, dispatchedAt, currentAppearance()) == true
+                        }
                         Write.COMPASS -> idleCompassAt(active, now()) == command
-                        Write.SAMPLE -> visible && command is PodCommand.Display && active.benchDisplay.isCurrent(command, now())
+                        Write.SAMPLE -> visible && command is PodCommand.Display && active.benchDisplay.isCurrent(command, now(), currentAppearance())
                         Write.SWEEP -> symbolSweep.state?.current?.token === sweepToken && sweepCommand(active) == command
                         Write.REFERENCE_CLOCK -> active.referenceClock.requested && referenceClockEligible(active, now()) && availabilityError() == null
                         Write.LIVE_CLOCK -> liveClockEligible(active, now()) && availabilityError() == null
@@ -1154,8 +1257,19 @@ internal class PodBenchTransport(
         }
         when (result) {
             Submission.ACCEPTED -> {
+                // Time newly received native frames, not watchdog or interpolated refreshes.
+                if (operation == Write.MIRROR && active.lastTimedNavigationRevision != mirror?.timingRevision) {
+                    mirror?.let { session ->
+                        session.timingAt(time)?.let { active.navigationTiming.submitted(time, it) }
+                        active.lastTimedNavigationRevision = session.timingRevision
+                    }
+                }
+                if (clockAppearance != null) {
+                    active.queuedClockAppearance = null
+                    active.pendingClockAppearance = clockAppearance
+                }
                 if (command is PodCommand.Display) clockSync.displaySubmitted()
-                if (operation == Write.CLOCK || operation == Write.REFERENCE_CLOCK || operation == Write.LIVE_CLOCK) {
+                if (operation == Write.CLOCK || operation == Write.REFERENCE_CLOCK || operation == Write.LIVE_CLOCK || clockAppearance != null) {
                     clockSync.clockSubmitted()
                     publish()
                 }
@@ -1168,8 +1282,8 @@ internal class PodBenchTransport(
                     }
                 }
                 val category = operation.category
-                val appearance = (command as? PodCommand.Display)?.appearance
-                if (active.lastSubmittedWrite != category || active.lastSubmittedAppearance != appearance) {
+                val appearance = clockAppearance ?: (command as? PodCommand.Display)?.appearance
+                if (clockAppearance != null || active.lastSubmittedWrite != category || active.lastSubmittedAppearance != appearance) {
                     trace(PodTransportEvent.WRITE_SUBMITTED, writeAttempt = category, displayAppearance = appearance)
                 }
                 active.lastSubmittedWrite = category
@@ -1454,7 +1568,7 @@ internal class PodBenchTransport(
         render(State(
             phase, status, candidates, rememberedAddress != null, active?.benchDisplay?.command != null,
             active?.receiverWrites ?: 0, active?.benchDisplay?.confirmable,
-            active?.benchDisplay?.command?.let(PodBenchReferenceScreens::supports) == true,
+            active?.benchDisplay?.let { it.command != null && it.referenceScreen } == true,
             active?.let { it.referenceClock.available && referenceClockEligible(it, now()) } == true,
             mode,
             active?.let { canHandoff(it, rememberedAddress) } == true,
@@ -1462,6 +1576,11 @@ internal class PodBenchTransport(
             active?.benchDisplay?.followingConfirmable,
             symbolSweep.state,
             savedSweepReport,
+            PodClockAppearanceTestState(
+                available = active?.let { !clockAppearanceBusy(it) && clockAppearanceEligible(it, now()) } == true,
+                pending = active?.let { it.queuedClockAppearance ?: it.pendingClockAppearance },
+                completed = active?.completedClockAppearance,
+            ),
         ))
     }
 

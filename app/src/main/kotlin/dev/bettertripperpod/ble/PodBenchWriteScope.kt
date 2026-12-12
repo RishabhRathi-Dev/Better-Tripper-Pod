@@ -1,5 +1,6 @@
 package dev.bettertripperpod.ble
 
+import dev.bettertripperpod.core.display.AutomaticPodAppearance
 import dev.bettertripperpod.core.model.Guidance
 import dev.bettertripperpod.core.model.Maneuver
 import dev.bettertripperpod.core.protocol.CompassSector
@@ -59,6 +60,19 @@ internal class PodBenchWriteScope<Operation : Any>(private val profile: PodProfi
         stillEligible: () -> Boolean,
         dispatch: (ByteArray) -> Boolean,
     ): Submission = submitChecked(operation, frame, now, dueAt, { PodBenchReferenceScreens.allows(command, frame) }, stillEligible, dispatch)
+
+    /** A separate explicit experiment path keeps normal clock writes byte-for-byte unchanged. */
+    fun submitClockAppearanceTest(
+        operation: Operation,
+        command: PodCommand.Clock,
+        appearance: PodAppearance,
+        frame: ByteArray,
+        now: Long,
+        dueAt: Long,
+        stillEligible: () -> Boolean,
+        dispatch: (ByteArray) -> Boolean,
+    ): Submission = submitChecked(operation, frame, now, dueAt,
+        { PodBenchClockAppearance.allows(command, appearance, frame) }, stillEligible, dispatch)
 
     private fun submitChecked(
         operation: Operation,
@@ -132,8 +146,10 @@ internal class PodDisplayRefresh {
         dueAt = 0L
     }
 
-    fun submitted(now: Long) {
-        dueAt = now + 2_000L
+    fun submitted(now: Long) = submitted(now, 2_000L)
+
+    fun submitted(now: Long, intervalMillis: Long) {
+        dueAt = now + intervalMillis.coerceIn(200L, 2_000L)
     }
 }
 
@@ -162,10 +178,19 @@ internal class PodBenchDisplay {
     var followingConfirmable: PodBenchFollowingConfirmation? = null
         private set
     private var recorded = false
+    var automaticAppearance = false
+        private set
+    var referenceScreen = false
+        private set
 
-    fun select(command: PodCommand.Display?, expiresAt: Long? = null) {
+    fun select(command: PodCommand.Display?, expiresAt: Long? = null) =
+        select(command, expiresAt, automaticAppearance = false, referenceScreen = false)
+
+    fun select(command: PodCommand.Display?, expiresAt: Long?, automaticAppearance: Boolean, referenceScreen: Boolean) {
         this.command = command
         this.expiresAt = expiresAt
+        this.automaticAppearance = automaticAppearance
+        this.referenceScreen = referenceScreen
         submitted = null
         confirmable = null
         followingConfirmable = null
@@ -175,6 +200,13 @@ internal class PodBenchDisplay {
 
     fun isCurrent(command: PodCommand.Display, now: Long): Boolean =
         this.command == command && (expiresAt?.let { now < it } ?: true)
+
+    fun commandAt(appearance: PodAppearance): PodCommand.Display? = command?.let {
+        if (automaticAppearance) AutomaticPodAppearance.withAppearance(it, appearance) else it
+    }
+
+    fun isCurrent(command: PodCommand.Display, now: Long, appearance: PodAppearance): Boolean =
+        commandAt(appearance) == command && (expiresAt?.let { now < it } ?: true)
 
     fun expireIfDue(now: Long): Boolean {
         val deadline = expiresAt ?: return false
@@ -190,12 +222,15 @@ internal class PodBenchDisplay {
     fun completed() {
         val completed = submitted
         submitted = null
-        if (!recorded && expiresAt == null && completed == command) {
+        val matchesSelection = completed != null && command != null &&
+            (if (automaticAppearance) AutomaticPodAppearance.withAppearance(completed, checkNotNull(command).appearance) else completed) == command
+        if (!recorded && !referenceScreen && expiresAt == null && matchesSelection) {
             val navigation = completed as? PodCommand.Navigation ?: return
             val following = navigation.following
             if (following == null) {
                 confirmable = navigation.guidance.maneuver
-            } else if (navigation == PodBenchFollowingSamples.command(following) && followingConfirmable == null) {
+            } else if (navigation == PodBenchFollowingSamples.command(following,
+                    if (automaticAppearance) navigation.appearance else PodAppearance.DAY) && followingConfirmable == null) {
                 followingConfirmable = PodBenchFollowingConfirmation(following)
             }
         }
@@ -218,17 +253,19 @@ internal class PodBenchDisplay {
 internal class PodBenchFollowingConfirmation(val maneuver: Maneuver)
 
 internal object PodBenchFollowingSamples {
-    fun command(maneuver: Maneuver): PodCommand.Navigation =
-        PodCommand.Navigation(Guidance(Maneuver.STRAIGHT, 75), following = maneuver)
+    fun command(maneuver: Maneuver): PodCommand.Navigation = command(maneuver, PodAppearance.DAY)
+
+    fun command(maneuver: Maneuver, appearance: PodAppearance): PodCommand.Navigation =
+        PodCommand.Navigation(Guidance(Maneuver.STRAIGHT, 75), appearance, following = maneuver)
 }
 
 internal data class PodBenchSymbol(val label: String, val category: String, val command: PodCommand.Display)
 
-/** Named candidates for an explicit parked test, with fixed distance, layout and appearance. */
+/** Named templates with fixed distance and layout; normal library selection applies the clock theme. */
 internal object PodBenchSymbols {
     val entries: List<PodBenchSymbol> = buildList {
         for (arrow in ExpandedManeuver.Arrow.entries) {
-            add(PodBenchSymbol(arrow.name.symbolLabel(), "Maneuvers", PodCommand.ExpandedNavigation(arrow, 167)))
+            add(PodBenchSymbol(arrow.name.symbolLabel(), "Maneuvers", PodCommand.ExpandedNavigation(arrow, 167, PodAppearance.DAY)))
         }
         for (icon in ExpandedManeuver.CatalogIcon.entries) {
             val label = when (icon) {
@@ -236,21 +273,21 @@ internal object PodBenchSymbols {
                 ExpandedManeuver.CatalogIcon.REFERENCE_1F -> "Reference maneuver (1F)"
                 else -> icon.name.symbolLabel()
             }
-            add(PodBenchSymbol(label, "Maneuvers", PodCommand.ExpandedNavigation(icon, 167)))
+            add(PodBenchSymbol(label, "Maneuvers", PodCommand.ExpandedNavigation(icon, 167, PodAppearance.DAY)))
         }
         for (direction in ExpandedManeuver.RoundaboutDirection.entries) {
             val name = direction.name.symbolLabel()
-            add(PodBenchSymbol("$name roundabout", "Roundabouts", PodCommand.ExpandedNavigation(direction, 167)))
+            add(PodBenchSymbol("$name roundabout", "Roundabouts", PodCommand.ExpandedNavigation(direction, 167, PodAppearance.DAY)))
             for (exit in 1..9) {
                 val maneuver = ExpandedManeuver.NumberedRoundabout(direction, exit)
-                add(PodBenchSymbol("$name roundabout, exit $exit", "Roundabouts", PodCommand.ExpandedNavigation(maneuver, 167)))
+                add(PodBenchSymbol("$name roundabout, exit $exit", "Roundabouts", PodCommand.ExpandedNavigation(maneuver, 167, PodAppearance.DAY)))
             }
         }
         for (cue in PodLaneCue.entries) {
-            add(PodBenchSymbol("${cue.name.symbolLabel()} lane emphasis", "Lane cues", PodCommand.LanePreview(cue)))
+            add(PodBenchSymbol("${cue.name.symbolLabel()} lane emphasis", "Lane cues", PodCommand.LanePreview(cue, PodAppearance.DAY)))
         }
         for (sector in CompassSector.entries) {
-            add(PodBenchSymbol("Compass ${sector.name.lowercase()}", "Compass", PodCommand.Compass(sector)))
+            add(PodBenchSymbol("Compass ${sector.name.lowercase()}", "Compass", PodCommand.Compass(sector, PodAppearance.DAY)))
         }
     }
 
@@ -263,7 +300,9 @@ internal object PodBenchReferenceScreens {
     val SOUTHEAST_NIGHT = PodCommand.Compass(CompassSector.SOUTHEAST, PodAppearance.NIGHT)
     val LEFT_167_NIGHT = PodCommand.Navigation(Guidance(Maneuver.LEFT, 167), PodAppearance.NIGHT)
 
-    private val frames = PodBenchSymbols.entries.associate { it.command to PodCodec.encodeDisplayPreview(it.command) } + mapOf(
+    private val frames = PodBenchSymbols.entries.flatMap { symbol ->
+        PodAppearance.entries.map { AutomaticPodAppearance.withAppearance(symbol.command, it) }
+    }.associateWith(PodCodec::encodeDisplayPreview) + mapOf(
         SOUTHEAST_NIGHT to "10114100000001ff000000ffffff70000000ced1".hexToByteArray(),
         LEFT_167_NIGHT to "10111400a70101ffffff41ffffff00000000a49e".hexToByteArray(),
     )
@@ -311,10 +350,15 @@ internal class PodMirrorWriteState(
         val followingValidUntil: Long?,
         val stillCurrent: () -> Boolean,
         val frame: ByteArray,
+        val queuedAt: Long,
+        val projection: PodDistanceProjection?,
+        val motion: PodDistanceMotion?,
     )
 
     private var display: Display? = null
     private var retries = 0
+    var timingRevision = 0L
+        private set
 
     val displayDeadline: Long? get() = display?.validUntil
     val followingDeadline: Long? get() = display?.followingValidUntil
@@ -328,6 +372,18 @@ internal class PodMirrorWriteState(
         following: Maneuver? = null,
         followingValidUntil: Long? = null,
         stillCurrent: () -> Boolean = { true },
+    ): Boolean = replace(generation, guidance, validUntil, now, appearance, following, followingValidUntil, stillCurrent, null)
+
+    fun replace(
+        generation: Long,
+        guidance: Guidance?,
+        validUntil: Long?,
+        now: Long,
+        appearance: PodAppearance = PodAppearance.DAY,
+        following: Maneuver? = null,
+        followingValidUntil: Long? = null,
+        stillCurrent: () -> Boolean = { true },
+        motion: PodDistanceMotion?,
     ): Boolean {
         if (generation != this.generation) return false
         val previous = display
@@ -343,17 +399,49 @@ internal class PodMirrorWriteState(
             // the same Pod screen. Only a wire-visible change needs an early watchdog refresh.
             val frame = if (previous != null && previous.command == command) previous.frame
                 else PodCodec.encode(command, PodProfile.PARKED_DISPLAY)
-            Display(command, validUntil, followingValidUntil.takeIf { next != null }, stillCurrent, frame)
+            val queuedAt = previous?.takeIf { it.frame.contentEquals(frame) }?.queuedAt ?: now
+            val proposed = PodDistanceProjection.create(guidance.distanceMeters, validUntil - MAX_GUIDANCE_AGE_MS, motion, now)
+            // A repeated heartbeat from the exact same route/step, distance and speed fix
+            // is not a new measurement. Keep its first interpolation anchor. An actually
+            // new native distance/fix, changed identity or invalid motion always replaces it.
+            val projection = previous?.projection?.takeIf {
+                motion?.anchorIdentity != null && previous.motion == motion && previous.command.guidance == guidance &&
+                    (previous.validUntil == validUntil || proposed != null)
+            } ?: proposed
+            Display(command, validUntil, followingValidUntil.takeIf { next != null }, stillCurrent, frame, queuedAt,
+                projection, motion)
         } else null
         val current = display
+        val rawChanged = previous?.frame?.contentEquals(current?.frame) != true
+        if (rawChanged) timingRevision++
         return when {
             previous == null -> current != null
             current == null -> true
-            else -> !previous.frame.contentEquals(current.frame)
+            else -> rawChanged || (previous.projection != null || current.projection != null) &&
+                (projected(previous, now) != projected(current, now) ||
+                    previous.projection?.refreshIntervalAt(now) != current.projection?.refreshIntervalAt(now))
         }
     }
 
     fun navigationAt(now: Long): Guidance? = commandAt(now)?.guidance
+
+    fun refreshIntervalAt(now: Long): Long = display?.projection?.refreshIntervalAt(now) ?: 2_000L
+
+    /** Recheck authorization and both slots at dispatch without rejecting a millisecond of interpolation. */
+    fun permitsPrepared(command: PodCommand.Navigation, preparedAt: Long, now: Long, appearance: PodAppearance): Boolean {
+        if (now < preparedAt || now - preparedAt > 200L) return false
+        val prepared = commandAt(preparedAt, appearance) ?: return false
+        val current = commandAt(now, appearance) ?: return false
+        return prepared == command && current.copy(guidance = current.guidance.copy(distanceMeters = command.guidance.distanceMeters)) == command
+    }
+
+    /** Production guidance deadlines retain the original observation plus the fixed 30-second age. */
+    fun timingAt(now: Long): PodNavigationTiming.Input? {
+        val current = display ?: return null
+        val observedAt = current.validUntil - MAX_GUIDANCE_AGE_MS
+        if (observedAt !in 0..now || current.queuedAt !in 0..now || now >= current.validUntil) return null
+        return PodNavigationTiming.Input(now - observedAt, now - current.queuedAt)
+    }
 
     /** Rechecks both slots at dispatch. Withdrawing the small arrow preserves an eligible main arrow. */
     fun commandAt(now: Long, appearance: PodAppearance? = null): PodCommand.Navigation? {
@@ -369,10 +457,16 @@ internal class PodMirrorWriteState(
         if (command != current.command) {
             // Revoked or expired evidence never silently returns without another source update.
             display = current.copy(command = command, followingValidUntil = null,
-                frame = PodCodec.encode(command, PodProfile.PARKED_DISPLAY))
+                frame = PodCodec.encode(command, PodProfile.PARKED_DISPLAY), queuedAt = now)
+            timingRevision++
         }
-        return if (appearance == null) command else command.copy(appearance = appearance)
+        val output = command.copy(guidance = command.guidance.copy(distanceMeters =
+            current.projection?.distanceAt(now) ?: command.guidance.distanceMeters))
+        return if (appearance == null) output else output.copy(appearance = appearance)
     }
+
+    private fun projected(display: Display, now: Long): Int =
+        display.projection?.distanceAt(now) ?: display.command.guidance.distanceMeters
 
     fun nextRetryDelay(): Long? {
         if (!allowScanRetry) return null

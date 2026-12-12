@@ -22,7 +22,7 @@ MAIN = f"{APP}/dev.bettertripperpod.MainActivity"
 GPS = "Bag / pocket (GPS)"
 MAGNETIC = "Mounted phone (magnetic)"
 COMPASS = "Show Compass when Maps is idle"
-CONSENT = "I’m parked, the phone is secured, and its top edge points forward."
+CONSENT = "I’m parked upright, the phone is secured, and the selected edge points forward."
 SENSORS = {"acceleration": "0:0:9.81", "gyroscope": "0:0:0", "magnetic-field": "0:35:-40"}
 # DebugRoutePlayback starts with Route preview (4s), then Attach to trip 1 (6s).
 # Checkpoint 3 therefore cannot be reached with less than 10s of visible-only playback.
@@ -206,12 +206,12 @@ def resumed_controls(emulator, probe, ui):
     ui.reveal("Ride diagnostics", upward=True)
     ui.tap("Ride diagnostics")
     probe.call("openPodControls")
-    ui.reveal("Night")
-    ui.tap("Night")
+    ui.reveal("Automatic appearance")
     ui.reveal(MAGNETIC)
     ui.tap(MAGNETIC)
     ui.reveal("Calibrate mount")
     ui.tap("Calibrate mount")
+    ui.reveal(CONSENT)
     ui.tap(CONSENT)
     wait_for("stable assisted calibration", lambda: ui.find("Save alignment").get("enabled") == "true", timeout=20)
     ui.tap("Save alignment")
@@ -219,9 +219,7 @@ def resumed_controls(emulator, probe, ui):
     ui.tap(COMPASS)
     ui.back()
     ui.back()
-    ui.reveal("Night")
-    if not ui.checked("Night"):
-        raise DrivingFailure("Older controls retained the previous appearance.")
+    ui.reveal("Automatic appearance")
     ui.reveal(COMPASS)
     if ui.checked(COMPASS):
         raise DrivingFailure("Older controls retained the previous Compass enabled flag.")
@@ -232,7 +230,7 @@ def resumed_controls(emulator, probe, ui):
     ui.reveal("Recalibrate mount")
     ui.find("Confirm phone is secured in the calibrated mount")
     require_no_service(emulator)
-    log("PASS existing controls A reloaded source, toggle, appearance and saved calibration changed in B")
+    log("PASS existing controls A retained automatic appearance and reloaded source, toggle and saved calibration changed in B")
 
 
 def verify_simulation_catch_up(before, after, visible_seconds, asleep_seconds):

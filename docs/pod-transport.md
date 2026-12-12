@@ -190,7 +190,10 @@ claiming that the screen rendered it.
    starts a bounded lookup. Ignition auto-connect uses Android's explicit
    association picker and starts with one direct attempt on a matching arrival. Both start in native
    clock mode, and require a separate visible action to arm mirroring.
-   **Stop Pod connection** disarms both automatic triggers. **Forget Pod** also
+   **Stop Pod connection** stops the current session without erasing either saved
+   preference. Returning after the app was backgrounded or a new ignition cycle
+   may reconnect; use the separate preference buttons to disable those triggers.
+   **Forget Pod** also
    drops rendering evidence and removes the saved association when available.
 
 The separate **Pod display preview** can use Android GPS to verify a reliable
@@ -199,7 +202,7 @@ and night appearance use the shared app profile. Expanded typed glyphs require i
 The parked symbol library uses fixed typed reference frames for documented
 maneuvers, roundabout exits, lane cues, and Compass headings. The bench checks
 the exact frame on the selected link and uses the same pacing and callback
-guard. The 32 typed main-slot daytime rendering samples remain separate from the new 32 following-slot candidates and from the 50 large library symbols, two lane cues, eight Compass headings, and two night references. A library frame does not record rendering approval. All library/night/expanded/following sample paths require remembered resume, clock, and both pings on the current link. Undefined selectors and indicators without a verified frame layout
+guard. The 32 typed main-slot daytime rendering samples remain separate from the 14 following-slot bench samples and from the 50 large library symbols, two lane cues, eight Compass headings, and two night references. Numbered roundabouts are tested in the main slot only; live following cues remain supported. A library frame does not record rendering approval. All library/night/expanded/following sample paths require remembered resume, clock, and both pings on the current link. Undefined selectors and indicators without a verified frame layout
 stay outside the library.
 
 The following-sample picker holds the main arrow at straight/75 m in Day mode.
@@ -241,18 +244,32 @@ next sample explicitly after the bench is ready. If the Pod has stopped
 advertising, try an ignition cycle while parked.
 
 Open **Ride diagnostics** from Pod controls, the stopped bench, or **Tests
-and diagnostics**. Both builds keep the latest 400 redacted rows in
+and diagnostics**. Both builds keep the latest 2,000 redacted rows in
 private phone storage across app restarts. The report combines GATT phases,
 drop codes and retries, Maps acceptance or rejection, live-send approval
 state, Compass status and blockers, chosen appearance, and Android completion
 of typed display writes. An Android completion records the write callback.
 Check the physical screen to confirm rendering.
 
+**Record ride diagnostics** switches recording on or off and remembers the choice
+across app restarts. Recording defaults to on. Turning it off preserves the existing
+report, flushes pending events, and prevents further diagnostic rows; it does not
+stop Pod guidance. **Clear report** remains available in the header and leaves the
+recording switch unchanged. The screen and clipboard show the latest 400 rows;
+**Save full report** exports every stored row, oldest first, through the Android
+file picker. Once a destination is selected, saving continues across screen
+recreation. Cancelling the picker writes no report.
+
+Regular disk writes are batched over 2.5 seconds to limit full-file rewrites with
+the larger history. Abrupt process death can lose the pending batch; slow storage
+or write failures can extend that window. Clear and recording-off flush immediately,
+and export snapshots include events still waiting for the regular disk flush.
+
 For one retest, clear the previous report and use **Mark test moment** while
 parked. Compare **Test Day** and **Test Night** on the ready bench first.
 Then switch to navigation controls and start idle Compass before moving
 with Maps ended. At a safe stop, start the Maps trip, attach, and enable Pod
-guidance. Finish with **Copy report**. If Maps shows a turn the app cannot
+guidance. Finish with **Save full report**. If Maps shows a turn the app cannot
 read, use the redacted Maps probe snapshot while the cue is visible and
 compare it to the Maps banner. The unified report keeps only the shape
 metadata and typed result for that cue. It excludes phone location, street

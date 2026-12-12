@@ -33,7 +33,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
@@ -43,7 +42,6 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.bettertripperpod.core.display.DisplayRoute
 import dev.bettertripperpod.core.display.MovingBearing
-import dev.bettertripperpod.core.display.PodAppearancePreference
 import dev.bettertripperpod.core.display.PodDisplayPolicy
 import dev.bettertripperpod.core.display.PodDisplayState
 import dev.bettertripperpod.core.model.Guidance
@@ -56,6 +54,7 @@ import dev.bettertripperpod.maps.MapsAttachment
 import dev.bettertripperpod.route.ForegroundCourse
 import dev.bettertripperpod.ui.AppScreen
 import dev.bettertripperpod.ui.AppTheme
+import dev.bettertripperpod.ui.LocalAppDarkMode
 import kotlin.math.roundToInt
 
 class PodDisplayPreviewActivity : PodComponentActivity() {
@@ -75,8 +74,7 @@ class PodDisplayPreviewActivity : PodComponentActivity() {
 @Composable
 private fun PreviewControls() {
     var symbols by rememberSaveable { mutableStateOf(false) }
-    var preference by rememberSaveable { mutableStateOf(PodAppearancePreference.FOLLOW_APP) }
-    val appearance = preference.resolve(MaterialTheme.colorScheme.background.luminance() < 0.5f)
+    val appearance = if (LocalAppDarkMode.current) PodAppearance.NIGHT else PodAppearance.DAY
     val stateHolder = rememberSaveableStateHolder()
     Text(stringResource(R.string.pod_display_preview_description))
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -91,11 +89,7 @@ private fun PreviewControls() {
             label = { Text(stringResource(R.string.pod_preview_symbols)) },
         )
     }
-    val appearanceNames = stringArrayResource(R.array.pod_preview_appearance_options)
-    PreviewMenu(
-        stringResource(R.string.pod_preview_appearance), preference, PodAppearancePreference.entries,
-        name = { appearanceNames[it.ordinal] }, onSelect = { preference = it },
-    )
+    Text(stringResource(R.string.appearance_automatic))
     stateHolder.SaveableStateProvider(symbols) {
         if (symbols) ExpandedSymbolPreview(appearance) else DisplayStatePreview(appearance)
     }

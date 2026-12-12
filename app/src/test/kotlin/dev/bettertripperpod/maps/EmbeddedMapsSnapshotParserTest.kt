@@ -6,6 +6,30 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class EmbeddedMapsSnapshotParserTest {
+    @Test fun optionalMotionKeepsOriginalFixAgeAndZeroSpeed() {
+        fun withMotion(speed: String = "15.0", accuracy: String = "0.5", at: String = "100000000") =
+            fixture().dropLast(1) + ",\"motion\":{\"speedMetersPerSecond\":$speed,\"speedAccuracyMetersPerSecond\":$accuracy,\"observedElapsedRealtimeNanos\":$at}}"
+        val moving = EmbeddedMapsSnapshotParser.parse(withMotion())!!
+        assertEquals(15.0, moving.motion!!.speedMetersPerSecond, 0.0)
+        assertEquals(100L, moving.motion.observedAtMillis)
+        assertEquals(0.0, EmbeddedMapsSnapshotParser.parse(withMotion(speed = "0"))!!.motion!!.speedMetersPerSecond, 0.0)
+        for (text in listOf(withMotion(speed = "-1"), withMotion(speed = "56"), withMotion(accuracy = "3"),
+            withMotion(at = "100900001"), withMotion(at = "0"), withMotion(at = "\"bad\""),
+            fixture().dropLast(1) + ",\"motion\":false}")) {
+            val input = EmbeddedMapsSnapshotParser.parse(text)!!
+            assertNotNull(input.current)
+            assertNull(input.motion)
+        }
+    }
+
+    @Test fun speedCannotOutliveItsNativeFixOrSurviveAnExtractionFailure() {
+        val base = fixture().replace("100900000", "2000000000")
+        val valid = base.dropLast(1) + ",\"motion\":{\"speedMetersPerSecond\":15,\"speedAccuracyMetersPerSecond\":1,\"observedElapsedRealtimeNanos\":1000000000}}"
+        assertNotNull(EmbeddedMapsSnapshotParser.parse(valid)!!.motion)
+        assertNull(EmbeddedMapsSnapshotParser.parse(valid.replace("1000000000", "999999999"))!!.motion)
+        assertNull(EmbeddedMapsSnapshotParser.parse(valid.dropLast(1) + ",\"reason\":\"capture-error\"}")!!.motion)
+    }
+
     private fun fixture(): String = """{"schema":1,"profile":"11.129.0103","kind":"navigation","sourceSession":"a","sequence":1,"sourceElapsedRealtimeNanos":100900000,"mode":2,"valid":true,"routeGeneration":1,"routeId":7,"metersToCurrent":120.5,"rerouting":false,"newRouteRequested":false,"destinationReached":false,"completed":false,"onRoute":true,"locationPending":false,"current":{"index":1,"drawable":"ic_turn_right","mirrored":false,"type":"3","side":"2","subtype":"2"},"following":{"index":2,"drawable":"ic_place","mirrored":false,"type":"30","side":"3","subtype":"0"}}"""
 
     @Test fun parsesRealShapeAndPreservesOriginalNanos() {

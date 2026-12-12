@@ -3,9 +3,11 @@ package dev.bettertripperpod.ble
 import dev.bettertripperpod.core.display.CompassMode
 import dev.bettertripperpod.route.MountConfirmation
 
-/** A recovered radio link needs its own mount assertion, even when the service keeps running. */
+/** The phone mount belongs to this ride session, not to an individual radio connection. */
 internal fun retainMountedCompassForLink(phase: PodBenchTransport.Phase, mode: PodBenchTransport.Mode) {
-    if (phase != PodBenchTransport.Phase.READY || mode != PodBenchTransport.Mode.MIRROR) {
+    if (mode != PodBenchTransport.Mode.MIRROR ||
+        phase == PodBenchTransport.Phase.IDLE || phase == PodBenchTransport.Phase.ERROR
+    ) {
         MountConfirmation.revoke()
     }
 }

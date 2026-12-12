@@ -13,11 +13,32 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.LocalTime
 
 class FakeGuidanceSinkTest {
     @Test
+    fun aClockBoundaryUpdatesTheFrameWithoutChangingOrResurrectingGuidance() {
+        var localTime = LocalTime.of(18, 59)
+        val sink = FakeGuidanceSink { localTime }
+        val guidance = Guidance(Maneuver.LEFT, 150)
+        sink.setGuidance(guidance)
+        val snapshot = sink.snapshot
+        val day = checkNotNull(snapshot.copyFrame())
+        localTime = LocalTime.of(19, 0)
+        val night = checkNotNull(snapshot.copyFrame())
+        assertEquals(0.toByte(), day[6])
+        assertEquals(1.toByte(), night[6])
+        for (index in 0 until 18) if (index != 6) assertEquals(day[index], night[index])
+        assertSame(snapshot, sink.snapshot)
+        assertEquals(guidance, sink.snapshot.guidance)
+        sink.setGuidance(null)
+        localTime = LocalTime.of(7, 0)
+        assertNull(sink.snapshot.copyFrame())
+    }
+
+    @Test
     fun previewsEveryTypedManeuverWithoutGrantingHardwareApproval() {
-        val sink = FakeGuidanceSink()
+        val sink = FakeGuidanceSink { LocalTime.NOON }
         for (maneuver in Maneuver.entries) {
             val guidance = Guidance(maneuver, 167)
             sink.setGuidance(guidance)
@@ -28,7 +49,7 @@ class FakeGuidanceSinkTest {
     }
     @Test
     fun replacesChangedStepDistanceAndClearsTheFrameWithoutRetainingAnOldTurn() {
-        val sink = FakeGuidanceSink()
+        val sink = FakeGuidanceSink { LocalTime.NOON }
         val empty = sink.snapshot
         assertNull(empty.guidance)
         assertNull(empty.copyFrame())
@@ -62,7 +83,7 @@ class FakeGuidanceSinkTest {
 
     @Test
     fun diagnosticReaderReceivesAnOwnedFrameCopy() {
-        val sink = FakeGuidanceSink()
+        val sink = FakeGuidanceSink { LocalTime.NOON }
         val guidance = Guidance(Maneuver.RIGHT, 1000)
         sink.setGuidance(guidance)
 
@@ -78,7 +99,7 @@ class FakeGuidanceSinkTest {
     @Test
     fun oneAttachmentClearsAndResumesTheFakeDisplayAcrossTwoVerifiedStops() {
         val trip = MapsTripSession(maxGuidanceAgeMillis = 30, recoveryWindowMillis = 10)
-        val sink = FakeGuidanceSink()
+        val sink = FakeGuidanceSink { LocalTime.NOON }
         val first = Guidance(Maneuver.RIGHT, 30)
         val next = Guidance(Maneuver.LEFT, 90)
         val last = Guidance(Maneuver.RIGHT, 55)

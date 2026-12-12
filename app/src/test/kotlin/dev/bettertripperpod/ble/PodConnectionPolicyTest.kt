@@ -124,7 +124,7 @@ class PodConnectionPolicyTest {
             val sample = PodCommand.Navigation(Guidance(maneuver, 167))
             assertEquals(maneuver.isBaseline, samplePhaseAllowed(sample, rememberedSetup = false))
             assertTrue(samplePhaseAllowed(sample, rememberedSetup = true))
-            assertFalse(samplePhaseAllowed(sample.copy(appearance = PodAppearance.NIGHT), rememberedSetup = false))
+            assertEquals(maneuver.isBaseline, samplePhaseAllowed(sample.copy(appearance = PodAppearance.NIGHT), rememberedSetup = false))
         }
     }
 

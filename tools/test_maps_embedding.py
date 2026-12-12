@@ -100,9 +100,9 @@ def apk(entries):
 
 def facade_dex(access=9, omit_last=False):
     descriptor = "Ldev/bettertripperpod/integration/EmbeddedRuntime;"
-    types = [descriptor, "Landroid/app/Application;", "Ljava/lang/String;", "J", "V", "Z"]
-    names = ["install", "onSnapshot", "isInterested"]
-    methods = [("install", [1], 4), ("onSnapshot", [2, 3], 4), ("isInterested", [], 5)]
+    types = [descriptor, "Landroid/app/Application;", "Ljava/lang/String;", "J", "V", "Z", "Landroid/app/Activity;"]
+    names = ["install", "onSnapshot", "isInterested", "onHostResumed"]
+    methods = [("install", [1], 4), ("onSnapshot", [2, 3], 4), ("isInterested", [], 5), ("onHostResumed", [6], 4)]
     if omit_last:
         methods.pop()
     strings = types + names
@@ -413,7 +413,8 @@ class EmbeddingTest(unittest.TestCase):
         result = m.validate_payload_parity(apk(debug), apk(release), self.source)
         self.assertTrue(result["payload_feature_parity"])
         self.assertEqual(result["public_static_facade_methods"],
-                         ["install(Landroid/app/Application;)V", "isInterested()Z", "onSnapshot(Ljava/lang/String;J)V"])
+                         ["install(Landroid/app/Application;)V", "isInterested()Z",
+                          "onHostResumed(Landroid/app/Activity;)V", "onSnapshot(Ljava/lang/String;J)V"])
 
     def test_missing_or_nonstatic_facade_method_is_not_hidden_by_class_presence(self):
         debug, release = self.payload_variants()

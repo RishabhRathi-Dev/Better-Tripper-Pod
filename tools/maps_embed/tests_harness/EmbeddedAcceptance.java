@@ -65,13 +65,16 @@ public final class EmbeddedAcceptance extends Instrumentation {
     private byte[] originalBackup;
     private boolean restoreMappings;
     private boolean uiOnly;
+    private boolean calibrationOnly;
     private boolean nativeInspect;
     private boolean nativeOff;
     private boolean nativeDispatch;
     private boolean nativeStream;
+    private boolean connectionStartup;
     private Bundle arguments;
     private JSONObject streamObservation;
     private JSONArray guidedFixtureObservations;
+    private JSONArray motionFixtureObservations;
     private final JSONArray nativeSnapshots = new JSONArray();
     private final JSONArray idleObservations = new JSONArray();
     private final JSONArray settingsScrollAttempts = new JSONArray();
@@ -81,14 +84,32 @@ public final class EmbeddedAcceptance extends Instrumentation {
     private Context wrapped;
     private int passed;
     private JSONObject lastAccessibilityDiagnostic;
+    private Object diagnostics;
+    private java.util.concurrent.ExecutorService diagnosticsWorker;
+    private android.content.SharedPreferences diagnosticsPreferences;
+    private boolean restoreDiagnostics, originalRecordingKeyPresent, originalRecordingEnabled;
+    private File diagnosticsFile, diagnosticsBackup, diagnosticsNew;
+    private byte[] originalDiagnosticsFile, originalDiagnosticsBackup, originalDiagnosticsNew;
+    private List<String> originalDiagnosticRows;
+    private android.content.SharedPreferences startupPreferences;
+    private java.util.Map<String, ?> originalStartupPreferences;
+    private boolean restoreStartupPreferences;
+    private android.content.SharedPreferences podAppearancePreferences, phoneAppearancePreferences;
+    private java.util.Map<String, ?> originalPodAppearancePreferences, originalPhoneAppearancePreferences;
+    private Object phoneAppearanceOwner, originalPhoneAppearanceCache, originalPhoneAppearanceState;
+    private Field phoneAppearanceCache;
+    private boolean restoreAppearancePreferences;
+
 
     @Override public void onCreate(Bundle args) {
         super.onCreate(args);
         String mode = args == null ? "full" : args.getString("mode", "full");
-        if (!mode.equals("full") && !mode.equals("ui-only") && !mode.equals("native-state-inspect") && !mode.equals("native-off-acceptance") && !mode.equals("native-dispatch-acceptance") && !mode.equals("native-stream-audit")) throw new IllegalArgumentException("Unknown harness mode");
+        if (!mode.equals("full") && !mode.equals("ui-only") && !mode.equals("calibration-ui-only") && !mode.equals("native-state-inspect") && !mode.equals("native-off-acceptance") && !mode.equals("native-dispatch-acceptance") && !mode.equals("native-stream-audit") && !mode.equals("connection-startup-acceptance")) throw new IllegalArgumentException("Unknown harness mode");
         arguments = args == null ? new Bundle() : new Bundle(args);
         nativeStream = mode.equals("native-stream-audit");
-        uiOnly = mode.equals("ui-only");
+        connectionStartup = mode.equals("connection-startup-acceptance");
+        calibrationOnly = mode.equals("calibration-ui-only");
+        uiOnly = mode.equals("ui-only") || calibrationOnly;
         nativeOff = mode.equals("native-off-acceptance");
         nativeDispatch = mode.equals("native-dispatch-acceptance");
         nativeInspect = mode.equals("native-state-inspect") || nativeOff || nativeDispatch;
@@ -100,7 +121,9 @@ public final class EmbeddedAcceptance extends Instrumentation {
         try {
             target = getTargetContext();
             guard();
-            if (nativeStream) {
+            if (connectionStartup) {
+                exerciseConnectionStartup();
+            } else if (nativeStream) {
                 noHardware("before native stream");
                 streamObservation = NativeStreamAudit.run(this, target, arguments);
                 noHardware("after native stream");
@@ -127,6 +150,13 @@ public final class EmbeddedAcceptance extends Instrumentation {
             }
             noHardware("initial");
             if (!uiOnly) {
+                exerciseAutomaticAppearanceMigration();
+                preserveRideDiagnostics();
+                motionFixtureObservations = (JSONArray) main(() -> NativeGuidedFixtures.runMotion(target));
+                for (int i = 0; i < motionFixtureObservations.length(); i++) {
+                    JSONObject fixture = motionFixtureObservations.getJSONObject(i);
+                    check("actual native motion: " + fixture.getString("name"), fixture.getBoolean("success"));
+                }
                 restoreMappings = true;
                 check("test mappings reset reversibly", bool(main(() -> invoke(runtime, "reset"))));
                 exerciseSource();
@@ -138,7 +168,7 @@ public final class EmbeddedAcceptance extends Instrumentation {
             }
             exerciseAssetsAndNativeLibrary();
             exerciseActivities();
-            exerciseIncomingShare();
+            if (!calibrationOnly) exerciseIncomingShare();
             noHardware("after all activities");
             }
         } catch (Throwable error) {
@@ -154,8 +184,8 @@ public final class EmbeddedAcceptance extends Instrumentation {
         Bundle result = new Bundle();
         JSONObject report = new JSONObject();
         try {
-            report.put("schema", 1).put("mode", nativeStream ? "native-stream-audit" : nativeDispatch ? "native-dispatch-acceptance" : nativeOff ? "native-off-acceptance" : nativeInspect ? "native-state-inspect" : uiOnly ? "ui-only" : "full")
-                .put("evidence", nativeStream ? "public route intent and read-only native publications; optional detached actual-native-object fixtures labeled separately" : nativeDispatch ? "two synthetic no-op native OFF inputs through bcpt.b and compiled dispatch; not read-only or real navigation" : nativeInspect ? "read-only cached native manager fields; no synthetic publications or provider calls" : uiOnly ? "component recreation, resources, assets and native loading; not guidance validation" : "synthetic callbacks and component launches; not real Maps navigation")
+            report.put("schema", 1).put("mode", connectionStartup ? "connection-startup-acceptance" : nativeStream ? "native-stream-audit" : nativeDispatch ? "native-dispatch-acceptance" : nativeOff ? "native-off-acceptance" : nativeInspect ? "native-state-inspect" : uiOnly ? "ui-only" : "full")
+                .put("evidence", connectionStartup ? "reversible boolean loader hint and real Maps activity lifecycle; no verified-Pod preference or Bluetooth reconnection proof" : nativeStream ? "public route intent and read-only native publications; optional detached actual-native-object fixtures labeled separately" : nativeDispatch ? "two synthetic no-op native OFF inputs through bcpt.b and compiled dispatch; not read-only or real navigation" : nativeInspect ? "read-only cached native manager fields; no synthetic publications or provider calls" : uiOnly ? "component recreation, resources, assets and native loading; not guidance validation" : "synthetic callbacks and component launches; not real Maps navigation")
                 .put("package", TARGET).put("passed", passed).put("success", failure == null)
                 .put("hardware_commands", 0).put("assertions", assertions);
             if (nativeSnapshots.length() > 0) report.put("native_cached_state", nativeSnapshots);
@@ -163,6 +193,7 @@ public final class EmbeddedAcceptance extends Instrumentation {
             if (dispatchObservation != null) report.put("synthetic_native_dispatch", dispatchObservation);
             if (streamObservation != null) report.put("native_stream", streamObservation);
             if (guidedFixtureObservations != null) report.put("detached_native_guided_fixtures", guidedFixtureObservations);
+            if (motionFixtureObservations != null) report.put("detached_native_motion_fixtures", motionFixtureObservations);
             if (settingsScrollAttempts.length() > 0) report.put("settings_scroll_attempts", settingsScrollAttempts);
             if (failure != null && lastAccessibilityDiagnostic != null) report.put("accessibility_failure_context", lastAccessibilityDiagnostic);
         } catch (Exception impossible) { throw new AssertionError(impossible); }
@@ -179,6 +210,112 @@ public final class EmbeddedAcceptance extends Instrumentation {
         check("Bluetooth connect permission denied", target.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED);
         check("Bluetooth scan permission denied", target.checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN) != PackageManager.PERMISSION_GRANTED);
         check("starts with interactive screen", target.getSystemService(PowerManager.class).isInteractive());
+    }
+
+    /** Only the nonauthorizing loader hint is changed; no verified Pod record is manufactured. */
+    private void exerciseConnectionStartup() throws Exception {
+        noHardware("before cold connection startup");
+        host = Class.forName("dev.bettertripperpod.host.PodHost", false, target.getClassLoader());
+        check("connection startup begins before payload loading", main(() -> fieldValue(host, "payloadLoader")) == null);
+        startupPreferences = target.getSharedPreferences("better-tripper-pod.connection-startup", Context.MODE_PRIVATE);
+        originalStartupPreferences = new java.util.HashMap<>(startupPreferences.getAll());
+        restoreStartupPreferences = true;
+
+        check("cold-start hint disabled reversibly", startupPreferences.edit().putBoolean("foreground_enabled", false).commit());
+        Activity optedOutMaps = launchMapsForStartup("opted-out Maps launch");
+        check("opted-out Maps does not eagerly load Pod", main(() -> fieldValue(host, "payloadLoader")) == null);
+        main(() -> { optedOutMaps.finish(); return null; });
+        check("opted-out Maps activity finishes before enabled launch", waitOnMain(() -> optedOutMaps.isDestroyed()));
+        check("opted-out session still leaves payload unloaded", main(() -> fieldValue(host, "payloadLoader")) == null);
+
+        check("cold-start hint enabled reversibly", startupPreferences.edit().putBoolean("foreground_enabled", true).commit());
+        Activity maps = launchMapsForStartup("opted-in Maps launch");
+        payload = (ClassLoader) main(() -> fieldValue(host, "payloadLoader"));
+        check("Maps resume loads Pod through saved boolean hint", payload != null && payload != target.getClassLoader());
+        Class<?> facade = payload.loadClass(PREFIX + "integration.EmbeddedRuntime");
+        check("Maps resume installs production facade without opening Pod", bool(main(() -> invoke(facade, "isInterested"))) &&
+            "com.google.android.maps.MapsActivity".equals(lastResumedClass));
+        Object visibility = singleton("ble.PodAppVisibility");
+        Object appSession = main(() -> fieldValue(visibility, "session"));
+        check("host resume reaches the exact Maps activity in payload visibility", bool(main(() -> fieldValue(appSession, "visible"))) &&
+            bool(main(() -> ((java.util.Set<?>) fieldValue(appSession, "started")).contains(maps))));
+        Class<?> service = payload.loadClass(PREFIX + "ble.PodHardwareService");
+        Object automatic = main(() -> fieldValue(service, "automaticConnections"));
+        Object companion = service.getField("Companion").get(null);
+        check("new Maps opening is eligible for foreground preference", bool(main(() -> invoke(automatic, "mayStartForeground"))));
+        noHardware("after enabled hint and native Maps resume");
+
+        main(() -> invoke(companion, "stop", target));
+        check("Stop suppresses this visible Maps session", !bool(main(() -> invoke(automatic, "mayStartForeground"))));
+        check("Stop preserves the saved startup hint", startupPreferences.getBoolean("foreground_enabled", false));
+        expectedActivity = "com.google.android.maps.MapsActivity";
+        resumed = null; activityReady = new CountDownLatch(1);
+        main(() -> { maps.recreate(); return null; });
+        check("Maps recreation resumes through real lifecycle", activityReady.await(12, TimeUnit.SECONDS));
+        Activity recreatedMaps = resumed;
+        check("Maps recreation supplies a new activity", recreatedMaps != null && recreatedMaps != maps);
+        check("same-session Maps recreation retains Stop suppression", !bool(main(() -> invoke(automatic, "mayStartForeground"))));
+        check("recreated Maps is tracked by payload visibility", bool(main(() ->
+            ((java.util.Set<?>) fieldValue(appSession, "started")).contains(recreatedMaps))));
+
+        check("Maps task moves to background", bool(main(() -> recreatedMaps.moveTaskToBack(true))));
+        check("real Maps stop ends the visible session", waitOnMain(() -> !bool(fieldValue(appSession, "visible"))));
+        check("background alone does not clear Stop suppression", !bool(main(() -> invoke(automatic, "mayStartForeground"))));
+        Activity reopenedMaps = launchMapsForStartup("next Maps opening");
+        check("next real Maps opening restores foreground eligibility", bool(main(() -> invoke(automatic, "mayStartForeground"))));
+        check("reopened Maps reaches payload visibility", bool(main(() -> fieldValue(appSession, "visible"))) &&
+            bool(main(() -> ((java.util.Set<?>) fieldValue(appSession, "started")).contains(reopenedMaps))));
+        check("startup hint persists across Stop and a new Maps session", startupPreferences.getBoolean("foreground_enabled", false));
+        check("connection test keeps Bluetooth permissions denied",
+            target.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED &&
+            target.checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN) != PackageManager.PERMISSION_GRANTED);
+        noHardware("after complete startup-hint lifecycle");
+    }
+
+    private Activity launchMapsForStartup(String stage) throws Exception {
+        expectedActivity = "com.google.android.maps.MapsActivity";
+        resumed = null; activityReady = new CountDownLatch(1);
+        main(() -> {
+            target.startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                .setClassName(TARGET, expectedActivity).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            return null;
+        });
+        check(stage + " resumes without a route or Pod launch", activityReady.await(12, TimeUnit.SECONDS));
+        return resumed;
+    }
+
+    private boolean waitOnMain(Work condition) throws Exception {
+        long deadline = SystemClock.elapsedRealtime() + 8_000;
+        while (SystemClock.elapsedRealtime() < deadline) {
+            if (bool(main(condition))) return true;
+            SystemClock.sleep(50);
+        }
+        return bool(main(condition));
+    }
+
+    private static Object fieldValue(Object owner, String name) throws Exception {
+        Class<?> type = owner instanceof Class<?> ? (Class<?>) owner : owner.getClass();
+        Field field = type.getDeclaredField(name); field.setAccessible(true);
+        return field.get(owner instanceof Class<?> ? null : owner);
+    }
+
+    private void restoreStartupPreferences() throws Exception {
+        android.content.SharedPreferences.Editor edit = startupPreferences.edit().clear();
+        for (java.util.Map.Entry<String, ?> entry : originalStartupPreferences.entrySet()) {
+            String key = entry.getKey(); Object value = entry.getValue();
+            if (value instanceof Boolean) edit.putBoolean(key, (Boolean) value);
+            else if (value instanceof String) edit.putString(key, (String) value);
+            else if (value instanceof Integer) edit.putInt(key, (Integer) value);
+            else if (value instanceof Long) edit.putLong(key, (Long) value);
+            else if (value instanceof Float) edit.putFloat(key, (Float) value);
+            else if (value instanceof java.util.Set) {
+                java.util.Set<String> strings = new java.util.HashSet<>();
+                for (Object item : (java.util.Set<?>) value) strings.add((String) item);
+                edit.putStringSet(key, strings);
+            } else throw new IllegalStateException("Unsupported original startup preference type");
+        }
+        check("all original startup preferences restored", edit.commit() && originalStartupPreferences.equals(startupPreferences.getAll()));
+        noHardware("after startup preference restoration");
     }
 
     private void exerciseNativeInspection() throws Exception {
@@ -551,13 +688,14 @@ public final class EmbeddedAcceptance extends Instrumentation {
         check("continuation restores same attachment", generation.equals(generation()) && "LEFT".equals(maneuver(guidance())));
         publish(navigation(SystemClock.elapsedRealtimeNanos(), true, true, 4));
         check("arrival ends attachment and both arrows", generation() == null && guidance() == null && following() == null && "TRIP_ENDED".equals(phase()));
+        check("fresh arrival enables idle Compass before OFF", bool(main(() -> invoke(source, "getIdleCompassAllowed"))));
         publish(navigation(SystemClock.elapsedRealtimeNanos(), false, false, 5));
         check("late new generation cannot rearm after arrival", generation() == null && guidance() == null);
         main(() -> invoke(attachment, "attach", target));
         check("explicit reattachment works", generation() != null && "RIGHT".equals(maneuver(guidance())));
         publish(off());
         check("cancellation OFF ends attachment", generation() == null && guidance() == null);
-        check("only explicit OFF enables idle Compass", bool(main(() -> invoke(source, "getIdleCompassAllowed"))));
+        check("explicit OFF enables idle Compass", bool(main(() -> invoke(source, "getIdleCompassAllowed"))));
         publish(navigation(SystemClock.elapsedRealtimeNanos(), false, false, 6));
         check("late guidance after OFF stays disarmed", generation() == null && guidance() == null);
         main(() -> invoke(attachment, "attach", target));
@@ -799,7 +937,7 @@ public final class EmbeddedAcceptance extends Instrumentation {
     private void exerciseActivities() throws Exception {
         int appName = wrapped.getResources().getIdentifier("app_name", "string", "dev.bettertripperpod.payload");
         check("payload resources use package 0x80", appName >>> 24 == 0x80);
-        for (String name : ACTIVITIES) {
+        for (String name : calibrationOnly ? new String[]{"PodHardwareActivity"} : ACTIVITIES) {
             if (name.equals("MapsSettingsActivity") && !uiOnly) {
                 check("settings starts without saved corrections", bool(main(() -> invoke(runtime, "reset"))) &&
                     ((List<?>) main(() -> invoke(attachment, "embeddedMappings"))).isEmpty());
@@ -823,18 +961,457 @@ public final class EmbeddedAcceptance extends Instrumentation {
             check(name + " recreated with saved state", bool(main(() -> restoredActivities.get(replacement))));
             check(name + " recreation resolves resources", main(() -> replacement.getString(appName)).equals("Better Tripper Pod"));
             if (name.equals("MapsSettingsActivity")) exerciseDefaultSymbolSettings();
-            if (name.equals("PodBenchActivity")) exerciseSymbolSweepControls(replacement);
+            if (name.equals("AppearanceActivity")) exercisePhoneAutomaticAppearance();
+            if (name.equals("PodHardwareActivity")) {
+                exercisePodAutomaticAppearance();
+                exerciseCalibrationGraphics();
+            }
+            if (name.equals("PodBenchActivity")) {
+                exerciseNativeClockControls();
+                exerciseSymbolSweepControls(replacement);
+            }
+            if (name.equals("PodConnectionLogActivity")) exerciseRideDiagnosticsControls(replacement);
             noHardware(name);
         }
     }
 
+    /** Debug-only preference startup cases; never creates a remembered Pod or starts a source. */
+    private void exerciseAutomaticAppearanceMigration() throws Exception {
+        podAppearancePreferences = target.getSharedPreferences("better-tripper-pod.pod-display", Context.MODE_PRIVATE);
+        phoneAppearancePreferences = target.getSharedPreferences("better-tripper-pod.appearance", Context.MODE_PRIVATE);
+        originalPodAppearancePreferences = new java.util.HashMap<>(podAppearancePreferences.getAll());
+        originalPhoneAppearancePreferences = new java.util.HashMap<>(phoneAppearancePreferences.getAll());
+        phoneAppearanceOwner = singleton("ui.AppAppearancePreferences");
+        phoneAppearanceCache = phoneAppearanceOwner.getClass().getDeclaredField("preferences");
+        phoneAppearanceCache.setAccessible(true);
+        originalPhoneAppearanceCache = main(() -> phoneAppearanceCache.get(null));
+        originalPhoneAppearanceState = main(() -> invoke(fieldValue(phoneAppearanceOwner, "settings"), "getValue"));
+        restoreAppearancePreferences = true;
+        try {
+            java.lang.reflect.Constructor<?> constructor = payload.loadClass(PREFIX + "ble.PodDisplayPreferences")
+                .getDeclaredConstructor(Context.class);
+            constructor.setAccessible(true);
+            for (String legacy : new String[]{"DAY", "NIGHT"}) {
+                // Saved alignment is not a mount confirmation or hardware approval.
+                String calibration = legacy.equals("DAY") ? "0.0,10.0,20.0" : "0.0,10.0,20.0,1";
+                check("seed old Pod " + legacy + " preference", podAppearancePreferences.edit().clear()
+                    .putString("appearance", legacy).putBoolean("idle-compass", true)
+                    .putString("compass-mode", "FIXED_MOUNT")
+                    .putString("mount-calibration", calibration).commit());
+                java.util.Map<String, ?> expected = new java.util.HashMap<>(podAppearancePreferences.getAll());
+                expected.remove("appearance");
+                Object migrated = main(() -> constructor.newInstance(wrapped));
+                check("old Pod " + legacy + " resolves automatically", "BY_LOCAL_TIME".equals(invoke(migrated, "getAppearance").toString()));
+                check("old Pod " + legacy + " key removed without losing Compass settings", expected.equals(podAppearancePreferences.getAll()) &&
+                    bool(invoke(migrated, "getIdleCompass")) && "FIXED_MOUNT".equals(invoke(migrated, "getCompassMode").toString()));
+                check("old Pod " + legacy + " calibration still decodes", invoke(migrated, "getMountCalibration") != null);
+                Object reopened = main(() -> constructor.newInstance(wrapped));
+                check("Pod migration remains automatic on reopen: " + legacy,
+                    "BY_LOCAL_TIME".equals(invoke(reopened, "getAppearance").toString()) && expected.equals(podAppearancePreferences.getAll()));
+            }
+            for (String legacy : new String[]{"light", "dark", "system"}) {
+                check("seed old phone " + legacy + " override", phoneAppearancePreferences.edit().clear()
+                    .putString("mode", legacy).putString("palette", "amber").putBoolean("unrelated-fixture", true).commit());
+                java.util.Map<String, ?> expected = new java.util.HashMap<>(phoneAppearancePreferences.getAll());
+                expected.remove("mode");
+                // Recreate only the lazy preference cache to exercise real startup loading.
+                Object migrated = main(() -> {
+                    phoneAppearanceCache.set(null, null);
+                    return invoke(invoke(phoneAppearanceOwner, "observe", wrapped), "getValue");
+                });
+                check("old phone " + legacy + " override removed while palette survives",
+                    expected.equals(phoneAppearancePreferences.getAll()) &&
+                    "amber".equals(invoke(invoke(migrated, "getTheme"), "getId")));
+                check("old phone " + legacy + " retains no manual mode in loaded settings",
+                    java.util.Arrays.stream(migrated.getClass().getDeclaredFields()).noneMatch(field -> field.getName().equals("mode")));
+            }
+            Object automatic = singleton("core.display.AutomaticPodAppearance");
+            check("shared appearance policy supplies Day and Night",
+                "DAY".equals(invoke(automatic, "resolve", java.time.LocalTime.of(12, 0)).toString()) &&
+                "NIGHT".equals(invoke(automatic, "resolve", java.time.LocalTime.of(21, 0)).toString()));
+        } finally {
+            restoreAutomaticAppearancePreferences();
+        }
+        noHardware("after automatic appearance migration");
+    }
+
+    private void restoreAutomaticAppearancePreferences() throws Exception {
+        restorePreferenceMap(podAppearancePreferences, originalPodAppearancePreferences);
+        restorePreferenceMap(phoneAppearancePreferences, originalPhoneAppearancePreferences);
+        main(() -> {
+            phoneAppearanceCache.set(null, originalPhoneAppearanceCache);
+            invoke(fieldValue(phoneAppearanceOwner, "settings"), "setValue", originalPhoneAppearanceState);
+            return null;
+        });
+        check("original appearance settings and lazy cache restored",
+            originalPodAppearancePreferences.equals(podAppearancePreferences.getAll()) &&
+            originalPhoneAppearancePreferences.equals(phoneAppearancePreferences.getAll()) &&
+            main(() -> phoneAppearanceCache.get(null)) == originalPhoneAppearanceCache);
+    }
+
+    private static void restorePreferenceMap(android.content.SharedPreferences preferences, java.util.Map<String, ?> original) {
+        android.content.SharedPreferences.Editor edit = preferences.edit().clear();
+        for (java.util.Map.Entry<String, ?> entry : original.entrySet()) {
+            String key = entry.getKey(); Object value = entry.getValue();
+            if (value instanceof Boolean) edit.putBoolean(key, (Boolean) value);
+            else if (value instanceof String) edit.putString(key, (String) value);
+            else if (value instanceof Integer) edit.putInt(key, (Integer) value);
+            else if (value instanceof Long) edit.putLong(key, (Long) value);
+            else if (value instanceof Float) edit.putFloat(key, (Float) value);
+            else if (value instanceof java.util.Set) {
+                java.util.Set<String> strings = new java.util.HashSet<>();
+                for (Object item : (java.util.Set<?>) value) strings.add((String) item);
+                edit.putStringSet(key, strings);
+            } else throw new IllegalStateException("Unsupported original appearance preference type");
+        }
+        if (!edit.commit()) throw new IllegalStateException("Could not restore original appearance preferences");
+    }
+
+    private void exercisePhoneAutomaticAppearance() throws Exception {
+        check("phone appearance explains automatic schedule", revealDiagnostic(resourceString("appearance_automatic")));
+        check("phone palettes remain available", revealDiagnostic(resourceString("appearance_palette_label")));
+        getUiAutomation().clearCache();
+        for (String label : new String[]{"System", "Light", "Dark"})
+            check("phone appearance has no manual " + label + " selector", findText(label) == null);
+        for (String resource : new String[]{"appearance_default", "appearance_slate", "appearance_amber", "appearance_high_contrast"})
+            check("automatic appearance retains palette " + resource, revealDiagnostic(resourceString(resource)));
+    }
+
+    private void exercisePodAutomaticAppearance() throws Exception {
+        check("Pod controls show automatic appearance", revealDiagnostic(resourceString("pod_live_display_heading")));
+        check("Pod controls show the local-time schedule", revealDiagnostic(resourceString("pod_live_display_time_description")));
+        getUiAutomation().clearCache();
+        for (String label : new String[]{resourceString("pod_live_display_day"), resourceString("pod_live_display_night"), "By local time"})
+            check("Pod controls have no ongoing " + label + " selector", findText(label) == null);
+    }
+
+    /** Real calibration UI, with no connected Pod and without granting mount consent. */
+    private void exerciseCalibrationGraphics() throws Exception {
+        android.content.SharedPreferences settings = target.getSharedPreferences("better-tripper-pod.pod-display", Context.MODE_PRIVATE);
+        java.util.Map<String, ?> original = new java.util.HashMap<>(settings.getAll());
+        int requested = resumed.getRequestedOrientation();
+        try {
+            check("calibration UI fixture saved reversibly", settings.edit().putBoolean("idle-compass", true)
+                .putString("compass-mode", "FIXED_MOUNT").remove("mount-calibration").commit());
+            for (boolean landscape : new boolean[]{true, false}) {
+                int orientation = landscape ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                    : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT;
+                main(() -> { resumed.setRequestedOrientation(orientation); return null; });
+                check("calibration screen orientation applied", waitOnMain(() -> resumed.getResources().getConfiguration().orientation ==
+                    (landscape ? android.content.res.Configuration.ORIENTATION_LANDSCAPE : android.content.res.Configuration.ORIENTATION_PORTRAIT)));
+                Activity controls = resumed;
+                resumed = null; activityReady = new CountDownLatch(1);
+                main(() -> { controls.recreate(); return null; });
+                check("calibration controls recreated with fixture", activityReady.await(12, TimeUnit.SECONDS));
+                check("calibration opens without Pod", clickDiagnostic(resourceString("compass_mount_calibrate")));
+                check("calibration explains forward direction", revealDiagnostic(resourceString("compass_mount_diagram_front")));
+                String[] edges = landscape ? new String[]{"top", "right", "bottom", "left"} : new String[]{"top"};
+                for (String edge : edges) {
+                    String label = resourceString("compass_mount_edge_" + edge);
+                    // Compose does not expose a click action for the already-selected radio item.
+                    if (!edge.equals("top")) check("calibration selects " + edge + " edge", clickDiagnostic(label));
+                    scrollCalibrationToTop();
+                    String description = String.format(java.util.Locale.ROOT, resourceString("compass_mount_diagram_description"), label);
+                    check("calibration diagram identifies selected " + edge + " edge", findDescription(description));
+                    check("calibration cannot save without mount consent", waitButtonEnabled(resourceString("compass_mount_save"), false));
+                    saveCalibrationScreenshot("calibration-" + (landscape ? "landscape-" : "portrait-") + edge + ".png");
+                }
+                check("calibration cancelled without saving", clickDiagnostic(target.getString(android.R.string.cancel)));
+                check("calibration leaves no saved mount", !settings.contains("mount-calibration"));
+            }
+            noHardware("after calibration graphic interaction");
+        } finally {
+            restorePreferenceMap(settings, original);
+            main(() -> { if (resumed != null) resumed.setRequestedOrientation(requested); return null; });
+        }
+    }
+
+    private void scrollCalibrationToTop() throws Exception {
+        for (int attempt = 0; attempt < 10; attempt++) {
+            getUiAutomation().clearCache();
+            ArrayDeque<AccessibilityNodeInfo> queue = new ArrayDeque<>();
+            AccessibilityNodeInfo root = getUiAutomation().getRootInActiveWindow();
+            if (root != null) queue.add(root);
+            boolean moved = false;
+            while (!queue.isEmpty()) {
+                AccessibilityNodeInfo node = queue.removeFirst();
+                if (node.isVisibleToUser() && node.isScrollable() &&
+                    node.performAction(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)) { moved = true; break; }
+                for (int i = 0; i < node.getChildCount(); i++) if (node.getChild(i) != null) queue.add(node.getChild(i));
+            }
+            if (!moved) break;
+            SystemClock.sleep(250);
+        }
+        getUiAutomation().waitForIdle(100, 1_000);
+    }
+
+    private boolean findDescription(String description) throws Exception {
+        long until = SystemClock.elapsedRealtime() + 4_000;
+        do {
+            getUiAutomation().clearCache();
+            ArrayDeque<AccessibilityNodeInfo> queue = new ArrayDeque<>();
+            AccessibilityNodeInfo root = getUiAutomation().getRootInActiveWindow();
+            if (root != null) queue.add(root);
+            JSONArray observed = new JSONArray();
+            while (!queue.isEmpty()) {
+                AccessibilityNodeInfo node = queue.removeFirst();
+                if (node.isVisibleToUser() && node.getContentDescription() != null) {
+                    observed.put(node.getContentDescription().toString());
+                    if (description.contentEquals(node.getContentDescription())) return true;
+                }
+                for (int i = 0; i < node.getChildCount(); i++) if (node.getChild(i) != null) queue.add(node.getChild(i));
+            }
+            lastAccessibilityDiagnostic = new JSONObject().put("expected_description", description).put("observed_descriptions", observed);
+            SystemClock.sleep(100);
+        } while (SystemClock.elapsedRealtime() < until);
+        return false;
+    }
+
+    private void saveCalibrationScreenshot(String name) throws Exception {
+        // Accessibility can become idle before the dialog/window entrance animation finishes.
+        SystemClock.sleep(600);
+        getUiAutomation().waitForIdle(100, 1_000);
+        android.graphics.Bitmap screenshot = getUiAutomation().takeScreenshot();
+        check("calibration screenshot available", screenshot != null);
+        File directory = target.getExternalFilesDir(null);
+        check("calibration screenshot directory available", directory != null);
+        try (java.io.FileOutputStream output = new java.io.FileOutputStream(new File(directory, name))) {
+            check("calibration screenshot saved", screenshot.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, output));
+        } finally { screenshot.recycle(); }
+    }
+
+    private void preserveRideDiagnostics() throws Exception {
+        diagnostics = singleton("diagnostics.RideDiagnostics");
+        diagnosticsWorker = (java.util.concurrent.ExecutorService) diagnosticField("worker").get(null);
+        diagnosticsPreferences = target.getSharedPreferences("better-tripper-pod.ride-diagnostics", Context.MODE_PRIVATE);
+        originalRecordingKeyPresent = diagnosticsPreferences.contains("recording_enabled");
+        originalRecordingEnabled = diagnosticsPreferences.getBoolean("recording_enabled", true);
+        invoke(diagnostics, "start", target);
+        diagnosticWork(() -> null);
+        // Finish the existing tail before freezing its snapshot. All later harness
+        // publications are ignored until these focused UI checks enable recording.
+        invoke(diagnostics, "setRecording", target, false);
+        diagnosticWork(() -> null);
+        diagnosticsFile = new File(target.getNoBackupFilesDir(), "better-tripper-pod.pod-ride-diagnostics.log");
+        diagnosticsBackup = new File(diagnosticsFile.getPath() + ".bak");
+        diagnosticsNew = new File(diagnosticsFile.getPath() + ".new");
+        originalDiagnosticsFile = read(diagnosticsFile);
+        originalDiagnosticsBackup = read(diagnosticsBackup);
+        originalDiagnosticsNew = read(diagnosticsNew);
+        originalDiagnosticRows = diagnosticRows();
+        restoreDiagnostics = true;
+    }
+
+    private void exerciseRideDiagnosticsControls(Activity activity) throws Exception {
+        String toggle = resourceString("pod_connection_log_recording");
+        String marker = resourceString("pod_connection_log_mark");
+        android.content.SharedPreferences settings = target.getSharedPreferences("better-tripper-pod.ride-diagnostics", Context.MODE_PRIVATE);
+        boolean enabled = settings.getBoolean("recording_enabled", true);
+        check("diagnostics recording switch visible", scrollSettingsToText(toggle));
+        check("diagnostics switch matches saved choice or enabled default", waitChecked(toggle, enabled));
+        check("diagnostics marker follows recording state", scrollSettingsToText(marker) && waitButtonEnabled(marker, enabled));
+        if (uiOnly) {
+            // Release has no private-state reflection. Recreate and inspect the
+            // persisted choice without mutating a report that cannot be reloaded.
+            recreateDiagnostics(activity);
+            check("release diagnostics recording choice survives recreation", waitChecked(toggle, enabled));
+            check("release diagnostics marker retains its enabled state", scrollSettingsToText(marker) && waitButtonEnabled(marker, enabled));
+            return;
+        }
+        invoke(diagnostics, "clear", target);
+        diagnosticWork(() -> null);
+        check("paused diagnostics starts with an empty fixture", diagnosticRows().isEmpty());
+        check("diagnostics ON toggle accepted", clickDiagnostic(toggle));
+        check("recording ON enables test marker", revealDiagnostic(marker) && waitButtonEnabled(marker, true));
+        check("enabled marker tap accepted", clickDiagnostic(marker));
+        diagnosticWork(() -> null);
+        check("enabled marker records events", diagnosticRows().stream().anyMatch(row -> row.contains("Rider marked a test moment")));
+        check("diagnostics OFF toggle accepted", clickDiagnostic(toggle));
+        check("recording OFF disables test marker", revealDiagnostic(marker) && waitButtonEnabled(marker, false));
+        diagnosticWork(() -> null);
+        List<String> pausedRows = diagnosticRows();
+        byte[] pausedFile = read(diagnosticsFile);
+        // Verify store behavior independently of the disabled Compose button.
+        invoke(diagnostics, "mark", target);
+        diagnosticWork(() -> null);
+        check("paused recording ignores even a queued marker", pausedRows.equals(diagnosticRows()) && equal(pausedFile, read(diagnosticsFile)));
+        recreateDiagnostics(activity);
+        check("recording remains OFF after reopening", waitChecked(toggle, false) && !settings.getBoolean("recording_enabled", true));
+        check("reopened paused marker stays disabled", scrollSettingsToText(marker) && waitButtonEnabled(marker, false));
+        check("paused report can still be saved", scrollSettingsToText(resourceString("pod_connection_log_save")) &&
+            waitButtonEnabled(resourceString("pod_connection_log_save"), true));
+        check("paused report can still be copied", scrollSettingsToText(resourceString("pod_connection_log_copy")) &&
+            waitButtonEnabled(resourceString("pod_connection_log_copy"), true));
+        List<String> preview = new ArrayList<>(pausedRows); java.util.Collections.reverse(preview);
+        check("paused report text remains readable", scrollSettingsToText(String.join("\n", preview)));
+        check("paused report clear action remains available", clickDiagnostic(resourceString("pod_connection_log_clear")));
+        check("paused report clear confirmation opens", waitText(resourceString("pod_connection_log_clear_title"), true));
+        check("paused report clear confirmation accepted", clickDiagnostic(resourceString("pod_connection_log_clear")));
+        diagnosticWork(() -> null);
+        check("clear while paused erases history and preserves OFF", diagnosticRows().isEmpty() && !settings.getBoolean("recording_enabled", true));
+        // Recreate resets scroll position after clearing a long report.
+        recreateDiagnostics(resumed);
+        check("diagnostics recording can resume", clickDiagnostic(toggle));
+        check("resumed recording enables marker", revealDiagnostic(marker) && waitButtonEnabled(marker, true));
+        check("resumed marker tap accepted", clickDiagnostic(marker));
+        diagnosticWork(() -> null);
+        check("new events recorded after resume", diagnosticRows().stream().anyMatch(row -> row.contains("Rider marked a test moment")));
+        invoke(diagnostics, "setRecording", target, false);
+        diagnosticWork(() -> null);
+        noHardware("after diagnostics recording controls");
+    }
+
+    private void recreateDiagnostics(Activity activity) throws Exception {
+        expectedActivity = PREFIX + "PodConnectionLogActivity";
+        resumed = null; activityReady = new CountDownLatch(1);
+        main(() -> { activity.recreate(); return null; });
+        check("diagnostics activity reopened", activityReady.await(12, TimeUnit.SECONDS));
+    }
+
+    private boolean clickDiagnostic(String label) throws Exception {
+        // Toolbar Clear remains visible while the report is scrolled. Other
+        // controls are reached from a fresh top-of-screen activity when needed.
+        if (!revealDiagnostic(label)) return false;
+        AccessibilityNodeInfo node = findText(label);
+        while (node != null && !node.isClickable()) node = node.getParent();
+        return node != null && node.isEnabled() && node.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+    }
+
+    private boolean revealDiagnostic(String label) throws Exception {
+        getUiAutomation().clearCache();
+        if (findText(label) != null) return true;
+        for (int attempt = 0; attempt < 10; attempt++) {
+            ArrayDeque<AccessibilityNodeInfo> nodes = new ArrayDeque<>();
+            AccessibilityNodeInfo root = getUiAutomation().getRootInActiveWindow();
+            if (root != null) nodes.add(root);
+            boolean moved = false;
+            while (!nodes.isEmpty()) {
+                AccessibilityNodeInfo node = nodes.removeFirst();
+                if (node.isVisibleToUser() && node.isScrollable() &&
+                    node.performAction(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)) { moved = true; break; }
+                for (int i = 0; i < node.getChildCount(); i++) {
+                    AccessibilityNodeInfo child = node.getChild(i); if (child != null) nodes.add(child);
+                }
+            }
+            SystemClock.sleep(100); getUiAutomation().clearCache();
+            if (findText(label) != null) return true;
+            if (!moved) break;
+        }
+        return scrollSettingsToText(label);
+    }
+
+    private boolean waitChecked(String label, boolean checked) throws Exception {
+        if (!revealDiagnostic(label)) return false;
+        long end = SystemClock.elapsedRealtime() + 4_000;
+        do {
+            getUiAutomation().clearCache();
+            AccessibilityNodeInfo node = findText(label);
+            while (node != null && !node.isCheckable()) node = node.getParent();
+            if (node != null && node.isChecked() == checked) return true;
+            SystemClock.sleep(50);
+        } while (SystemClock.elapsedRealtime() < end);
+        return false;
+    }
+
+    private Field diagnosticField(String name) throws Exception {
+        Field field = diagnostics.getClass().getDeclaredField(name); field.setAccessible(true); return field;
+    }
+
+    private Object diagnosticWork(Work work) throws Exception {
+        return diagnosticsWorker.submit(() -> work.run()).get(8, TimeUnit.SECONDS);
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<String> diagnosticRows() throws Exception {
+        return (List<String>) diagnosticWork(() -> new ArrayList<>((List<String>) invoke(invoke(diagnostics, "getLines"), "getValue")));
+    }
+
+    private void restoreRideDiagnostics() throws Exception {
+        invoke(diagnostics, "setRecording", target, false);
+        diagnosticWork(() -> {
+            android.content.SharedPreferences.Editor edit = diagnosticsPreferences.edit();
+            if (originalRecordingKeyPresent) edit.putBoolean("recording_enabled", originalRecordingEnabled);
+            else edit.remove("recording_enabled");
+            if (!edit.commit()) throw new IllegalStateException("Could not restore diagnostic recording preference");
+            Object buffer = payload.loadClass(PREFIX + "diagnostics.RideDiagnosticBuffer")
+                .getDeclaredConstructor(List.class, boolean.class).newInstance(originalDiagnosticRows, originalRecordingEnabled);
+            diagnosticField("buffer").set(null, buffer);
+            invoke(diagnosticField("updates").get(null), "setValue", originalDiagnosticRows);
+            invoke(diagnosticField("recordingUpdates").get(null), "setValue", originalRecordingEnabled);
+            diagnosticField("dirty").setBoolean(null, false);
+            // Any old scheduled flush observes dirty=false and cannot replace the
+            // restored original bytes with a synthetic marker or cleared report.
+            write(diagnosticsFile, originalDiagnosticsFile);
+            write(diagnosticsBackup, originalDiagnosticsBackup);
+            write(diagnosticsNew, originalDiagnosticsNew);
+            return null;
+        });
+        check("original diagnostics report and recording preference restored", equal(read(diagnosticsFile), originalDiagnosticsFile) &&
+            equal(read(diagnosticsBackup), originalDiagnosticsBackup) && equal(read(diagnosticsNew), originalDiagnosticsNew) &&
+            diagnosticsPreferences.contains("recording_enabled") == originalRecordingKeyPresent &&
+            diagnosticsPreferences.getBoolean("recording_enabled", true) == originalRecordingEnabled &&
+            diagnosticRows().equals(originalDiagnosticRows));
+        restoreDiagnostics = false;
+    }
+
+    private void exerciseNativeClockControls() throws Exception {
+        noHardware("before native clock test presentation");
+        check("bench shows parked native clock experiment", revealDiagnostic(resourceString("pod_clock_test_heading")));
+        check("native clock test explains one-shot phone time and visual uncertainty", revealDiagnostic(resourceString("pod_clock_test_help")));
+        for (String resource : new String[]{"pod_clock_test_night", "pod_clock_test_standard"}) {
+            String label = resourceString(resource);
+            check("native clock action disabled without remembered ready Pod: " + label,
+                revealDiagnostic(label) && waitButtonEnabled(label, false));
+        }
+        check("native clock test explains fresh pre-display connection requirement", revealDiagnostic(resourceString("pod_clock_test_unavailable")));
+        if (!uiOnly) {
+            Object benchSession = singleton("ble.PodBenchSession");
+            Object updates = fieldValue(benchSession, "updates");
+            Object original = main(() -> invoke(updates, "getValue"));
+            check("synthetic clock UI: existing disconnected snapshot available", original != null);
+            Class<?> appearance = payload.loadClass(PREFIX + "core.protocol.PodAppearance");
+            Object day = appearance.getField("DAY").get(null), night = appearance.getField("NIGHT").get(null);
+            java.lang.reflect.Constructor<?> constructor = payload.loadClass(PREFIX + "ble.PodClockAppearanceTestState")
+                .getDeclaredConstructor(boolean.class, appearance, appearance);
+            constructor.setAccessible(true);
+            Object[][] cases = {{night, null, "pod_clock_test_pending_night"}, {day, null, "pod_clock_test_pending_standard"},
+                {null, night, "pod_clock_test_sent_night"}, {null, day, "pod_clock_test_sent_standard"}};
+            try {
+                for (Object[] test : cases) {
+                    Object clock = constructor.newInstance(false, test[0], test[1]);
+                    // Change presentation status only. Keep the actual disconnected
+                    // phase, denied permission, evidence flags and transport owner.
+                    Object presentation = invoke(original, "copy",
+                        invoke(original, "getPhase"), invoke(original, "getMessage"), invoke(original, "getCandidates"),
+                        invoke(original, "getHasRememberedPod"), invoke(original, "getSampleActive"), invoke(original, "getReceiverWrites"),
+                        invoke(original, "getSampleConfirmable"), invoke(original, "getReferenceSampleActive"), invoke(original, "getReferenceClockAvailable"),
+                        invoke(original, "getMode"), invoke(original, "getCanUseActiveConnection"), invoke(original, "getClockSyncPending"),
+                        invoke(original, "getFollowingSampleConfirmable"), invoke(original, "getSymbolSweep"), invoke(original, "getSymbolSweepReport"), clock);
+                    main(() -> { invoke(updates, "setValue", presentation); return null; });
+                    String label = resourceString((String) test[2]);
+                    check("synthetic clock UI distinguishes status: " + label, revealDiagnostic(label) && waitText(label, true));
+                    for (String action : new String[]{"pod_clock_test_night", "pod_clock_test_standard"}) {
+                        String actionLabel = resourceString(action);
+                        check("synthetic clock UI keeps action disabled: " + actionLabel,
+                            revealDiagnostic(actionLabel) && waitButtonEnabled(actionLabel, false));
+                    }
+                }
+            } finally {
+                main(() -> { invoke(updates, "setValue", original); return null; });
+                check("synthetic clock UI restores original snapshot", main(() -> invoke(updates, "getValue")) == original);
+                noHardware("after native clock presentation restoration");
+            }
+        }
+        noHardware("after native clock test presentation");
+    }
+
     private void exerciseSymbolSweepControls(Activity bench) throws Exception {
         noHardware("before visible symbol sweep controls");
-        check("bench shows automatic symbol check", waitText(resourceString("pod_sweep_title"), true));
+        check("bench shows automatic symbol check", revealDiagnostic(resourceString("pod_sweep_title")));
         String start = resourceString("pod_sweep_start");
-        check("bench shows the one-tap 72-symbol action", waitText(start, true));
+        check("bench shows the one-tap 54-symbol action", revealDiagnostic(start));
         check("symbol sweep start is disabled without a ready remembered Pod", waitButtonEnabled(start, false));
-        check("bench explains the symbol sweep connection requirement", waitText(resourceString("pod_sweep_connection_needed"), true));
+        check("bench explains the symbol sweep connection requirement", revealDiagnostic(resourceString("pod_sweep_connection_needed")));
         check("opening the bench does not show a running symbol sweep", findText(resourceString("pod_sweep_stop")) == null);
         check("idle symbol check does not keep the screen awake", !bool(main(() ->
             bench.findViewById(android.R.id.content).getKeepScreenOn())));
@@ -880,12 +1457,12 @@ public final class EmbeddedAcceptance extends Instrumentation {
             invoke(original, "getHasRememberedPod"), invoke(original, "getSampleActive"), invoke(original, "getReceiverWrites"),
             invoke(original, "getSampleConfirmable"), invoke(original, "getReferenceSampleActive"), invoke(original, "getReferenceClockAvailable"),
             invoke(original, "getMode"), invoke(original, "getCanUseActiveConnection"), invoke(original, "getClockSyncPending"),
-            invoke(original, "getFollowingSampleConfirmable"), preview, report);
+            invoke(original, "getFollowingSampleConfirmable"), preview, report, invoke(original, "getClockAppearanceTest"));
         try {
             noHardware("before synthetic sweep UI preview");
             main(() -> { invoke(updates, "setValue", presentation); return null; });
-            check("synthetic sweep UI: progress visible", waitText(String.format(java.util.Locale.ROOT,
-                resourceString("pod_sweep_progress"), 1, 72), true));
+            check("synthetic sweep UI: progress visible", revealDiagnostic(String.format(java.util.Locale.ROOT,
+                resourceString("pod_sweep_progress"), 1, 54)));
             check("synthetic sweep UI: current slot visible", waitText(resourceString("pod_sweep_slot_current"), true));
             check("synthetic sweep UI: straight sample visible", waitText(resourceString("guidance_straight"), true));
             check("synthetic sweep UI: frozen appearance visible", waitText(String.format(java.util.Locale.ROOT,
@@ -911,7 +1488,8 @@ public final class EmbeddedAcceptance extends Instrumentation {
         } finally {
             main(() -> { invoke(updates, "setValue", original); return null; });
             check("synthetic sweep UI: original snapshot restored", main(() -> invoke(updates, "getValue")) == original);
-            check("synthetic sweep UI: idle action restored", waitButtonEnabled(resourceString("pod_sweep_start"), false));
+            check("synthetic sweep UI: idle action restored", revealDiagnostic(resourceString("pod_sweep_start")) &&
+                waitButtonEnabled(resourceString("pod_sweep_start"), false));
             check("synthetic sweep UI: screen-awake request cleared", !bool(main(() ->
                 bench.findViewById(android.R.id.content).getKeepScreenOn())));
             noHardware("after synthetic sweep UI restoration");
@@ -1159,7 +1737,7 @@ public final class EmbeddedAcceptance extends Instrumentation {
     private String maneuver(Object value) throws Exception { return value == null ? null : invoke(value, "getManeuver").toString(); }
 
     private void noHardware(String stage) throws Exception {
-        if (uiOnly || nativeInspect || nativeStream) {
+        if (uiOnly || nativeInspect || nativeStream || connectionStartup) {
             for (String file : new String[]{"better-tripper-pod.pod-hardware-evidence", "better-tripper-pod.bench-pod"}) {
                 check(stage + ": no stored hardware record " + file,
                     !new File(target.getNoBackupFilesDir(), file).exists() && !new File(target.getNoBackupFilesDir(), file + ".bak").exists());
@@ -1208,6 +1786,9 @@ public final class EmbeddedAcceptance extends Instrumentation {
             Activity activity = opened.get(i);
             attemptCleanup("finish " + activity.getClass().getSimpleName(), () -> main(() -> { activity.finish(); return null; }), failures);
         }
+        if (restoreDiagnostics) attemptCleanup("restore original ride diagnostics", () -> { restoreRideDiagnostics(); return null; }, failures);
+        if (restoreStartupPreferences) attemptCleanup("restore original startup preferences", () -> { restoreStartupPreferences(); return null; }, failures);
+        if (restoreAppearancePreferences) attemptCleanup("restore original appearance preferences", () -> { restoreAutomaticAppearancePreferences(); return null; }, failures);
         if (!failures.isEmpty()) throw new Exception(failures.size() + " cleanup step(s) failed", failures.get(0));
     }
 

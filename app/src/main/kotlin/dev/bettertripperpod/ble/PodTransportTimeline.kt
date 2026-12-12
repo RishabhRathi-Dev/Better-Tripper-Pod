@@ -44,6 +44,8 @@ internal enum class PodWriteCategory(val label: String) {
     KEEPALIVE("keepalive"),
     TEST_DISPLAY("test display"),
     TEST_CLOCK("test clock"),
+    CLOCK_TEST_DAY("native clock day test"),
+    CLOCK_TEST_NIGHT("native clock night test"),
     CLOCK("clock sync"),
     MAPS_DISPLAY("Maps display"),
     COMPASS_DISPLAY("Compass display"),

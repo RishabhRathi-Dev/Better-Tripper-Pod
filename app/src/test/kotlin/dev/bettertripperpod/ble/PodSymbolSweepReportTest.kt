@@ -23,7 +23,7 @@ class PodSymbolSweepReportTest {
         assertFalse(restored.contains("Status: In progress"))
         assertTrue(restored.contains("Android write: callback completed · Visual: rider marked missing or wrong"))
         assertTrue(restored.contains("Android write: interrupted before a callback was recorded · Visual: not reviewed"))
-        assertEquals(70, restored.lineSequence().count { it.contains("Android write: not attempted") })
+        assertEquals(52, restored.lineSequence().count { it.contains("Android write: not attempted") })
         assertTrue(restored.contains("Unflagged cases are not physical passes."))
         assertTrue(restored.contains("Appearance: night"))
     }
@@ -44,9 +44,11 @@ class PodSymbolSweepReportTest {
         assertEquals(text, PodSymbolSweepReport.restore(PodSymbolSweepReport.checkpoint(complete, text)))
         assertTrue(text.contains("Status: Sequence completed"))
         assertEquals(32, text.lineSequence().count { it.contains(" · current · ") })
-        assertEquals(32, text.lineSequence().count { it.contains(" · following · ") })
+        assertEquals(14, text.lineSequence().count { it.contains(" · following · ") })
         assertEquals(8, text.lineSequence().count { it.contains(" · compass · ") })
-        assertEquals(72, text.lineSequence().count { it.contains("Visual: not reviewed") })
+        assertEquals(54, text.lineSequence().count { it.contains("Visual: not reviewed") })
+        assertTrue(text.contains("54 cases: 32 main arrows, 14 following arrows, 8 compass sectors."))
+        assertTrue(text.contains("54/54 · compass · "))
         assertTrue(text.contains("main=09, following=FF"))
         assertTrue(text.contains("sector=10"))
 
@@ -69,5 +71,22 @@ class PodSymbolSweepReportTest {
             good.replaceFirst("Status: In progress", "Status: Sequence completed"))) {
             assertNull(PodSymbolSweepReport.restore(bad))
         }
+    }
+
+    @Test fun previousSeventyTwoCaseReportsRemainReadableAfterTheInventoryChange() {
+        val previous = buildString {
+            appendLine("BTP_SYMBOL_SWEEP_REPORT_V1")
+            appendLine("COMPLETED")
+            appendLine("Better Tripper Pod — parked symbol sweep")
+            appendLine("Status: Sequence completed")
+            appendLine("72 cases: 32 main arrows, 32 following arrows, 8 compass sectors.")
+            repeat(72) { index ->
+                appendLine("${index + 1}/72 · following · clockwise roundabout 1 · main=09, following=0B")
+                appendLine("  Android write: callback completed · Visual: not reviewed")
+            }
+        }
+        val restored = checkNotNull(PodSymbolSweepReport.restore(previous))
+        assertTrue(restored.contains("72/72"))
+        assertEquals(72, restored.lineSequence().count { it.contains("Visual: not reviewed") })
     }
 }

@@ -12,12 +12,22 @@ import dev.bettertripperpod.core.display.BearingQuality
 import dev.bettertripperpod.core.display.MountCalibration
 import dev.bettertripperpod.core.display.MountOrientation
 
-/** Confirmation lasts only in this process and is revoked when the connection session ends. */
+/** In-memory ride-session assertion; radio retries retain it, explicit session end revokes it. */
 internal object MountConfirmation {
     private var confirmed: MountCalibration? = null
     fun allows(calibration: MountCalibration?) = calibration != null && confirmed == calibration
     fun confirm(calibration: MountCalibration) { confirmed = calibration }
     fun revoke() { confirmed = null }
+
+    fun sampleFailure(calibration: MountCalibration, sample: MountOrientation): CompassFailure? = when {
+        !allows(calibration) -> CompassFailure.MOUNT_CONFIRMATION_REQUIRED
+        calibration.matchesMount(sample) -> null
+        calibration.substantiallyChanged(sample) -> {
+            revoke()
+            CompassFailure.MOUNT_CHANGED
+        }
+        else -> CompassFailure.MOUNT_TILTED
+    }
 }
 
 /** Magnetic heading only. Hardware/format fallback never enables GPS or a drifting game vector. */
@@ -30,9 +40,10 @@ internal class MountedCompassSource(context: Context) {
 
     fun available(): Boolean = candidates(manager).isNotEmpty()
 
-    fun start(onSample: (MountOrientation?, CompassFailure?) -> Unit): CompassFailure? {
+    fun start(sensorQuarterTurns: Int = 0, onSample: (MountOrientation?, CompassFailure?) -> Unit): CompassFailure? {
         stop()
-        return if (registerNext(candidates(manager), generation, onSample)) null else CompassFailure.ORIENTATION_UNAVAILABLE
+        if (sensorQuarterTurns !in 0..3) return CompassFailure.CALIBRATION_REQUIRED
+        return if (registerNext(candidates(manager), generation, sensorQuarterTurns, onSample)) null else CompassFailure.ORIENTATION_UNAVAILABLE
     }
 
     private data class Candidate(val kind: MagneticSensorKind, val sensors: List<Sensor>)
@@ -40,11 +51,12 @@ internal class MountedCompassSource(context: Context) {
     private fun registerNext(
         remaining: List<Candidate>,
         owner: Long,
+        sensorQuarterTurns: Int,
         onSample: (MountOrientation?, CompassFailure?) -> Unit,
     ): Boolean {
         for (index in remaining.indices) {
             if (generation != owner) return false
-            val subscription = Subscription(remaining[index], remaining.drop(index + 1), owner, onSample)
+            val subscription = Subscription(remaining[index], remaining.drop(index + 1), owner, sensorQuarterTurns, onSample)
             active = subscription
             val registered = try {
                 subscription.candidate.sensors.all { sensor ->
@@ -53,7 +65,10 @@ internal class MountedCompassSource(context: Context) {
             } catch (_: RuntimeException) {
                 false
             }
-            if (registered && active === subscription && generation == owner) return true
+            if (registered && active === subscription && generation == owner) {
+                subscription.watchSilence()
+                return true
+            }
             release(subscription)
         }
         return false
@@ -63,14 +78,41 @@ internal class MountedCompassSource(context: Context) {
         val candidate: Candidate,
         val remaining: List<Candidate>,
         val owner: Long,
+        val sensorQuarterTurns: Int,
         val onSample: (MountOrientation?, CompassFailure?) -> Unit,
     ) : SensorEventListener {
         private val accuracy = mutableMapOf<Int, Int>()
         private val lastAt = mutableMapOf<Int, Long>()
-        private val rawSamples = MagneticSensorSamples()
+        private val registeredAt = SystemClock.elapsedRealtime()
+        private val receivedAt = mutableMapOf<Int, Long>()
+        private var silenceCheck: Runnable? = null
+        private val rawSamples = MagneticSensorSamples(sensorQuarterTurns)
         private var deliveredAt = Long.MIN_VALUE
         private val matrix = FloatArray(9)
-        private val angles = FloatArray(3)
+
+        /** Registration success is not proof that this backend actually produces events. */
+        fun watchSilence() {
+            silenceCheck?.let(handler::removeCallbacks)
+            val due = candidate.sensors.minOf { receivedAt[it.type] ?: registeredAt } + MountOrientation.MAX_AGE_MS
+            silenceCheck = Runnable {
+                if (active !== this || generation != owner) return@Runnable
+                val now = SystemClock.elapsedRealtime()
+                val quiet = candidate.sensors.any { now - (receivedAt[it.type] ?: registeredAt) >= MountOrientation.MAX_AGE_MS }
+                if (quiet) nextBackend() else watchSilence()
+            }.also { handler.postDelayed(it, (due - SystemClock.elapsedRealtime()).coerceAtLeast(0)) }
+        }
+
+        fun cancelSilenceWatch() {
+            silenceCheck?.let(handler::removeCallbacks)
+            silenceCheck = null
+        }
+
+        private fun nextBackend() {
+            release(this)
+            val replaced = registerNext(remaining, owner, sensorQuarterTurns, onSample)
+            if (generation == owner) onSample(null,
+                if (replaced) CompassFailure.WAITING_FOR_FIX else CompassFailure.ORIENTATION_UNAVAILABLE)
+        }
 
         override fun onAccuracyChanged(sensor: Sensor?, newAccuracy: Int) {
             if (active !== this || sensor !in candidate.sensors) return
@@ -86,6 +128,7 @@ internal class MountedCompassSource(context: Context) {
             val now = SystemClock.elapsedRealtime()
             val at = event.timestamp / 1_000_000L
             val type = event.sensor.type
+            receivedAt[type] = now
             val highAccuracy = event.accuracy == SensorManager.SENSOR_STATUS_ACCURACY_HIGH &&
                 (accuracy[type] ?: event.accuracy) == SensorManager.SENSOR_STATUS_ACCURACY_HIGH
             if (candidate.kind == MagneticSensorKind.MAGNETOMETER) {
@@ -109,10 +152,6 @@ internal class MountedCompassSource(context: Context) {
                 return
             }
             lastAt[type] = at
-            if (!highAccuracy) {
-                reject(CompassFailure.MAGNETIC_INTERFERENCE)
-                return
-            }
             val uncertainty = event.values.getOrNull(4)?.toDouble()
             if (uncertainty == null || !uncertainty.isFinite() || uncertainty < 0.0) {
                 // Missing angular evidence is a format/capability failure, not permission to
@@ -121,10 +160,11 @@ internal class MountedCompassSource(context: Context) {
                     reject(CompassFailure.ORIENTATION_ACCURACY_UNKNOWN)
                     return
                 }
-                release(this)
-                val replaced = registerNext(remaining, owner, onSample)
-                if (generation == owner) onSample(null,
-                    if (replaced) CompassFailure.WAITING_FOR_FIX else CompassFailure.ORIENTATION_UNAVAILABLE)
+                nextBackend()
+                return
+            }
+            if (!highAccuracy) {
+                reject(CompassFailure.MAGNETIC_INTERFERENCE)
                 return
             }
             if (event.values.size < 4 || event.values.take(4).any { !it.isFinite() }) {
@@ -137,12 +177,10 @@ internal class MountedCompassSource(context: Context) {
                 return
             }
             SensorManager.getRotationMatrixFromVector(matrix, event.values)
-            SensorManager.getOrientation(matrix, angles)
-            deliver(MountOrientation(
-                (Math.toDegrees(angles[0].toDouble()) + 360.0) % 360.0,
-                Math.toDegrees(angles[1].toDouble()), Math.toDegrees(angles[2].toDouble()),
-                Math.toDegrees(checkNotNull(uncertainty)), true, at,
-            ), now)
+            val sample = MountOrientation.fromRotationMatrix(matrix.map(Float::toDouble).toDoubleArray(),
+                sensorQuarterTurns, Math.toDegrees(checkNotNull(uncertainty)), true, at)
+                ?: return reject(CompassFailure.INVALID_FIX)
+            deliver(sample, now)
         }
 
         private fun deliver(sample: MountOrientation, now: Long) {
@@ -172,6 +210,7 @@ internal class MountedCompassSource(context: Context) {
     }
 
     private fun release(subscription: Subscription) {
+        subscription.cancelSilenceWatch()
         if (active === subscription) {
             active = null
             expiration?.let(handler::removeCallbacks)
@@ -186,7 +225,7 @@ internal class MountedCompassSource(context: Context) {
         active = null
         expiration?.let(handler::removeCallbacks)
         expiration = null
-        previous?.let { runCatching { manager?.unregisterListener(it) } }
+        previous?.let(::release)
     }
 
     companion object {

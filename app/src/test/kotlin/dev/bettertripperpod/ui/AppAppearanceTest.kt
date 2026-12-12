@@ -3,25 +3,25 @@ package dev.bettertripperpod.ui
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AppAppearanceTest {
     @Test
-    fun restoresKnownIdsAndDefaultsUnknownSettingsIndependently() {
-        assertEquals(AppAppearance(), AppAppearance.fromIds(null, "other"))
-        assertEquals(AppAppearance(AppearanceMode.LIGHT, AppPalette.DEFAULT), AppAppearance.fromIds("light", "other"))
-        assertEquals(AppAppearance(AppearanceMode.SYSTEM, AppPalette.SLATE), AppAppearance.fromIds("other", "slate"))
-        assertEquals(AppAppearance(AppearanceMode.DARK, AppPalette.HIGH_CONTRAST), AppAppearance.fromIds("dark", "high-contrast"))
+    fun restoresPalettesAndDefaultsUnknownOrMalformedSettings() {
+        assertEquals(AppAppearance(), AppAppearance.fromSaved(emptyMap<String, Any>()))
+        assertEquals(AppAppearance(), AppAppearance.fromSaved(mapOf("palette" to "other")))
+        assertEquals(AppAppearance(), AppAppearance.fromSaved(mapOf("palette" to 7)))
+        assertEquals(AppAppearance(AppPalette.SLATE), AppAppearance.fromSaved(mapOf("palette" to "slate")))
     }
 
     @Test
-    fun systemModeFollowsTheSystemAndOverridesStayExplicit() {
-        assertFalse(AppearanceMode.SYSTEM.isDark(false))
-        assertTrue(AppearanceMode.SYSTEM.isDark(true))
-        assertFalse(AppearanceMode.LIGHT.isDark(true))
-        assertTrue(AppearanceMode.DARK.isDark(false))
+    fun legacyManualBrightnessIsIgnoredWithoutLosingThePalette() {
+        for (mode in listOf("light", "dark", "system", "other")) {
+            for (palette in AppPalette.entries) {
+                assertEquals(AppAppearance(palette), AppAppearance.fromSaved(mapOf("mode" to mode, "palette" to palette.id)))
+            }
+        }
     }
 
     @Test

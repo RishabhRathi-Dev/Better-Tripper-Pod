@@ -26,12 +26,16 @@ internal object PodSymbolSweepReport {
         })
         startedAt?.takeIf { it.length <= 40 && it.none(Char::isISOControl) }?.let { appendLine("Started: $it (phone local time)") }
         appendLine("Appearance: ${state.appearance.name.label()}")
-        appendLine("72 cases: 32 main arrows, 32 following arrows, 8 compass sectors.")
+        val counts = state.results.groupingBy { it.sample.slot }.eachCount()
+        appendLine("${state.results.size} cases: ${counts[PodSymbolSweep.Slot.CURRENT] ?: 0} main arrows, " +
+            "${counts[PodSymbolSweep.Slot.FOLLOWING] ?: 0} following arrows, " +
+            "${counts[PodSymbolSweep.Slot.COMPASS] ?: 0} compass sectors.")
+        appendLine("Numbered roundabouts are tested in the main slot only; the following slot has no exit number.")
         appendLine("Each case stays for 3 seconds after its first successful Android write callback.")
         appendLine("Android callbacks do not confirm physical rendering. Unflagged cases are not physical passes.")
         appendLine("No hardware approvals are granted by this report.")
         appendLine()
-        for (result in state.results.take(72)) {
+        for (result in state.results) {
             val sample = result.sample
             val frame = PodCodec.encodeDisplayPreview(sample.command)
             val name = sample.maneuver?.name?.label() ?: sample.sector?.name?.label() ?: "unknown"
@@ -40,7 +44,7 @@ internal object PodSymbolSweepReport {
                 PodSymbolSweep.Slot.FOLLOWING -> "main=${frame[2].hex()}, following=${frame[7].hex()}"
                 PodSymbolSweep.Slot.COMPASS -> "sector=${frame[14].hex()}"
             }
-            appendLine("${sample.index + 1}/72 · ${sample.slot.name.label()} · $name · $selector")
+            appendLine("${sample.index + 1}/${state.results.size} · ${sample.slot.name.label()} · $name · $selector")
             append("  ")
             append(when (result.writeOutcome) {
                 PodSymbolSweep.WriteOutcome.NOT_ATTEMPTED -> "Android write: not attempted"

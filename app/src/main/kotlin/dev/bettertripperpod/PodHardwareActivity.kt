@@ -154,6 +154,11 @@ class PodHardwareActivity : PodComponentActivity() {
                         HorizontalDivider()
                         SectionTitle(stringResource(R.string.pod_hardware_auto_heading))
                         result?.let { Text(stringResource(it)) }
+                        Text(stringResource(if (foreground) R.string.pod_hardware_foreground_enabled
+                            else R.string.pod_hardware_foreground_disabled))
+                        Text(stringResource(if (presence) R.string.pod_hardware_presence_enabled
+                            else R.string.pod_hardware_presence_disabled))
+                        Text(stringResource(R.string.pod_hardware_auto_help), style = MaterialTheme.typography.bodyMedium)
                         HardwareButton(
                             if (foreground) R.string.pod_hardware_foreground_off else R.string.pod_hardware_foreground_on,
                             nearby,
@@ -202,7 +207,7 @@ class PodHardwareActivity : PodComponentActivity() {
             result = R.string.pod_hardware_preference_failed
         } else {
             result = null
-            if (enable) PodHardwareService.foreground(this) else PodHardwareService.stopForegroundConnection(this)
+            if (enable) PodHardwareService.foregroundPreferenceEnabled(this) else PodHardwareService.stopForegroundConnection(this)
         }
         refresh()
     }

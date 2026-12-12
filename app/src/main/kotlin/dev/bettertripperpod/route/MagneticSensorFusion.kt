@@ -2,8 +2,6 @@ package dev.bettertripperpod.route
 
 import dev.bettertripperpod.core.display.MagneticAccuracyEvidence
 import dev.bettertripperpod.core.display.MountOrientation
-import kotlin.math.asin
-import kotlin.math.atan2
 import kotlin.math.sqrt
 
 internal enum class MagneticSensorKind { ROTATION, GEOMAGNETIC_ROTATION, MAGNETOMETER }
@@ -26,7 +24,7 @@ internal sealed interface MagneticReading {
 }
 
 /** One subscription's latest pair. Rejected new evidence invalidates both cached components. */
-internal class MagneticSensorSamples {
+internal class MagneticSensorSamples(private val sensorQuarterTurns: Int = 0) {
     private var gravity: MagneticVector? = null
     private var magnetic: MagneticVector? = null
     private var gravityAt: Long? = null
@@ -63,7 +61,7 @@ internal class MagneticSensorSamples {
         } else {
             magnetic = current
         }
-        val result = MagneticSensorFusion.read(gravity, magnetic, now)
+        val result = MagneticSensorFusion.read(gravity, magnetic, now, sensorQuarterTurns)
         if (result is MagneticReading.Rejected && result.reason in setOf(CompassFailure.INVALID_FIX, CompassFailure.MAGNETIC_INTERFERENCE)) {
             clear()
         }
@@ -75,7 +73,7 @@ internal class MagneticSensorSamples {
 internal object MagneticSensorFusion {
     const val MAX_PAIR_SKEW_MS = 250L
 
-    fun read(gravity: MagneticVector?, magnetic: MagneticVector?, now: Long): MagneticReading {
+    fun read(gravity: MagneticVector?, magnetic: MagneticVector?, now: Long, sensorQuarterTurns: Int = 0): MagneticReading {
         if (gravity == null || magnetic == null) return reject(CompassFailure.WAITING_FOR_FIX)
         if (listOf(gravity, magnetic).any { it.at !in 0..now || now - it.at >= MountOrientation.MAX_AGE_MS } ||
             maxOf(gravity.at, magnetic.at) - minOf(gravity.at, magnetic.at) > MAX_PAIR_SKEW_MS
@@ -98,16 +96,17 @@ internal object MagneticSensorFusion {
         hx /= horizontal
         hy /= horizontal
         hz /= horizontal
+        val mx = ay * hz - az * hy
         val my = az * hx - ax * hz
-        val sample = MountOrientation(
-            azimuthDegrees = (Math.toDegrees(atan2(hy, my)) + 360.0) % 360.0,
-            pitchDegrees = Math.toDegrees(asin((-ay).coerceIn(-1.0, 1.0))),
-            rollDegrees = Math.toDegrees(atan2(-ax, az)),
+        val mz = ax * hy - ay * hx
+        val sample = MountOrientation.fromRotationMatrix(
+            matrix = doubleArrayOf(hx, hy, hz, mx, my, mz, ax, ay, az),
+            sensorQuarterTurns = sensorQuarterTurns,
             accuracyDegrees = null,
             sensorReliable = true,
             observedAtMillis = minOf(gravity.at, magnetic.at),
             accuracyEvidence = MagneticAccuracyEvidence.CHECKED_SENSOR_STATUS,
-        )
+        ) ?: return reject(CompassFailure.INVALID_FIX)
         return MagneticReading.Ready(sample)
     }
 

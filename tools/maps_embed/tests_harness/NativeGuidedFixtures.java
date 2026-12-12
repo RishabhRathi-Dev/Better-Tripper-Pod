@@ -30,6 +30,46 @@ final class NativeGuidedFixtures {
         test.run(); return test.results;
     }
 
+    /** Detached real Maps location objects; no route, GPS registration or native publication. */
+    static JSONArray runMotion(Context context) throws Exception {
+        ClassLoader maps = context.getClassLoader();
+        Object profile = construct(maps.loadClass("dev.bettertripperpod.bridge.NativeTurnBridge$Profile"), maps);
+        Class<?> adapter = maps.loadClass("xmd"), locationType = maps.loadClass("wjo");
+        android.location.Location location = new android.location.Location("gps");
+        location.setLatitude(0); location.setLongitude(0); location.setAccuracy(5f);
+        location.setSpeed(15f); location.setSpeedAccuracyMetersPerSecond(0.5f);
+        location.setElapsedRealtimeNanos(100_000_000L); location.setTime(1_000L);
+        Object nativeLocation = call(adapter, "X", location);
+        JSONObject motion = (JSONObject) call(profile, "motion", nativeLocation);
+        require(motion != null && motion.getDouble("speedMetersPerSecond") == 15 &&
+            motion.getDouble("speedAccuracyMetersPerSecond") == 0.5 &&
+            motion.getLong("observedElapsedRealtimeNanos") == 100_000_000L, "native speed units and timestamp preserved");
+        require(motion.length() == 3 && !motion.has("latitude") && !motion.has("longitude"), "motion contains no coordinates");
+
+        Object normalized = call(locationType, "o", nativeLocation);
+        set(normalized, "k", 900_000_000L); call(normalized, "w", nativeLocation);
+        JSONObject raw = (JSONObject) call(profile, "motion", call(normalized, "b"));
+        require(raw.getLong("observedElapsedRealtimeNanos") == 100_000_000L, "raw fix age survives normalized timestamp");
+        android.location.Location stopped = new android.location.Location(location); stopped.setSpeed(0f);
+        require(((JSONObject) call(profile, "motion", call(adapter, "X", stopped))).getDouble("speedMetersPerSecond") == 0,
+            "native zero speed is retained to cancel prediction");
+        android.location.Location[] invalid = new android.location.Location[7];
+        for (int i = 0; i < invalid.length; i++) invalid[i] = new android.location.Location(location);
+        invalid[0].removeSpeed(); invalid[1].removeSpeedAccuracy(); invalid[2].removeAccuracy();
+        invalid[3].setSpeedAccuracyMetersPerSecond(3f); invalid[4].setAccuracy(26f);
+        invalid[5].setSpeed(56f); invalid[6].setProvider("network");
+        for (android.location.Location input : invalid)
+            require(call(profile, "motion", call(adapter, "X", input)) == null, "unreliable native speed omitted");
+        require(call(profile, "motion", (Object) null) == null, "missing location has no motion");
+        JSONArray result = new JSONArray();
+        for (String name : new String[]{"native speed and accuracy units", "original fix timestamp", "no coordinates",
+            "raw fix preferred over normalized age", "zero speed cancels prediction", "missing speed rejected",
+            "missing speed accuracy rejected", "missing position accuracy rejected", "inaccurate speed rejected",
+            "inaccurate fix rejected", "excessive speed rejected", "network-only location rejected", "missing location rejected"})
+            result.put(new JSONObject().put("name", name).put("success", true));
+        return result;
+    }
+
     private void run() throws Exception {
         Object originalNav = call(guided, "d"), originalCurrent = get(originalNav, "c");
         // These are actual native step builders. Native rmn.g supplies artwork,
@@ -112,6 +152,9 @@ final class NativeGuidedFixtures {
         call(source, "accept", publication, 100L, 100L, 100_000_000L); call(source, "attach", 100L);
         Object state = call(source, "getState"), guidance = call(state, "getGuidance"), following = call(source, "getFollowing");
         require((guidance != null) == usable, name + ": production consumer availability");
+        boolean expectedIdle = (completed || destination) && !rerouting && !requested;
+        require((Boolean) call(source, "getIdleCompassAllowed") == expectedIdle,
+            name + ": accepted native terminal enables idle Compass without OFF");
         if (usable) {
             String type = String.valueOf(get(current, "d"));
             String expected = "30".equals(type) ? "DESTINATION" : "1".equals(type) ? "STRAIGHT" : "RIGHT";

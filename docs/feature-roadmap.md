@@ -22,7 +22,7 @@ for the remaining emulator and physical gates.
 | Offline preparation | Local checklist, coordinate handoff, local notification/BLE path, and offline-driving test tooling. | Downloaded Maps/voice, fresh offline routing, spoken prompts, and physical rendering. |
 | Idle Compass | GPS course is the default for bag/pocket use. Optional mounted magnetic mode has assisted calibration without a typed heading and session confirmation. Explicit source choices persist. | Mounted heading quality, interference, locked-screen delivery, battery cost, rendering, and fallback. |
 | Auto-connect and clock | Foreground/presence opt-ins, bounded connection attempts, setup sync, coalesced manual/time-change sync deferred to clock mode. | Target association/ignition timing, background delivery, clock phases, and retry workload. |
-| Appearance | Persistent app modes/palettes and independent Day/Night/By local time Pod frames. | Palette accessibility, physical day/night on each screen, and timed transitions. |
+| Appearance | Persistent color palettes and one automatic local-time Day/Night policy for companion screens and Pod frames. | Palette accessibility, physical day/night on each screen, and timed transitions. |
 | Power and diagnostics | Event-driven parser, paced/coalesced writes, bounded redacted report, and paired emulator profiling. | Repeated phone/Pod energy and accepted-update-to-render measurements. |
 
 No external API integration is included. Google Places autocomplete, API-key search, cloud routing, and automatic remote short-link resolution are excluded. Existing Maps app handoffs remain available without those services.
@@ -52,7 +52,7 @@ Idle means a ready user-authorized Pod connection with no confirmed active or pe
 
 **Bag / pocket (GPS)** is the default when no explicit source preference has been saved, even on phones with magnetic sensors. An explicit choice of magnetic or GPS heading is preserved. **Mounted phone (magnetic)** is optional on supported hardware. It uses local sensors without Location permission, including when stationary, while the phone remains secured in its calibrated mount. Missing calibration or poor magnetic quality does not silently start GPS; it keeps the heading unavailable until corrected or the rider chooses GPS.
 
-Assisted calibration requires no typed heading. While parked, secure the phone with its top edge pointing along the motorcycle's forward direction and explicitly confirm that placement. Hold it still while the app gathers a stable window of reliable magnetic readings, then save the alignment. This establishes a zero phone-to-bike heading offset and records mount pitch/roll; it does not learn an arbitrary mounting direction. Previously saved manual alignments remain valid until replaced or reset. Only alignment is stored. Then **Confirm phone is secured in the calibrated mount** authorizes its use against the currently ready Pod session. A stale UI button cannot grant confirmation after that session has ended. Process death, Stop, feature disable/switch, revocation, and detected mount-angle changes withdraw that authorization. A persisted calibration alone cannot start the source.
+Assisted calibration requires no typed heading. Park the motorcycle upright, secure the phone in its riding orientation, and select the screen-relative edge pointing forward. This supports landscape and flat mounts, including locked screen rotation. Hold it still while the app gathers a stable window of reliable magnetic readings, then save the alignment. It records the selected physical sensor basis and mount pitch/roll; later UI rotation does not change that basis. It does not learn an arbitrary forward direction. Legacy three-field alignments retain their natural sensor basis; recalibrate a landscape mount to use the new edge selection. Then **Confirm phone is secured in the calibrated mount** authorizes its use against the currently ready Pod session. A stale UI button cannot grant confirmation after that session has ended. Process death, Stop, feature disable/switch, revocation, and substantial mount-angle changes withdraw that authorization. Ordinary tilt pauses output until the calibrated position returns. A persisted calibration alone cannot start the source. [R17 details](r17-automatic-appearance.md)
 
 The assisted window needs at least eight distinct observations spanning at least 2 s. Heading, pitch and roll must stay within 3° of the first sample, with circular comparisons across north and ±180° roll. Observation gaps and delivery gaps cannot exceed 500 ms. Save rechecks the original sample age and the time since the last delivery; receiving an older paired sensor sample does not refresh its age. Movement, invalid/repeated/out-of-order samples, gaps, or clock rollback discard the window. Pausing, deselecting or leaving the dialog also discards placement consent; unavailable readings require confirming placement again. Polling the UI cannot count as new sensor evidence.
 
@@ -66,7 +66,7 @@ Samples must be less than 2 s old. Interference, stale or invalid samples, pitch
 
 If every magnetic subscription fails, the service clears sensor/output state and exposes a visible retry. Passive callbacks cannot repeatedly restart failed subscriptions. Ordinary temporary poor readings keep the current sensor subscription so a fresh reliable reading can recover.
 
-A dropped physical link revokes magnetic mount confirmation even when the connection service remains alive to reconnect. The recovered ready Pod needs a new visible confirmation. GPS ride authorization remains independent of this mount assertion.
+A temporary radio drop suspends Compass sampling and output. The same remembered-Pod ride session retains its magnetic mount confirmation through automatic reconnect, then waits for a fresh sample taken after the link becomes ready. Stop, terminal connection failure, service shutdown, bench mode, source changes, disabling Compass, and a detected mount change revoke confirmation. A new ride session requires a visible confirmation; saving a stable calibration on a ready Pod can perform that confirmation with **Save and start Compass**. GPS ride authorization remains independent of this mount assertion. A temporarily unavailable embedded Maps source suspends Compass and reports that it is waiting for Maps; it retains the explicitly enabled session and resumes only after Maps again supplies a known idle state. Location/mount authorization or standalone Notification access loss still ends the Compass session.
 
 **Bag / pocket (GPS)** uses moving course. Select it before removing the phone from its mount. It uses direction of travel independently of phone orientation; a saved mount calibration is ignored and switching modes revokes mount confirmation. It starts from visible Pod controls with precise Location and Notification access and uses a location foreground service. It requires a bearing younger than 3 s, speed of at least 2 m/s, and bearing uncertainty at most 25°. Missing bearing is different from north. Stationary, slow, stale, or inaccurate input withdraws Compass and returns to the native-clock path. Course describes travel direction, including when reversing, rather than the motorcycle's forward-facing direction. The GPS-only display preview remains independently available. [Android bearing semantics](https://developer.android.com/reference/android/location/Location#getBearing())
 
@@ -89,6 +89,20 @@ Remembered setup reads local time immediately before its `50` write and uses 24-
 ## 4. Auto-connect on ignition and recover a dropped link
 
 Manual connection and explicitly enabled foreground auto-connect use bounded scans for one remembered peer. Every new link verifies GATT characteristics and reruns setup. Ordinary stack write failure, write timeout, and link loss recover eligible remembered sessions; invalid policy/frame/profile/ordering and lost permission stop them. Retry delays increase up to 60 s, with bounded scan windows. Stop and Forget cancel the active connection and recovery.
+
+Saved connection preferences survive **Stop Pod connection**. Stop suppresses both
+the current visible app session and current device-presence signal; it does not
+silently turn the settings off. A new app foreground session or departure/appearance
+cycle may reconnect. Internal navigation and configuration recreation do not count
+as another app opening. Explicit Connect or re-enabling the preference can resume
+immediately.
+
+In patched Maps, the native Maps resume hook reads only a namespaced boolean
+startup hint to decide whether to load the Pod payload. The payload still checks
+its private verified Pod record and Nearby permission before connecting. Opening
+Pod controls once migrates an older saved preference into that hint. Direct Pod
+control entry and subsequent Maps launches use the same application lifecycle
+observer; opening Maps no longer requires first tapping the Pod button.
 
 Closed-app auto-connect is opt-in through Companion Device Manager. The system association chooser temporarily owns discovery instead of racing an app scan. Only matching current association/presence authorization can trigger one direct attempt. Presence defaults to clock readiness and never launches Maps, arms guidance, confirms a mount, or starts a heading source. Force-stop is respected.
 
@@ -163,15 +177,15 @@ need matched device measurements.
 
 ## 7. Dark mode
 
-App appearance offers **System**, **Light**, and **Dark**, using Android's per-app night configuration so Compose, launch windows, and system bars agree. Its local setting can recreate UI without restarting Maps or the Pod service.
+Companion screens, preview, navigation and Compass share an automatic policy: Day from 07:00 inclusive to 19:00 exclusive, Night otherwise, using phone local time. The phone Light/Dark/System and Pod Day/Night/By local time selectors are removed. Saved overrides are retired while palettes and Compass settings remain. Visible screens reevaluate on resume, minute boundaries and time/time-zone changes. Embedded styling does not change Maps' own theme.
 
-Pod appearance is independent: **Day**, **Night**, or **By local time** rebuilds the next eligible navigation/Compass frame through the normal codec and write guard. Local Day is 06:00–17:59; Night is 18:00–05:59. Changing this setting in native-clock mode or while disconnected sends no appearance frame. The Pod controls its native-clock appearance.
+The same policy rebuilds eligible navigation/Compass frames through the normal codec and write guard. It does not send a theme frame while native-clock-only or disconnected. Standard native time synchronization remains unchanged. The official Pod FAQ documents 19:00 Night; 07:00 Day is an explicit approximation, not a verified firmware schedule. [Evidence and R17 behavior](r17-automatic-appearance.md)
 
-Test system changes, overrides, restart, local-time boundaries, active guidance, each supported screen's Day/Night rendering, and no appearance write in clock mode. App palette changes must not affect Pod bytes, route meaning, units, audio, or connection.
+Test legacy-setting migration, restart, local-time/time-zone changes, active guidance, each supported screen's Day/Night rendering, and no appearance write in clock mode. Parked diagnostic Day/Night samples remain available. App palette changes must not affect Pod bytes, route meaning, units, audio, or connection.
 
 ## 8. Selectable themes
 
-Bundled **Default**, **Slate**, **Amber**, and **High Contrast** palettes each have light/dark variants. Stable theme/appearance IDs persist locally; unknown IDs fall back to Default/System. Previews live in Appearance settings and work offline. Check text/icon contrast, sunlight/night readability, large text, and status meaning without relying on color.
+Bundled **Default**, **Slate**, **Amber**, and **High Contrast** palettes each have light/dark variants selected by the shared automatic policy. Stable palette IDs persist locally; unknown IDs fall back to Default. Previews live in Appearance settings and work offline. Check text/icon contrast, sunlight/night readability, large text, and status meaning without relying on color.
 
 ## Custom notification symbols
 

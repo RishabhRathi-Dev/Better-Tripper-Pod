@@ -57,7 +57,7 @@ enum class PodAppearancePreference {
         FOLLOW_APP -> if (appDark) PodAppearance.NIGHT else PodAppearance.DAY
         DAY -> PodAppearance.DAY
         NIGHT -> PodAppearance.NIGHT
-        BY_LOCAL_TIME -> if (localTime.hour in 6 until 18) PodAppearance.DAY else PodAppearance.NIGHT
+        BY_LOCAL_TIME -> AutomaticPodAppearance.resolve(localTime)
     }
 }
 

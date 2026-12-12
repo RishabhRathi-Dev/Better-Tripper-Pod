@@ -5,4 +5,6 @@
     <application android:label="Pod embedded acceptance tests" android:debuggable="true" android:allowBackup="false" />
     <instrumentation android:name=".EmbeddedAcceptance" android:targetPackage="app.bettertripper.android.apps.maps"
         android:targetProcesses="app.bettertripper.android.apps.maps" android:functionalTest="true" />
+    <instrumentation android:name=".SettingsPersistenceAcceptance" android:targetPackage="app.bettertripper.android.apps.maps"
+        android:targetProcesses="app.bettertripper.android.apps.maps" android:functionalTest="true" />
 </manifest>

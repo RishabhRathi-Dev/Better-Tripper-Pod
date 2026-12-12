@@ -1,6 +1,5 @@
 package dev.bettertripperpod.ble
 
-import dev.bettertripperpod.core.protocol.PodAppearance
 import dev.bettertripperpod.core.protocol.PodCommand
 
 /** Platform failures invalidate a GATT instance, but do not revoke an eligible user session. */
@@ -83,10 +82,9 @@ internal class PodAssociationRequestScope {
 internal fun rememberedReferenceAllowed(readyConfirmed: Boolean, rememberedSetup: Boolean, samePeer: Boolean): Boolean =
     readyConfirmed && rememberedSetup && samePeer
 
-/** Only the four original daytime evidence samples may run immediately after first-use confirmation. */
+/** Only the four original main-slot evidence samples may run immediately after first-use confirmation. */
 internal fun samplePhaseAllowed(command: PodCommand.Display, rememberedSetup: Boolean): Boolean = rememberedSetup ||
-    command is PodCommand.Navigation && command.guidance.maneuver.isBaseline && command.appearance == PodAppearance.DAY &&
-        command.following == null
+    command is PodCommand.Navigation && command.guidance.maneuver.isBaseline && command.following == null
 
 /** Withdrawing a source may synchronously drive queued work, so revoke transport ownership first. */
 internal fun endPodSession(closeTransport: () -> Unit, stopCompass: () -> Unit, clearGuidance: () -> Unit) {

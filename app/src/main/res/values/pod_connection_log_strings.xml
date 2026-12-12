@@ -1,11 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="pod_connection_log_title">Ride diagnostics</string>
-    <string name="pod_connection_log_description">Recent Pod, Maps, Compass, and appearance events are redacted and stored on this phone. The newest events appear first. Mark a test moment while parked and copy the report after the ride.</string>
+    <string name="pod_connection_log_description">Pod, Maps, Compass, and appearance events are redacted and stored on this phone. New events replace the oldest when the log is full. Save your report after a ride, then use Clear report above to start a fresh log. You can pause recording without deleting saved events.</string>
+    <string name="pod_connection_log_recording">Record ride diagnostics</string>
+    <string name="pod_connection_log_recording_on">Recording new events</string>
+    <string name="pod_connection_log_recording_off">Recording paused. Saved events remain available.</string>
+    <string name="pod_connection_log_count">Stored events: %1$d / %2$d</string>
     <string name="pod_connection_log_empty">No ride events yet. Connect the Pod or attach a Maps trip to begin.</string>
     <string name="pod_connection_log_mark">Mark test moment</string>
     <string name="pod_connection_log_copy">Copy report</string>
+    <string name="pod_connection_log_copy_recent">Copy recent events (%1$d)</string>
+    <string name="pod_connection_log_save">Save full report</string>
+    <string name="pod_connection_log_saved">Full ride report saved</string>
+    <string name="pod_connection_log_save_failed">Could not save the report. Choose another location and try again.</string>
+    <string name="pod_connection_log_preview">Newest events shown: %1$d / %2$d. Save full report includes every stored event, oldest first.</string>
     <string name="pod_connection_log_clear">Clear report</string>
     <string name="pod_connection_log_clear_title">Clear the saved ride report?</string>
+    <string name="pod_connection_log_clear_message">Save the current report first if you need it. Clearing removes these events from the phone and starts an empty log. Your recording switch stays unchanged.</string>
     <string name="pod_connection_log_copied">Ride report copied</string>
 </resources>

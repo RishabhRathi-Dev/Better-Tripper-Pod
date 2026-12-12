@@ -5,12 +5,37 @@ import dev.bettertripperpod.core.model.GuidanceUnavailableReason
 import dev.bettertripperpod.core.model.Guidance
 import dev.bettertripperpod.core.model.Maneuver
 import dev.bettertripperpod.core.protocol.PodAppearance
+import dev.bettertripperpod.core.display.CompassMode
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RideDiagnosticEventTest {
+    @Test fun compassSetupSeparatesSavedAlignmentFromConfirmedUseWithoutSensorValues() {
+        val saved = RideDiagnosticEvent.CompassSetup(CompassSetupAction.CALIBRATION_SAVED, CompassMode.FIXED_MOUNT,
+            enabled = true, calibrated = true, confirmed = false)
+        assertEquals("Compass setup · calibration saved · mode=fixed mount · enabled=true · calibrated=true · confirmed=false", saved.describe())
+        val confirmed = saved.copy(action = CompassSetupAction.CONFIRMATION_ACCEPTED, confirmed = true)
+        assertTrue(confirmed.describe().contains("confirmation accepted"))
+        assertTrue(confirmed.describe().endsWith("confirmed=true"))
+        for (action in CompassSetupAction.entries) for (mode in CompassMode.entries) {
+            val row = saved.copy(action = action, mode = mode).describe()
+            assertTrue(row.length < 180)
+            assertFalse(row.any(Char::isDigit))
+        }
+    }
+
+    @Test fun timingReportContainsOnlyBoundedLatencyCounters() {
+        val row = RideDiagnosticEvent.NavigationTiming(12, 1_125, 201, 18).describe()
+        assertEquals("Maps delivery timing · samples=12 · max source age=1125 ms · max transport wait=201 ms · max Android callback=18 ms", row)
+        val bounded = RideDiagnosticEvent.NavigationTiming(Int.MAX_VALUE, Long.MAX_VALUE, -1, Long.MAX_VALUE).describe()
+        assertTrue(bounded.contains("samples=10000"))
+        assertTrue(bounded.contains("max source age=60000 ms"))
+        assertTrue(bounded.contains("max transport wait=0 ms"))
+        assertTrue(bounded.length < 280)
+    }
+
     @Test fun embeddedFeedDistinguishesWithdrawalsWithoutKeepingDistanceValues() {
         val distances = listOf(
             null to "missing", Double.NaN to "nonfinite", Double.POSITIVE_INFINITY to "nonfinite",

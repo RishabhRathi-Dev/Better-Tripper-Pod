@@ -3,6 +3,7 @@ package dev.bettertripperpod.ble
 import android.content.Context
 import android.os.Build
 import android.util.AtomicFile
+import androidx.core.content.edit
 import dev.bettertripperpod.core.model.Maneuver
 import java.io.DataInputStream
 import java.io.DataOutputStream
@@ -50,13 +51,15 @@ internal object PodHardwareEvidence {
     }
 
     @Synchronized
-    fun foregroundEnabled(context: Context): Boolean = current(context)?.foreground == true
+    fun foregroundEnabled(context: Context): Boolean = (current(context)?.foreground == true).also {
+        syncStartupHint(context, it)
+    }
 
     @Synchronized
     fun setForeground(context: Context, enabled: Boolean): Boolean {
         val record = current(context) ?: return !enabled
-        if (record.foreground == enabled) return true
-        if (save(context, record.copy(foreground = enabled))) return true
+        if (record.foreground == enabled) { syncStartupHint(context, enabled); return true }
+        if (save(context, record.copy(foreground = enabled))) { syncStartupHint(context, enabled); return true }
         if (!enabled) clear(context)
         return false
     }
@@ -85,6 +88,7 @@ internal object PodHardwareEvidence {
         val file = file(context)
         cachedFile = file.baseFile
         cachedRecord = null
+        syncStartupHint(context, false)
         runCatching { file.delete() }
     }
 
@@ -134,6 +138,15 @@ internal object PodHardwareEvidence {
         null
     } catch (_: SecurityException) {
         null
+    }
+
+    /** Boolean loader hint only; the service still requires the private verified hardware record. */
+    private fun syncStartupHint(context: Context, enabled: Boolean) {
+        if (!dev.bettertripperpod.integration.PodEnvironment.isEmbedded()) return
+        val preferences = context.getSharedPreferences("better-tripper-pod.connection-startup", Context.MODE_PRIVATE)
+        if (!preferences.contains("foreground_enabled") || preferences.getBoolean("foreground_enabled", false) != enabled) {
+            preferences.edit(commit = true) { putBoolean("foreground_enabled", enabled) }
+        }
     }
 
     private fun file(context: Context): AtomicFile = AtomicFile(File(context.noBackupFilesDir, dev.bettertripperpod.integration.PodEnvironment.storageName("pod-hardware-evidence")))

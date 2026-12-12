@@ -1,5 +1,7 @@
 package dev.bettertripperpod.maps
 
+import dev.bettertripperpod.ble.PodDistanceMotion
+
 /** Bounded JSON input independent of Android so the actual wire parser is exercised on the JVM. */
 internal object EmbeddedMapsSnapshotParser {
     fun parse(text: String): EmbeddedMapsPublication? = runCatching {
@@ -38,8 +40,20 @@ internal object EmbeddedMapsSnapshotParser {
             bool("rerouting"), bool("newRouteRequested"), bool("destinationReached"), bool("completed"),
             bool("onRoute"), bool("locationPending"), reason, observedNanos,
             followingUnreadable = rawFollowing != null && following == null,
-            nativeGuidanceVisible = nativeGuidanceVisible)
+            nativeGuidanceVisible = nativeGuidanceVisible,
+            motion = runCatching { motion(root["motion"], observedNanos) }.getOrNull())
     }.getOrNull()
+
+    /** Bad optional motion disables prediction without losing an otherwise usable Maps turn. */
+    private fun motion(value: Any?, cueNanos: Long): PodDistanceMotion? {
+        val motion = value as? Map<*, *> ?: return null
+        val speed = (motion["speedMetersPerSecond"] as? Number)?.toDouble() ?: return null
+        val accuracy = (motion["speedAccuracyMetersPerSecond"] as? Number)?.toDouble() ?: return null
+        val observed = motion["observedElapsedRealtimeNanos"] as? Long ?: return null
+        if (!speed.isFinite() || speed !in 0.0..55.0 || !accuracy.isFinite() || accuracy !in 0.0..2.0 ||
+            observed <= 0 || observed > cueNanos || cueNanos - observed > 1_000_000_000L) return null
+        return PodDistanceMotion(speed, accuracy, observed / 1_000_000)
+    }
 
     private fun step(value: Any?): EmbeddedMapsStep? {
         if (value == null) return null
