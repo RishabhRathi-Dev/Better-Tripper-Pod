@@ -72,6 +72,18 @@ class EmbeddedMapsSymbolRecognizerTest {
         for (step in unsupported) assertNull(step.symbolKey, EmbeddedMapsSymbolRecognizer.recognize(step))
     }
 
+    @Test fun observedDepartureUsesForwardGlyphOnlyForItsReviewedShape() {
+        val depart = EmbeddedMapsStep(0, "ic_depart", false, "1", "3", "0", -1, "1")
+        assertEquals(Maneuver.STRAIGHT, EmbeddedMapsSymbolRecognizer.recognize(depart))
+        assertEquals(Maneuver.STRAIGHT, EmbeddedMapsSymbolRecognizer.recognize(depart.copy(drivingSide = null)))
+        for (unsupported in listOf(depart.copy(mirrored = true), depart.copy(type = "2"),
+            depart.copy(side = "1"), depart.copy(side = "2"), depart.copy(subtype = "6"))) {
+            assertNull(unsupported.symbolKey, EmbeddedMapsSymbolRecognizer.recognize(unsupported))
+        }
+        assertNull(EmbeddedMapsSymbolRecognizer.resolve(depart,
+            EmbeddedSymbolMapping(depart.symbolKey, Maneuver.STRAIGHT, enabled = false)))
+    }
+
     @Test fun pinnedDrawablesAndSemanticsResolveTheSameWayInEitherSlot() {
         val cases = listOf(
             right to Maneuver.RIGHT, left to Maneuver.LEFT,

@@ -38,6 +38,26 @@ usable ordinary steps or destinations. The bridge now emits JSON null.
 Ordinary maneuvers and destinations can be recognized without driving side;
 numbered roundabouts still require verified side/rotation/exit evidence.
 
+## Departure cue from the 12 December parked session
+
+The r10 log has a fresh `ic_depart`, type `1`, side `3`, subtype `0`, unmirrored
+cue with a valid distance after guidance was armed. The local registry omitted
+that cue and reported `PHONE_APPROVAL_REQUIRED`, so it never reached a display
+write. The original pinned APK's `raw/ic_depart` (`0x7f130205`, `res/at_.svg`)
+and `drawable/maneuver_depart` (`res/FLR.xml`) contain an upward arrow with a
+dashed lower stem. Its arrowhead matches `raw/ic_straight` (`res/FUq.svg`).
+`rmn` selects that artwork for native departure type `1`.
+
+This exact observed shape now uses the Pod's existing straight/forward glyph
+(`09`). This represents Maps' displayed departure arrow; it does not infer a
+cardinal heading or replace the current cue with its following turn. Other
+departure side/subtype/mirror combinations remain unregistered. Explicit saved
+corrections and disable preferences still take precedence. Native negative
+distance remains unavailable, including for departure; no zero or previous
+distance is fabricated. Parser-to-write regression coverage includes valid
+departure recovery after negative distance and rerouting, following-pair
+encoding, and revocation of a prepared write when the source changes.
+
 ## Publication ordering and recovery
 
 `bdei.d()` selects the current selected route via `bdem.c()`; `bdei.c()` instead

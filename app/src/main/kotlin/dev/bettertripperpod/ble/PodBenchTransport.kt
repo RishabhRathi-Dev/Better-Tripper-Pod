@@ -93,6 +93,8 @@ internal class PodBenchTransport(
         val canUseActiveConnection: Boolean = false,
         val clockSyncPending: Boolean = false,
         val followingSampleConfirmable: PodBenchFollowingConfirmation? = null,
+        val symbolSweep: PodSymbolSweep.State? = null,
+        val symbolSweepReport: String? = null,
     )
 
     private class Link(val device: BluetoothDevice, val remembered: Boolean, var stopAt: Long, profile: PodProfile) {
@@ -106,6 +108,8 @@ internal class PodBenchTransport(
         var wakeup: Runnable? = null
         var pendingPin: String? = null
         val benchDisplay = PodBenchDisplay()
+        val sweepRefresh = PodDisplayRefresh()
+        var pendingSweepToken: PodSymbolSweep.Token? = null
         val referenceClock = PodBenchReferenceClock()
         val mirrorRefresh = PodDisplayRefresh()
         val compassRefresh = PodCompassRefresh(mirrorRefresh)
@@ -124,12 +128,12 @@ internal class PodBenchTransport(
     }
 
     private enum class Write {
-        SHOW_PIN, PIN, RESUME, CLOCK, FIRST_PING, SECOND_PING, IDLE_PING, SAMPLE, REFERENCE_SCREEN, REFERENCE_CLOCK, LIVE_CLOCK, MIRROR, COMPASS;
+        SHOW_PIN, PIN, RESUME, CLOCK, FIRST_PING, SECOND_PING, IDLE_PING, SAMPLE, SWEEP, REFERENCE_SCREEN, REFERENCE_CLOCK, LIVE_CLOCK, MIRROR, COMPASS;
 
         val category: PodWriteCategory
             get() = when (this) {
                 IDLE_PING -> PodWriteCategory.KEEPALIVE
-                SAMPLE, REFERENCE_SCREEN -> PodWriteCategory.TEST_DISPLAY
+                SAMPLE, SWEEP, REFERENCE_SCREEN -> PodWriteCategory.TEST_DISPLAY
                 REFERENCE_CLOCK -> PodWriteCategory.TEST_CLOCK
                 LIVE_CLOCK -> PodWriteCategory.CLOCK
                 MIRROR -> PodWriteCategory.MAPS_DISPLAY
@@ -151,6 +155,9 @@ internal class PodBenchTransport(
     private val manager = app.getSystemService(BluetoothManager::class.java)
     private val profile = PodProfile.PARKED_DISPLAY
     private val displayPreferences = PodDisplayPreferences(app)
+    private val symbolSweep = PodSymbolSweep()
+    private val sweepReports = PodSymbolSweepReports(app)
+    private var savedSweepReport: String? = sweepReports.load()
     private val rememberedFile = AtomicFile(File(app.noBackupFilesDir, dev.bettertripperpod.integration.PodEnvironment.storageName("bench-pod")))
     private var rememberedAddress: String? = readRememberedAddress()
     private var mode = Mode.BENCH
@@ -194,6 +201,12 @@ internal class PodBenchTransport(
     fun onPause() {
         visible = false
         if (mode != Mode.BENCH) return
+        val sweepWasActive = symbolSweep.state?.active == true
+        endSymbolSweep(PodSymbolSweep.StopReason.LEFT_BENCH)
+        if (sweepWasActive) {
+            publish()
+            link?.let(::drive)
+        }
         val active = link
         active?.referenceClock?.cancelRequest()
         if (heldPeer == null && (scan != null || devices.isNotEmpty() || (active != null && active.phase != Phase.READY))) {
@@ -279,6 +292,7 @@ internal class PodBenchTransport(
     ): Boolean {
         if (mode != Mode.BENCH || sessionGeneration <= latestMirrorGeneration) return false
         val active = readyRememberedLink(expectedPeer) ?: return false
+        endSymbolSweep(PodSymbolSweep.StopReason.CONNECTION_CHANGED)
         active.benchDisplay.select(null)
         active.referenceClock.cancelRequest()
         active.mirrorRefresh.reset()
@@ -535,6 +549,55 @@ internal class PodBenchTransport(
 
     fun runSample() = runSample(Maneuver.LEFT)
 
+    /** Explicit parked run; symbols are generated from the typed allowlist, never raw selectors. */
+    fun startSymbolSweep(): Boolean {
+        if (symbolSweep.state?.active == true || mode != Mode.BENCH || !visible) return false
+        val active = readyRememberedLink(rememberedAddress ?: return false) ?: return false
+        if (active.referenceClock.requested || active.writes.pending?.operation == Write.REFERENCE_CLOCK) return false
+        active.benchDisplay.select(null)
+        active.sweepRefresh.reset()
+        active.lastReportedDisplay = null
+        active.lastSubmittedArrows = null
+        symbolSweep.start(currentAppearance(), now())
+        saveSymbolSweep()
+        publish()
+        drive(active)
+        return symbolSweep.state?.active == true
+    }
+
+    fun stopSymbolSweep() {
+        endSymbolSweep(PodSymbolSweep.StopReason.USER_STOPPED)
+        publish()
+        link?.let(::drive)
+    }
+
+    fun markSymbolSweepFailed(token: PodSymbolSweep.Token) {
+        if (symbolSweep.markFailed(token)) {
+            saveSymbolSweep()
+            publish()
+        }
+    }
+
+    private fun saveSymbolSweep() {
+        symbolSweep.state?.let {
+            savedSweepReport = sweepReports.format(it)
+            sweepReports.save(it)
+        }
+    }
+
+    private fun endSymbolSweep(reason: PodSymbolSweep.StopReason) {
+        if (symbolSweep.stop(reason, now())) saveSymbolSweep()
+    }
+
+    private fun failSymbolSweep(active: Link) {
+        val token = active.pendingSweepToken ?: symbolSweep.state?.current?.token ?: return
+        if (symbolSweep.fail(token, now())) saveSymbolSweep()
+    }
+
+    private fun sweepCommand(active: Link): PodCommand.Display? = symbolSweep.state?.takeIf {
+        it.active && mode == Mode.BENCH && visible && canHandoff(active, rememberedAddress)
+    }?.current?.sample?.command
+
     fun runSample(maneuver: Maneuver): Boolean = startBenchSample(PodCommand.Navigation(Guidance(maneuver, 167)))
 
     fun runFollowingSample(maneuver: Maneuver): Boolean {
@@ -566,7 +629,7 @@ internal class PodBenchTransport(
     private fun startBenchSample(command: PodCommand.Display, expiresAt: Long? = null): Boolean {
         val active = link ?: return false
         val pending = active.writes.pending?.operation
-        if (mode != Mode.BENCH || leaseOwner !== this || !visible || active.phase != Phase.READY || !active.readyConfirmed ||
+        if (symbolSweep.state?.active == true || mode != Mode.BENCH || leaseOwner !== this || !visible || active.phase != Phase.READY || !active.readyConfirmed ||
             !samplePhaseAllowed(command, active.remembered) ||
             active.referenceClock.requested || pending == Write.REFERENCE_CLOCK ||
             availabilityError() != null || (PodBenchReferenceScreens.supports(command) &&
@@ -632,6 +695,7 @@ internal class PodBenchTransport(
     }
 
     fun stop(message: String = Phase.IDLE.message, next: Phase = Phase.IDLE) {
+        endSymbolSweep(PodSymbolSweep.StopReason.CONNECTION_CHANGED)
         trace(if (next == Phase.ERROR) PodTransportEvent.TERMINATED else PodTransportEvent.STOPPED, active = link)
         timelineStartedAt = null
         retry?.let(main::removeCallbacks)
@@ -646,6 +710,7 @@ internal class PodBenchTransport(
     }
 
     private fun closeAttempt(alreadyDisconnected: Boolean = false) {
+        endSymbolSweep(PodSymbolSweep.StopReason.LINK_LOST)
         wakeLease.close()
         endScan()
         devices.clear()
@@ -827,6 +892,7 @@ internal class PodBenchTransport(
                         Completion.Failure.NO_PENDING -> return@withClient unexpectedWrite(active, status, "Unexpected second GATT write completion")
                         Completion.Failure.TIMED_OUT -> return@withClient writeTimedOut(active)
                         Completion.Failure.FAILED -> {
+                            if (active.pendingSweepToken != null) failSymbolSweep(active)
                             trace(PodTransportEvent.WRITE_FAILED, code = status, active = active)
                             return@withClient platformFailure("GATT write failed ($status)")
                         }
@@ -862,6 +928,15 @@ internal class PodBenchTransport(
                     publish()
                 }
             }
+            Write.SWEEP -> {
+                active.pendingSweepToken?.let { token ->
+                    if (symbolSweep.onWriteCompleted(token, now())) {
+                        saveSymbolSweep()
+                        publish()
+                    }
+                }
+                active.pendingSweepToken = null
+            }
             Write.LIVE_CLOCK -> publish()
             Write.IDLE_PING, Write.REFERENCE_SCREEN, Write.REFERENCE_CLOCK, Write.MIRROR, Write.COMPASS -> Unit
         }
@@ -872,6 +947,19 @@ internal class PodBenchTransport(
         active.wakeup = null
         val currentTime = now()
         if (currentTime >= active.stopAt) return@withLink benchTimedOut(active)
+        symbolSweep.state?.takeIf { it.active }?.let { sweep ->
+            when {
+                sweepCommand(active) == null -> endSymbolSweep(PodSymbolSweep.StopReason.CONNECTION_CHANGED)
+                currentTime - sweep.startedAtMillis >= SWEEP_LIMIT_MS -> endSymbolSweep(PodSymbolSweep.StopReason.DEADLINE_EXCEEDED)
+                active.writes.pending == null && symbolSweep.tick(currentTime) -> {
+                    active.sweepRefresh.reset()
+                    active.lastSubmittedArrows = null
+                    active.lastReportedDisplay = null
+                    saveSymbolSweep()
+                }
+            }
+            if (symbolSweep.state != sweep) publish()
+        }
         if (active.benchDisplay.expireIfDue(currentTime)) {
             trace(PodTransportEvent.SAMPLE_ENDED, active = active)
             publish()
@@ -911,6 +999,7 @@ internal class PodBenchTransport(
             Phase.SECOND_PING -> Write.SECOND_PING to 0L
             Phase.AWAITING_PIN, Phase.PROVISIONAL -> idlePing
             Phase.READY -> when {
+                sweepCommand(active) != null -> Write.SWEEP to active.sweepRefresh.dueAt
                 mode == Mode.BENCH && sample != null -> {
                     if (PodBenchReferenceScreens.supports(sample)) {
                         if (referenceEligible(active, sample, time)) Write.REFERENCE_SCREEN to active.benchDisplay.refresh.dueAt else idlePing
@@ -971,7 +1060,7 @@ internal class PodBenchTransport(
         )
 
     private fun referenceClockEligible(active: Link, time: Long): Boolean =
-        mode == Mode.BENCH && visible && link === active && leaseOwner === this && active.phase == Phase.READY &&
+        symbolSweep.state?.active != true && mode == Mode.BENCH && visible && link === active && leaseOwner === this && active.phase == Phase.READY &&
             active.remembered && active.readyConfirmed && active.device.address == rememberedAddress &&
             active.benchDisplay.command == null && time < active.stopAt
 
@@ -981,7 +1070,7 @@ internal class PodBenchTransport(
         val time = now()
         val (eligibleOperation, dueAt) = nextWrite(active, time) ?: return fail("GATT phase has no eligible write")
         if (eligibleOperation != operation &&
-            (operation == Write.MIRROR || operation == Write.SAMPLE || operation == Write.REFERENCE_SCREEN ||
+            (operation == Write.MIRROR || operation == Write.SAMPLE || operation == Write.SWEEP || operation == Write.REFERENCE_SCREEN ||
                 operation == Write.REFERENCE_CLOCK || operation == Write.LIVE_CLOCK || operation == Write.COMPASS)
         ) return drive(active)
         if (link !== active || leaseOwner !== this || (mode == Mode.BENCH && !visible && active.phase != Phase.READY && heldPeer == null) ||
@@ -992,7 +1081,7 @@ internal class PodBenchTransport(
             time >= minOf(active.stopAt, active.phaseDeadline)
         ) return fail("GATT write blocked by the active connection guard")
         val requiresRemembered = when (operation) {
-            Write.RESUME, Write.CLOCK, Write.FIRST_PING, Write.SECOND_PING, Write.REFERENCE_CLOCK, Write.LIVE_CLOCK -> true
+            Write.RESUME, Write.CLOCK, Write.FIRST_PING, Write.SECOND_PING, Write.REFERENCE_CLOCK, Write.LIVE_CLOCK, Write.SWEEP -> true
             else -> false
         }
         if ((requiresRemembered && (!active.remembered || active.device.address != rememberedAddress)) ||
@@ -1001,12 +1090,13 @@ internal class PodBenchTransport(
                 active.benchDisplay.command?.let { samplePhaseAllowed(it, active.remembered) } != true))
         ) return fail("GATT write blocked by the bench phase guard")
         if (mode == Mode.MIRROR && (!active.remembered || active.device.address != mirror?.peer ||
-            operation == Write.SHOW_PIN || operation == Write.PIN || operation == Write.SAMPLE ||
+            operation == Write.SHOW_PIN || operation == Write.PIN || operation == Write.SAMPLE || operation == Write.SWEEP ||
             operation == Write.REFERENCE_SCREEN || operation == Write.REFERENCE_CLOCK ||
             ((operation == Write.MIRROR || operation == Write.COMPASS) && !active.readyConfirmed))
         ) return fail("GATT write blocked by the mirror phase guard")
 
         val reference = if (operation == Write.REFERENCE_SCREEN) active.benchDisplay.command ?: return drive(active) else null
+        val sweepToken = if (operation == Write.SWEEP) symbolSweep.state?.current?.token ?: return drive(active) else null
         val command = when (operation) {
             Write.SHOW_PIN -> PodCommand.ShowPin
             Write.PIN -> PodCommand.SubmitPin(active.pendingPin ?: return fail("Missing explicit PIN submission"))
@@ -1014,6 +1104,7 @@ internal class PodBenchTransport(
             Write.CLOCK, Write.REFERENCE_CLOCK, Write.LIVE_CLOCK -> LocalTime.now().let { PodCommand.Clock(it.hour, it.minute) }
             Write.FIRST_PING, Write.SECOND_PING, Write.IDLE_PING -> PodCommand.KeepAlive
             Write.SAMPLE -> active.benchDisplay.command ?: return drive(active)
+            Write.SWEEP -> sweepCommand(active) ?: return drive(active)
             Write.REFERENCE_SCREEN -> checkNotNull(reference)
             Write.MIRROR -> mirrorNavigationAt(active, time) ?: return drive(active)
             Write.COMPASS -> idleCompassAt(active, time) ?: return drive(active)
@@ -1032,6 +1123,7 @@ internal class PodBenchTransport(
                     active.referenceClock.consume()
                 }
                 if (operation == Write.REFERENCE_CLOCK) active.referenceClock.consume()
+                if (operation == Write.SWEEP) active.sweepRefresh.submitted(time)
                 if (operation == Write.MIRROR || operation == Write.COMPASS) {
                     active.mirrorRefresh.submitted(time)
                     active.referenceClock.consume()
@@ -1044,6 +1136,7 @@ internal class PodBenchTransport(
                         Write.MIRROR -> command is PodCommand.Navigation && mirrorNavigationAt(active, now()) == command
                         Write.COMPASS -> idleCompassAt(active, now()) == command
                         Write.SAMPLE -> visible && command is PodCommand.Display && active.benchDisplay.isCurrent(command, now())
+                        Write.SWEEP -> symbolSweep.state?.current?.token === sweepToken && sweepCommand(active) == command
                         Write.REFERENCE_CLOCK -> active.referenceClock.requested && referenceClockEligible(active, now()) && availabilityError() == null
                         Write.LIVE_CLOCK -> liveClockEligible(active, now()) && availabilityError() == null
                         else -> true
@@ -1067,6 +1160,13 @@ internal class PodBenchTransport(
                     publish()
                 }
                 if (operation == Write.SAMPLE) active.benchDisplay.submitted(command as PodCommand.Display)
+                if (operation == Write.SWEEP) {
+                    active.pendingSweepToken = sweepToken
+                    if (symbolSweep.onWriteSubmitted(checkNotNull(sweepToken), time)) {
+                        saveSymbolSweep()
+                        publish()
+                    }
+                }
                 val category = operation.category
                 val appearance = (command as? PodCommand.Display)?.appearance
                 if (active.lastSubmittedWrite != category || active.lastSubmittedAppearance != appearance) {
@@ -1087,10 +1187,19 @@ internal class PodBenchTransport(
                 }
                 wakeAt(active, checkNotNull(active.writes.pending).expiresAt)
             }
-            Submission.BLOCKED -> fail("GATT write blocked by the active connection guard")
-            Submission.INVALID_FRAME -> fail("GATT write blocked by the frame guard")
+            Submission.BLOCKED -> {
+                if (operation == Write.SWEEP) failSymbolSweep(active)
+                fail("GATT write blocked by the active connection guard")
+            }
+            Submission.INVALID_FRAME -> {
+                if (operation == Write.SWEEP) failSymbolSweep(active)
+                fail("GATT write blocked by the frame guard")
+            }
             Submission.DISPLAY_WITHDRAWN -> drive(active)
-            Submission.PLATFORM_REJECTED -> platformFailure("Android rejected the GATT write")
+            Submission.PLATFORM_REJECTED -> {
+                if (operation == Write.SWEEP) failSymbolSweep(active)
+                platformFailure("Android rejected the GATT write")
+            }
         }
     }
 
@@ -1129,6 +1238,12 @@ internal class PodBenchTransport(
             active.stopAt, active.phaseDeadline,
             mirror?.displayDeadline ?: Long.MAX_VALUE, mirror?.followingDeadline ?: Long.MAX_VALUE,
             active.benchDisplay.expiresAt ?: Long.MAX_VALUE, eventAt,
+            symbolSweep.state?.takeIf { it.active }?.let { sweep ->
+                // Once its dwell has elapsed, wait for an in-flight refresh to
+                // finish rather than repeatedly scheduling the past deadline.
+                minOf(sweep.startedAtMillis + SWEEP_LIMIT_MS,
+                    sweep.nextAdvanceAtMillis?.takeIf { it > now() } ?: Long.MAX_VALUE)
+            } ?: Long.MAX_VALUE,
         )
         active.wakeup?.let(main::removeCallbacks)
         active.wakeup = Runnable { if (link === active) drive(active) }.also {
@@ -1172,11 +1287,13 @@ internal class PodBenchTransport(
     }
 
     private fun writeTimedOut(active: Link) {
+        if (active.pendingSweepToken != null) failSymbolSweep(active)
         trace(PodTransportEvent.WRITE_TIMEOUT, active = active)
         failures.handle(PodConnectionFailures.Cause.TIMEOUT, "GATT write timed out")
     }
 
     private fun unexpectedWrite(active: Link, status: Int, message: String) {
+        if (active.pendingSweepToken != null) failSymbolSweep(active)
         trace(PodTransportEvent.UNEXPECTED_WRITE_CALLBACK, code = status, active = active)
         fail(message)
     }
@@ -1343,6 +1460,8 @@ internal class PodBenchTransport(
             active?.let { canHandoff(it, rememberedAddress) } == true,
             clockSync.dueAt != null,
             active?.benchDisplay?.followingConfirmable,
+            symbolSweep.state,
+            savedSweepReport,
         ))
     }
 
@@ -1359,6 +1478,7 @@ internal class PodBenchTransport(
         private const val SCAN_MS = 15_000L
         internal const val LINK_LIMIT_MS = 90_000L
         private const val APPEARANCE_CHECK_MS = 6_000L
+        private const val SWEEP_LIMIT_MS = 6 * 60_000L
         private const val STAGE_TIMEOUT_MS = 5_000L
         private const val CONNECT_TIMEOUT_MS = 10_000L
         private const val PIN_TIMEOUT_MS = 25_000L

@@ -1,9 +1,10 @@
 # Embedded Maps / Tripper Pod acceptance checklist
 
-The reported **r7 phone test failed with the Pod remaining on its clock**.
-**r9 has not been tested on the phone.** The [r10 audit candidate](maps-stream-audit.md)
-has software validation and still needs physical acceptance. Record the exact
-APK filename and SHA-256; software tests alone do not establish physical acceptance.
+The rider confirmed **r10 rendered bench arrows, but no Maps guidance or stationary
+GPS Compass**. The [r11 follow-up](r10-stationary-ride-followup.md) addresses the
+departure cue and attach/send flow. Live physical acceptance remains pending.
+Record the exact APK filename and SHA-256; software tests alone do not establish
+physical acceptance.
 
 Use **Pod inside patched Maps**, package `app.bettertripper.android.apps.maps`.
 Update the existing clone with the same package/signing key; do not uninstall it.
@@ -14,6 +15,10 @@ Operate the phone while parked. Use a passenger/observer or controlled ride for
 moving checks. Initially leave auto-connect, the next-trip watcher and Compass off.
 
 ## Parked setup and first live cue
+
+The [automatic symbol check](automatic-symbol-check.md) runs all 32 main arrows,
+32 following arrows and eight fixed Compass directions with one tap, recording
+write failures and rider-marked missing/wrong samples in a copyable report.
 
 - [ ] Stop competing Pod apps. Open **Pod → Set up your Pod**, grant Nearby
   devices access, scan before ignition-on, select your Pod and enter its displayed
@@ -26,11 +31,13 @@ moving checks. Initially leave auto-connect, the next-trip watcher and Compass o
   no individual default-icon capture is needed. Check any existing disabled or
   changed correction.
 - [ ] Start a route in the same patched Maps app. In Pod controls, choose
-  **Use connected Pod for navigation → Attach current Maps trip → Send Maps
-  guidance to Pod**. Verify the selected Pod, attached trip and enabled output.
+  **Use connected Pod for navigation → Send current Maps trip to Pod**. If the
+  trip was attached as a preview before connecting, use **Send Maps guidance to
+  Pod** instead. Verify the selected Pod, attached trip and enabled output.
   Compare a recognized current maneuver/distance with the physical Pod.
-- [ ] An unsupported departure symbol may wait for review. A later known turn
-  should recover automatically in that same attachment, without another attach/arm.
+- [ ] The known neutral departure arrow should now use the straight Pod glyph
+  when Maps supplies a valid distance. Rerouting, negative distances and unknown
+  symbols still wait; a fresh supported cue recovers without another attach/arm.
 
 Bench commands working does not prove the live Maps path is attached and armed.
 
@@ -82,7 +89,8 @@ prove neither arrow slot.
   reconnect. Denying status notifications alone should not revoke guidance.
 - [ ] With Maps ended, test idle GPS Compass with precise Location and movement.
   Stationary/poor GPS withdraws heading; navigation suppresses Compass. Test
-  mounted magnetic calibration separately using the [Compass guide](feature-roadmap.md).
+  stationary direction with **Mounted phone (magnetic)**, calibrate the secured
+  mount and confirm it for this connection. See the [Compass guide](feature-roadmap.md).
 - [ ] Compare the same patched APK under matched conditions, unplugged:
   **A: Pod connection stopped; B: connected, attached and armed**. Run 30–60 minutes
   each, then reverse order. Record battery points/hour alongside cue quality and

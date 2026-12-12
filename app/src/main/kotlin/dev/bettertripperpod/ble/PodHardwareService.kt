@@ -56,6 +56,11 @@ internal enum class PodCompassStatus {
     INACTIVE, WAITING_FOR_LINK, WAITING_FOR_MAPS, WAITING_FOR_COURSE, COURSE_AVAILABLE, LOCATION_UNAVAILABLE,
 }
 
+internal data class PodCompassState(
+    val status: PodCompassStatus = PodCompassStatus.INACTIVE,
+    val failure: CompassFailure? = null,
+)
+
 /** Single foreground lifecycle for the bench and Maps link. Intents cannot carry BLE commands. */
 internal class PodHardwareService : PodService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -639,9 +644,8 @@ internal class PodHardwareService : PodService() {
         }
         fun pause(context: Context) = command(context, PAUSE)
         fun retryRememberedNow() = activeService?.transport?.retryRememberedNow()
-        private val compassUpdates = MutableStateFlow(PodCompassStatus.INACTIVE)
-        val compassStatus = compassUpdates.asStateFlow()
-        private var compassFailure: CompassFailure? = null
+        private val compassUpdates = MutableStateFlow(PodCompassState())
+        val compassState = compassUpdates.asStateFlow()
 
         fun startRideCompass(controls: ComponentActivity) {
             if (!controls.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
@@ -671,13 +675,14 @@ internal class PodHardwareService : PodService() {
         }
 
         fun recordCompassStatus(context: Context) {
-            RideDiagnostics.record(context, RideDiagnosticEvent.Compass(compassUpdates.value, compassFailure))
+            val current = compassUpdates.value
+            RideDiagnostics.record(context, RideDiagnosticEvent.Compass(current.status, current.failure))
         }
 
         private fun publishCompass(context: Context, status: PodCompassStatus, reason: CompassFailure? = null) {
-            if (compassUpdates.value == status && compassFailure == reason) return
-            compassFailure = reason
-            compassUpdates.value = status
+            val current = PodCompassState(status, reason)
+            if (compassUpdates.value == current) return
+            compassUpdates.value = current
             recordCompassStatus(context)
         }
         fun stopPresenceConnection(context: Context) = command(context, STOP_PRESENCE)

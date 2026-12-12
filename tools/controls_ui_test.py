@@ -21,7 +21,7 @@ from driving_test import APP, ROOT, DrivingFailure, Emulator, cleanup, find_adb,
 MAIN = f"{APP}/dev.bettertripperpod.MainActivity"
 GPS = "Bag / pocket (GPS)"
 MAGNETIC = "Mounted phone (magnetic)"
-COMPASS = "Show Compass when idle"
+COMPASS = "Show Compass when Maps is idle"
 CONSENT = "I’m parked, the phone is secured, and its top edge points forward."
 SENSORS = {"acceleration": "0:0:9.81", "gyroscope": "0:0:0", "magnetic-field": "0:35:-40"}
 # DebugRoutePlayback starts with Route preview (4s), then Attach to trip 1 (6s).

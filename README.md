@@ -52,7 +52,14 @@ The [automated emulator driving test](docs/maps-adapter.md#automated-emulator-te
 
 Use **Open Pod controls → Connect to Pod** for a remembered Pod, or **Use connected Pod for navigation** after bench setup.
 Then **Attach current Maps trip → Send Maps guidance to Pod** to enable approved turns with the selected Day/Night appearance.
+Inside patched Maps, r11 combines these into **Send current Maps trip to Pod**
+when the verified Pod is already connected. The [r10 report and r11 follow-up](docs/r10-stationary-ride-followup.md)
+records the departure-arrow fix and explains stationary versus moving Compass.
 Use **Ride diagnostics** to inspect connection events. [Parked device test instructions](docs/pod-transport.md#parked-device-test-build)
+
+The bench's **Start all 72 symbols** runs the [automatic symbol check](docs/automatic-symbol-check.md)
+in the selected appearance. It records Android write failures separately from
+symbols the rider marks missing or wrong, and saves a copyable report.
 
 ### GitHub Actions APKs
 

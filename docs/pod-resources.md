@@ -10,14 +10,14 @@ In the `10 11` navigation frame, byte `2` selects the large current maneuver and
 
 The application implements 32 typed maneuver candidates: the four baseline symbols, ten directional sharp/slight/keep/exit/U-turn symbols, and eighteen numbered roundabouts. The embedded app allows these typed maneuvers by default in both slots after normal selected-Pod setup and explicit guidance arming. It still requires a recognized or manually corrected Maps cue and a valid current-step distance. The standalone app retains its per-glyph verification requirement. Parked rendering observations remain separate by Pod and slot. Missing or withdrawn following data uses `FF` at byte `7`. Bytes `8..9` and the bottom line remain blank. See the [integration record](maps-full-integration.md) for build and test status.
 
-| Typed live group | Current-slot selectors | Input and physical gate |
+| Typed live group | Current-slot selectors | Input and physical evidence |
 | --- | --- | --- |
-| Destination, straight, left, right | `00`, `09`, `14`, `15` | Accepted semantic cue and per-glyph Pod confirmation |
+| Destination, straight, left, right | `00`, `09`, `14`, `15` | Accepted semantic cue; rider confirmed these four Day main samples in r10 |
 | Sharp left/right, slight left/right | `16`, `17`, `18`, `19` | Specific direction; a generic left/right correction does not imply these |
-| Keep left/right, exit left/right | `28`, `27`, `2E`, `2D` | Verified large-slot meaning, independent of reference small-arrow codes |
+| Keep left/right, exit left/right | `28`, `27`, `2E`, `2D` | Reference large-slot meanings differ from small-arrow codes; target rendering pending |
 | Clockwise/counterclockwise U-turn | `1A`, `3D` | Explicit direction; a generic U-turn is insufficient |
-| Clockwise roundabout exits 1–9 | `0B`–`13` | Explicit direction and exit, plus confirmation of that numbered glyph |
-| Counterclockwise roundabout exits 1–9 | `32`–`3A` | Explicit direction and exit, plus confirmation of that numbered glyph |
+| Clockwise roundabout exits 1–9 | `0B`–`13` | Explicit direction and exit; target numbered-glyph rendering pending |
+| Counterclockwise roundabout exits 1–9 | `32`–`3A` | Explicit direction and exit; target numbered-glyph rendering pending |
 
 The baseline codec profile remains restricted to four day-mode current symbols and rejects every non-null following maneuver. The active display profile permits the typed candidates and Day/Night. The transport still checks the selected peer, setup phase and session eligibility. Legacy `ExpandedNavigation` has no following field. Lane previews remain restricted to their explicit parked reference path.
 
@@ -58,7 +58,7 @@ The rows below describe the full `00`–`FF` selector space in the reviewed evid
 | `FF` | Blank | Use as the documented absent following-maneuver sentinel. Do not assume it clears the current screen |
 | `23`–`26`, `29`–`2A`, `3B`, `40`, `43`, `46`–`FE` | Unassigned in the reviewed evidence | Leave disabled. A byte used elsewhere in a packet has no implied meaning as a maneuver selector |
 
-The reference uses `28`/`27` for large keep-left/right and `2E`/`2D` for large exit-left/right. Both small arrows use `2B`/`2C` for those left/right cues. The pure [`PodFollowingManeuver`](../core/src/main/kotlin/dev/bettertripperpod/core/protocol/PodFollowingManeuver.kt) map applies these exceptions explicitly across the 32 typed candidates; it does not reuse the large-slot map blindly. Both references send `3D` for Waze's generic U-turn. That mapping does not establish the correct direction for a Google Maps U-turn. Numbered roundabouts use `base + exit` for exits 1–9. Require a supported direction family, a reliable exit number, and confirmation in the intended slot before enabling output. Missing data produces no numbered code. [Upstream codec](https://github.com/jnsdias/wazetripper/blob/7c4235d5c4de5a1a60aa74ea6ece0c06e9ffab07/src/com/waze/wazetripper/TripperProtocol.java) · [India fork roundabout defaults and tests](https://github.com/Fahrudeen/wazetripper-india/commit/0f07c323ee434e4c74e1fee374e1baa117783a0b)
+The reference uses `28`/`27` for large keep-left/right and `2E`/`2D` for large exit-left/right. Both small arrows use `2B`/`2C` for those left/right cues. The pure [`PodFollowingManeuver`](../core/src/main/kotlin/dev/bettertripperpod/core/protocol/PodFollowingManeuver.kt) map applies these exceptions explicitly across the 32 typed candidates; it does not reuse the large-slot map blindly. Both references send `3D` for Waze's generic U-turn. That mapping does not establish the correct direction for a Google Maps U-turn. Numbered roundabouts use `base + exit` for exits 1–9. Require a supported direction family and a reliable exit number; missing data produces no numbered code. Embedded defaults allow output after selected-Pod setup and explicit arming. Physical acceptance still requires observing the numbered glyph in each intended slot; standalone output retains its per-glyph confirmation gate. [Upstream codec](https://github.com/jnsdias/wazetripper/blob/7c4235d5c4de5a1a60aa74ea6ece0c06e9ffab07/src/com/waze/wazetripper/TripperProtocol.java) · [India fork roundabout defaults and tests](https://github.com/Fahrudeen/wazetripper-india/commit/0f07c323ee434e4c74e1fee374e1baa117783a0b)
 
 Small-slot evidence is stored separately from main-slot evidence for the same
 selected Pod. Version-1 and version-2 records migrate with no small-slot approvals.

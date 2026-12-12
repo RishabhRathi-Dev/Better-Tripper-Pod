@@ -70,10 +70,16 @@ internal object MapsAttachment {
 
     fun attach(context: Context): TargetMapsApproval.Review? = attachCurrent(context, expectedNextSource = null)
 
+    fun attachEmbeddedTrip(): Long? {
+        if (!isEmbedded) return null
+        val generation = EmbeddedMapsRuntime.source.attach(SystemClock.elapsedRealtime())
+        embeddedChanged()
+        return generation
+    }
+
     private fun attachCurrent(context: Context, expectedNextSource: String?): TargetMapsApproval.Review? {
         if (isEmbedded) {
-            EmbeddedMapsRuntime.source.attach(SystemClock.elapsedRealtime())
-            embeddedChanged()
+            attachEmbeddedTrip()
             return null
         }
         if (expectedNextSource == null) cancelNextTripWatch()

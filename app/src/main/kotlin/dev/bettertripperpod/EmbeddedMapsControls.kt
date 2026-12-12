@@ -34,9 +34,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.bettertripperpod.ble.PodBenchTransport
+import dev.bettertripperpod.ble.PodHardwareEvidence
+import dev.bettertripperpod.ble.PodHardwareService
 import dev.bettertripperpod.core.model.Guidance
 import dev.bettertripperpod.core.model.GuidanceUnavailableReason
 import dev.bettertripperpod.core.model.Maneuver
+import dev.bettertripperpod.maps.EmbeddedTripAction
 import dev.bettertripperpod.maps.EmbeddedTurnReview
 import dev.bettertripperpod.maps.MapsAttachment
 import dev.bettertripperpod.maps.MapsProbe
@@ -47,6 +51,10 @@ internal fun EmbeddedMapsTripControls(activity: Activity, showAction: Boolean) {
     val state by MapsAttachment.state.collectAsStateWithLifecycle()
     val following by MapsAttachment.following.collectAsStateWithLifecycle()
     val available by MapsAttachment.embeddedSourceAvailable.collectAsStateWithLifecycle()
+    val hardware by PodHardwareService.state.collectAsStateWithLifecycle()
+    val startAction = if (hardware.active && hardware.link?.phase == PodBenchTransport.Phase.READY &&
+        available && PodHardwareService.nearbyGranted(activity) && PodHardwareEvidence.verifiedPeer(activity) != null
+    ) EmbeddedTripAction.SEND_TO_POD else EmbeddedTripAction.PREVIEW
     var review by remember { mutableStateOf<EmbeddedTurnReview?>(null) }
     var changed by remember { mutableStateOf(false) }
     LifecycleResumeEffect(activity) {
@@ -68,7 +76,7 @@ internal fun EmbeddedMapsTripControls(activity: Activity, showAction: Boolean) {
                 changed = false
                 if (state.generation != null) MapsAttachment.stop()
                 else {
-                    MapsAttachment.attach(activity)
+                    startAction.start(MapsAttachment::attachEmbeddedTrip) { PodHardwareService.arm(it) }
                     if (MapsAttachment.state.value.unavailableReason == GuidanceUnavailableReason.PHONE_APPROVAL_REQUIRED) {
                         review = MapsAttachment.embeddedCurrentTurnForReview()
                     }
@@ -77,7 +85,11 @@ internal fun EmbeddedMapsTripControls(activity: Activity, showAction: Boolean) {
             modifier = Modifier.fillMaxWidth(),
             enabled = state.generation != null || available,
         ) {
-            Text(stringResource(if (state.generation != null) R.string.stop_mirroring else R.string.mirror_maps_trip))
+            Text(stringResource(when {
+                state.generation != null -> R.string.stop_mirroring
+                startAction == EmbeddedTripAction.SEND_TO_POD -> R.string.maps_embedded_send_trip
+                else -> R.string.mirror_maps_trip
+            }))
         }
         if (!available) Text(stringResource(R.string.maps_embedded_waiting))
         if (state.unavailableReason == GuidanceUnavailableReason.PHONE_APPROVAL_REQUIRED) {

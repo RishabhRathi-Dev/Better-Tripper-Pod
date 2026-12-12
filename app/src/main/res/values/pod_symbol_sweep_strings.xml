@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pod_sweep_title">Automatic symbol check</string>
+    <string name="pod_sweep_description">While parked, check all 32 main arrows, 32 following arrows and 8 Compass directions in one run. Each stays on for 3 seconds after its write completes, about 4 minutes total. Uses your current Pod appearance setting.</string>
+    <string name="pod_sweep_start">Start all 72 symbols</string>
+    <string name="pod_sweep_connection_needed">Connect your remembered Pod in this bench to start.</string>
+    <string name="pod_sweep_progress">Symbol %1$d of %2$d</string>
+    <string name="pod_sweep_slot_current">Main arrow</string>
+    <string name="pod_sweep_slot_following">Following arrow</string>
+    <string name="pod_sweep_slot_compass">Compass</string>
+    <string name="pod_sweep_appearance">Appearance: %1$s</string>
+    <string name="pod_sweep_check_current">Compare the large arrow on your Pod with this symbol.</string>
+    <string name="pod_sweep_check_following">Compare the small following arrow on your Pod with this symbol.</string>
+    <string name="pod_sweep_check_compass">Compare the direction shown on your Pod. This fixed test needs no GPS or calibration.</string>
+    <string name="pod_sweep_waiting_write">Waiting for the phone to complete the display write…</string>
+    <string name="pod_sweep_check_now">Check the Pod now. The next symbol advances automatically.</string>
+    <string name="pod_sweep_mark_missing">This symbol is missing or wrong</string>
+    <string name="pod_sweep_marked">Marked missing or wrong</string>
+    <string name="pod_sweep_stop">Stop symbol check</string>
+    <string name="pod_sweep_active_help">Keep this screen open and watch the Pod. Mark any missing or wrong symbol. Leaving this screen stops the check.</string>
+    <string name="pod_sweep_complete">Symbol check finished</string>
+    <string name="pod_sweep_stopped">Symbol check stopped</string>
+    <string name="pod_sweep_reason_user">You stopped this run.</string>
+    <string name="pod_sweep_reason_left">The bench screen was closed or left in the background.</string>
+    <string name="pod_sweep_reason_link">The Pod connection was lost.</string>
+    <string name="pod_sweep_reason_write">A display write failed. Reconnect the Pod before trying again.</string>
+    <string name="pod_sweep_reason_timeout">The check reached its time limit.</string>
+    <string name="pod_sweep_reason_changed">The Pod connection changed during the check.</string>
+    <string name="pod_sweep_reason_clock">The check stopped because its timer became unavailable.</string>
+    <string name="pod_sweep_write_failures">Automatic write failures: %1$d</string>
+    <string name="pod_sweep_interrupted">Interrupted writes: %1$d</string>
+    <string name="pod_sweep_visual_failures">Marked missing or wrong: %1$d</string>
+    <string name="pod_sweep_unreviewed">Phone write completed, visual result not reviewed: %1$d</string>
+    <string name="pod_sweep_not_sent">Not sent: %1$d</string>
+    <string name="pod_sweep_write_failure_item">Write failed · %1$s · %2$s</string>
+    <string name="pod_sweep_visual_failure_item">Missing or wrong · %1$s · %2$s</string>
+    <string name="pod_sweep_result_limit">A completed phone write does not confirm what the Pod displayed. Unmarked symbols remain visually unreviewed; this check does not approve them for navigation.</string>
+    <string name="pod_sweep_copy_report">Copy last symbol report</string>
+    <string name="pod_sweep_show_report">Show full report</string>
+    <string name="pod_sweep_hide_report">Hide full report</string>
+    <string name="pod_sweep_copied">Symbol report copied.</string>
+    <string name="pod_sweep_start_failed">The check could not start. Reconnect your remembered Pod in this bench.</string>
+</resources>

@@ -1,5 +1,10 @@
 # Registered Maps symbols, 12 December 2026
 
+For the current r11 candidate, see the [complete signal and evidence inventory](signal-readiness-r11.md).
+It distinguishes the 32 software meanings from physical rendering, records the
+departure alias and lists remaining unsupported shapes. The r9 validation below
+is retained as historical evidence.
+
 Pod remains inside the patched Maps app. The native publisher supplies the main
 and following maneuver atomically; moving to the standalone notification reader
 would lose the following maneuver because that reader has no such source field.

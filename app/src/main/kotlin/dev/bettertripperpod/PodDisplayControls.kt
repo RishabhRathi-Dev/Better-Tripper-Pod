@@ -32,6 +32,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.bettertripperpod.ble.PodDisplayPreferences
 import dev.bettertripperpod.ble.PodHardwareService
+import dev.bettertripperpod.ble.PodCompassState
 import dev.bettertripperpod.ble.PodCompassStatus
 import dev.bettertripperpod.core.display.PodAppearancePreference
 import dev.bettertripperpod.core.display.CompassMode
@@ -39,6 +40,7 @@ import dev.bettertripperpod.diagnostics.RideDiagnosticEvent
 import dev.bettertripperpod.diagnostics.RideDiagnostics
 import dev.bettertripperpod.maps.MapsProbe
 import dev.bettertripperpod.route.ForegroundCourse
+import dev.bettertripperpod.route.CompassFailure
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -51,7 +53,7 @@ internal fun PodDisplayControls(controls: ComponentActivity, ready: Boolean, map
     var compassMode by remember(preferences) { mutableStateOf(preferences.compassMode) }
     var locationAllowed by remember(course) { mutableStateOf(course.authorized()) }
     var notificationsAllowed by remember(context) { mutableStateOf(MapsProbe.hasGuidanceAccess(context)) }
-    val compassStatus by PodHardwareService.compassStatus.collectAsStateWithLifecycle()
+    val compassState by PodHardwareService.compassState.collectAsStateWithLifecycle()
     val embeddedAvailable by dev.bettertripperpod.maps.MapsAttachment.embeddedSourceAvailable.collectAsStateWithLifecycle()
     val guidanceAccess = if (dev.bettertripperpod.integration.PodEnvironment.isEmbedded()) embeddedAvailable else notificationsAllowed
     val locationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
@@ -156,21 +158,15 @@ internal fun PodDisplayControls(controls: ComponentActivity, ready: Boolean, map
             }
         } else if (!guidanceAccess) {
             Text(stringResource(if (dev.bettertripperpod.integration.PodEnvironment.isEmbedded()) R.string.maps_embedded_waiting else R.string.pod_live_display_compass_notification_help), style = MaterialTheme.typography.bodyMedium)
-        } else if (locationAllowed) {
+        } else {
             val status = when {
                 !ready -> R.string.pod_live_display_compass_waiting_link
                 mapsAttached -> R.string.pod_live_display_compass_waiting_maps
-                else -> when (compassStatus) {
-                    PodCompassStatus.INACTIVE -> R.string.pod_live_display_compass_inactive
-                    PodCompassStatus.WAITING_FOR_LINK -> R.string.pod_live_display_compass_waiting_link
-                    PodCompassStatus.WAITING_FOR_MAPS -> R.string.pod_live_display_compass_waiting_maps
-                    PodCompassStatus.WAITING_FOR_COURSE -> if (compassMode == CompassMode.FIXED_MOUNT) R.string.compass_mount_waiting else R.string.pod_live_display_compass_waiting_course
-                    PodCompassStatus.COURSE_AVAILABLE -> if (compassMode == CompassMode.FIXED_MOUNT) R.string.compass_mount_available else R.string.pod_live_display_compass_course_available
-                    PodCompassStatus.LOCATION_UNAVAILABLE -> if (compassMode == CompassMode.FIXED_MOUNT) R.string.compass_mount_unavailable else R.string.pod_live_display_compass_location_unavailable
-                }
+                !locationAllowed -> compassStatusMessage(compassState.copy(failure = course.authorizationFailure()), compassMode)
+                else -> compassStatusMessage(compassState, compassMode)
             }
             Text(stringResource(status), style = MaterialTheme.typography.bodyMedium)
-            if (compassStatus == PodCompassStatus.LOCATION_UNAVAILABLE && ready) {
+            if (compassState.status == PodCompassStatus.LOCATION_UNAVAILABLE && ready && locationAllowed) {
                 OutlinedButton(
                     onClick = { PodHardwareService.startRideCompass(controls) },
                     modifier = Modifier.fillMaxWidth(),
@@ -178,6 +174,39 @@ internal fun PodDisplayControls(controls: ComponentActivity, ready: Boolean, map
                     Text(stringResource(R.string.pod_live_display_compass_retry))
                 }
             }
+        }
+    }
+}
+
+/** Preserve the source's actual reason: waiting for a fix is different from a stopped bike or lost Maps state. */
+private fun compassStatusMessage(state: PodCompassState, mode: CompassMode): Int {
+    val mounted = mode == CompassMode.FIXED_MOUNT
+    return when (state.failure) {
+        CompassFailure.LOCATION_PERMISSION -> R.string.pod_live_display_grant_location
+        CompassFailure.LOCATION_DISABLED -> R.string.pod_live_display_compass_location_unavailable
+        CompassFailure.PROVIDER_UNAVAILABLE -> R.string.pod_live_display_compass_no_gps
+        CompassFailure.LOCATION_SERVICE_START_DENIED -> R.string.pod_live_display_compass_service_denied
+        CompassFailure.NOTIFICATION_ACCESS -> R.string.pod_live_display_compass_notification_help
+        CompassFailure.MAPS_ACTIVE -> R.string.pod_live_display_compass_waiting_maps
+        CompassFailure.MAPS_STATUS_UNAVAILABLE -> R.string.pod_live_display_compass_maps_unknown
+        CompassFailure.WAITING_FOR_FIX -> if (mounted) R.string.compass_mount_waiting else R.string.pod_live_display_compass_waiting_fix
+        CompassFailure.LOW_SPEED -> R.string.pod_live_display_compass_stopped
+        CompassFailure.MISSING_BEARING, CompassFailure.MISSING_SPEED -> R.string.pod_live_display_compass_no_course
+        CompassFailure.STALE_FIX -> if (mounted) R.string.compass_mount_waiting else R.string.pod_live_display_compass_stale
+        CompassFailure.MISSING_BEARING_ACCURACY, CompassFailure.INACCURATE_BEARING -> R.string.pod_live_display_compass_inaccurate
+        CompassFailure.INVALID_FIX -> if (mounted) R.string.compass_mount_waiting else R.string.pod_live_display_compass_inaccurate
+        CompassFailure.CALIBRATION_REQUIRED -> R.string.compass_mount_calibration_required
+        CompassFailure.MOUNT_CONFIRMATION_REQUIRED -> R.string.compass_mount_confirmation_required
+        CompassFailure.MOUNT_CHANGED -> R.string.compass_mount_changed
+        CompassFailure.ORIENTATION_UNAVAILABLE -> R.string.compass_mount_unavailable
+        CompassFailure.ORIENTATION_ACCURACY_UNKNOWN, CompassFailure.MAGNETIC_INTERFERENCE -> R.string.compass_mount_inaccurate
+        null -> when (state.status) {
+            PodCompassStatus.INACTIVE -> R.string.pod_live_display_compass_inactive
+            PodCompassStatus.WAITING_FOR_LINK -> R.string.pod_live_display_compass_waiting_link
+            PodCompassStatus.WAITING_FOR_MAPS -> R.string.pod_live_display_compass_waiting_maps
+            PodCompassStatus.WAITING_FOR_COURSE -> if (mounted) R.string.compass_mount_waiting else R.string.pod_live_display_compass_waiting_course
+            PodCompassStatus.COURSE_AVAILABLE -> if (mounted) R.string.compass_mount_available else R.string.pod_live_display_compass_course_available
+            PodCompassStatus.LOCATION_UNAVAILABLE -> if (mounted) R.string.compass_mount_unavailable else R.string.pod_live_display_compass_location_unavailable
         }
     }
 }

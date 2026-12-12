@@ -2,6 +2,7 @@
 <resources>
     <string name="maps_embedded_access_lost">Maps guidance became unavailable. Pod mirroring stopped.</string>
     <string name="maps_embedded_waiting">Waiting for Maps to report its navigation state.</string>
+    <string name="maps_embedded_send_trip">Send current Maps trip to Pod</string>
     <string name="maps_embedded_following">Following turn preview: %1$s</string>
     <string name="maps_embedded_following_unavailable">Following turn preview unavailable.</string>
     <string name="maps_embedded_defaults_title">Built-in Maps symbols (%1$d)</string>

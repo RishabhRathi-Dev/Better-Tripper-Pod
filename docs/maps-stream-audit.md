@@ -1,5 +1,11 @@
 # End-to-end guidance audit, 12 December 2026
 
+**Later r10 physical report:** the rider confirmed that r10's bench arrows
+rendered, but Maps guidance and stationary idle Compass did not. See the
+[first-cue and stationary Compass follow-up](r10-stationary-ride-followup.md)
+for the supplied timeline, diagnosis and subsequent changes. The audit below
+records the earlier validation state.
+
 The reported physical failure was **r7**, with only the Pod clock visible and no
 navigation arrow. The rider has **not tested r9 on the Pod**. This audit does not
 relabel r9 as a failed build or claim to have reproduced the physical fault.

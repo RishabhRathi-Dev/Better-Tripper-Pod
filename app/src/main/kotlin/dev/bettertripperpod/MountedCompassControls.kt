@@ -51,7 +51,7 @@ internal fun MountedCompassControls(
     var calibration by remember(preferences) { mutableStateOf(preferences.mountCalibration) }
     var confirmed by remember(course) { mutableStateOf(course.authorized()) }
     var calibrating by remember { mutableStateOf(false) }
-    val status by PodHardwareService.compassStatus.collectAsStateWithLifecycle()
+    val status by PodHardwareService.compassState.collectAsStateWithLifecycle()
     LifecycleResumeEffect(ready, status) {
         calibration = preferences.mountCalibration
         confirmed = course.authorized()

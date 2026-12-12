@@ -18,6 +18,10 @@
     <string name="compass_mount_waiting">Waiting for a fresh, accurate magnetic reading. Keep the phone mounted, away from magnets, with its top edge below 70° from horizontal. Missing or uncertain direction falls back to the clock.</string>
     <string name="compass_mount_available">Calibrated magnetic direction is available.</string>
     <string name="compass_mount_unavailable">Fixed-mount Compass is unavailable. Check calibration, sensor accuracy, and the mount confirmation.</string>
+    <string name="compass_mount_calibration_required">Mounted Compass needs calibration before it can show a direction, including while parked. Secure the phone facing forward and tap Calibrate mount.</string>
+    <string name="compass_mount_confirmation_required">Calibration is saved. Confirm that the phone is secured in the calibrated mount to start Compass for this connection.</string>
+    <string name="compass_mount_changed">The phone position changed. Check the mount, recalibrate if it moved, and confirm the secured phone again.</string>
+    <string name="compass_mount_inaccurate">Magnetic direction is uncertain. Check for magnets or metal near the phone and keep it still in the calibrated mount; Compass resumes when readings recover.</string>
     <string name="compass_mount_no_sensor">A usable magnetic heading source is unavailable. Close and reopen calibration to retry.</string>
     <string name="compass_mount_ready_to_calibrate">Stable readings collected. Save this forward-facing mount alignment.</string>
     <string name="compass_mount_invalid_calibration">Readings changed or expired. Confirm the mounting position again and keep the phone still.</string>

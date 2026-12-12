@@ -66,6 +66,11 @@ internal object EmbeddedMapsSymbolRecognizer {
         // Native rmn.f/g selects artwork from bnjf/bsyo/bsyp. Generic Maneuver
         // entries use side=3 as a wildcard; BaseTurnManeuver also requires subtype.
         for (type in listOf("2", "12")) for (side in sides) add(Maneuver.STRAIGHT, "ic_straight", type, side)
+        // The observed native departure cue is an upward arrow with a dashed
+        // stem (ic_depart), sharing ic_straight's arrowhead. Use the Pod's
+        // straight glyph for this exact neutral departure shape; it conveys no
+        // cardinal heading, and does not promote the following turn to current.
+        add(Maneuver.STRAIGHT, "ic_depart", "1", "3", listOf("0"))
         for (type in listOf("3", "5", "6")) {
             for (side in listOf("1", "2")) {
                 val left = side == "1"

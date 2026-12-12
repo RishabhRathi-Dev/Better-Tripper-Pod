@@ -823,7 +823,98 @@ public final class EmbeddedAcceptance extends Instrumentation {
             check(name + " recreated with saved state", bool(main(() -> restoredActivities.get(replacement))));
             check(name + " recreation resolves resources", main(() -> replacement.getString(appName)).equals("Better Tripper Pod"));
             if (name.equals("MapsSettingsActivity")) exerciseDefaultSymbolSettings();
+            if (name.equals("PodBenchActivity")) exerciseSymbolSweepControls(replacement);
             noHardware(name);
+        }
+    }
+
+    private void exerciseSymbolSweepControls(Activity bench) throws Exception {
+        noHardware("before visible symbol sweep controls");
+        check("bench shows automatic symbol check", waitText(resourceString("pod_sweep_title"), true));
+        String start = resourceString("pod_sweep_start");
+        check("bench shows the one-tap 72-symbol action", waitText(start, true));
+        check("symbol sweep start is disabled without a ready remembered Pod", waitButtonEnabled(start, false));
+        check("bench explains the symbol sweep connection requirement", waitText(resourceString("pod_sweep_connection_needed"), true));
+        check("opening the bench does not show a running symbol sweep", findText(resourceString("pod_sweep_stop")) == null);
+        check("idle symbol check does not keep the screen awake", !bool(main(() ->
+            bench.findViewById(android.R.id.content).getKeepScreenOn())));
+        // Read the actual debug/release Compose screen. Never click Start, seed
+        // hardware evidence, start a service or inject a synthetic BLE link.
+        SystemClock.sleep(600);
+        getUiAutomation().waitForIdle(100, 3_000);
+        android.graphics.Bitmap screenshot = getUiAutomation().takeScreenshot();
+        check("symbol sweep idle layout screenshot captured", screenshot != null);
+        File artifacts = target.getExternalFilesDir(null);
+        check("symbol sweep screenshot directory available", artifacts != null);
+        try (java.io.FileOutputStream output = new java.io.FileOutputStream(new File(artifacts, "pod-symbol-sweep-idle.png"))) {
+            check("symbol sweep idle layout screenshot saved", screenshot.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, output));
+        } finally {
+            screenshot.recycle();
+        }
+        noHardware("after visible symbol sweep controls");
+        if (!uiOnly) exerciseSyntheticSweepUi(bench);
+    }
+
+    /** Debug-only Compose presentation fixture; it never reaches the transport's sweep owner. */
+    private void exerciseSyntheticSweepUi(Activity bench) throws Exception {
+        Object benchSession = singleton("ble.PodBenchSession");
+        Field updatesField = benchSession.getClass().getDeclaredField("updates"); updatesField.setAccessible(true);
+        Object updates = updatesField.get(null);
+        Object original = main(() -> invoke(updates, "getValue"));
+        check("synthetic sweep UI: existing idle bench snapshot available", original != null);
+        Class<?> modelClass = payload.loadClass(PREFIX + "ble.PodSymbolSweep");
+        java.lang.reflect.Constructor<?> constructor = modelClass.getDeclaredConstructor(); constructor.setAccessible(true);
+        Object model = constructor.newInstance();
+        Object day = payload.loadClass(PREFIX + "core.protocol.PodAppearance").getField("DAY").get(null);
+        Object started = invoke(model, "start", day, 1_000L);
+        Object token = invoke(invoke(started, "getCurrent"), "getToken");
+        check("synthetic sweep UI: detached model accepts synthetic submission", bool(invoke(model, "onWriteSubmitted", token, 1_000L)));
+        check("synthetic sweep UI: detached model accepts synthetic completion", bool(invoke(model, "onWriteCompleted", token, 1_010L)));
+        Object preview = invoke(model, "getState");
+        String report = "SYNTHETIC UI PREVIEW — no Pod connected, no hardware commands\n" +
+            invoke(singleton("ble.PodSymbolSweepReport"), "text", preview, null);
+        // Preserve every real connection/evidence flag. Only the screen's sweep
+        // value and report are replaced; the transport owns no fixture model.
+        Object presentation = invoke(original, "copy",
+            invoke(original, "getPhase"), invoke(original, "getMessage"), invoke(original, "getCandidates"),
+            invoke(original, "getHasRememberedPod"), invoke(original, "getSampleActive"), invoke(original, "getReceiverWrites"),
+            invoke(original, "getSampleConfirmable"), invoke(original, "getReferenceSampleActive"), invoke(original, "getReferenceClockAvailable"),
+            invoke(original, "getMode"), invoke(original, "getCanUseActiveConnection"), invoke(original, "getClockSyncPending"),
+            invoke(original, "getFollowingSampleConfirmable"), preview, report);
+        try {
+            noHardware("before synthetic sweep UI preview");
+            main(() -> { invoke(updates, "setValue", presentation); return null; });
+            check("synthetic sweep UI: progress visible", waitText(String.format(java.util.Locale.ROOT,
+                resourceString("pod_sweep_progress"), 1, 72), true));
+            check("synthetic sweep UI: current slot visible", waitText(resourceString("pod_sweep_slot_current"), true));
+            check("synthetic sweep UI: straight sample visible", waitText(resourceString("guidance_straight"), true));
+            check("synthetic sweep UI: frozen appearance visible", waitText(String.format(java.util.Locale.ROOT,
+                resourceString("pod_sweep_appearance"), resourceString("pod_live_display_day")), true));
+            check("synthetic sweep UI: missing-or-wrong marker enabled", waitButtonEnabled(resourceString("pod_sweep_mark_missing"), true));
+            check("synthetic sweep UI: Stop action visible", waitText(resourceString("pod_sweep_stop"), true));
+            check("synthetic sweep UI: ordinary sample controls hidden", findText(resourceString("pod_bench_library_open")) == null &&
+                findText(resourceString("pod_bench_grant_nearby")) == null && findText(resourceString("pod_hardware_use_connected")) == null);
+            check("synthetic sweep UI: running presentation keeps screen awake", bool(main(() ->
+                bench.findViewById(android.R.id.content).getKeepScreenOn())));
+            SystemClock.sleep(600);
+            getUiAutomation().waitForIdle(100, 3_000);
+            android.graphics.Bitmap screenshot = getUiAutomation().takeScreenshot();
+            check("synthetic sweep UI: active layout screenshot captured", screenshot != null);
+            File artifacts = target.getExternalFilesDir(null);
+            check("synthetic sweep UI: screenshot directory available", artifacts != null);
+            try (java.io.FileOutputStream output = new java.io.FileOutputStream(new File(artifacts, "pod-symbol-sweep-synthetic-active.png"))) {
+                check("synthetic sweep UI: active layout screenshot saved", screenshot.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, output));
+            } finally {
+                screenshot.recycle();
+            }
+            noHardware("during synthetic sweep UI preview");
+        } finally {
+            main(() -> { invoke(updates, "setValue", original); return null; });
+            check("synthetic sweep UI: original snapshot restored", main(() -> invoke(updates, "getValue")) == original);
+            check("synthetic sweep UI: idle action restored", waitButtonEnabled(resourceString("pod_sweep_start"), false));
+            check("synthetic sweep UI: screen-awake request cleared", !bool(main(() ->
+                bench.findViewById(android.R.id.content).getKeepScreenOn())));
+            noHardware("after synthetic sweep UI restoration");
         }
     }
 

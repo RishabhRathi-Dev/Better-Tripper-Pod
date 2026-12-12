@@ -26,6 +26,15 @@ Power assertions cover real-link setup, active display refresh, immediate
 withdrawal/stop/disconnect release, scan/retry idle behavior, and the independent
 15-second timeout if the owner stops running.
 
+The automatic symbol sweep checks run all 72 production cases against the fake
+GATT stack, including exact main/following/Compass selectors, checksums, frozen
+appearance and first-callback dwell. They exercise slow refresh failures, stale
+callbacks/marks after restart, pause, connection handoff, disconnect/reconnect,
+missing/wrong-target callbacks and an earlier manual write failing before the
+sweep sends its first case. None of these tests records hardware approval or
+establishes that a physical glyph rendered. The report store's asynchronous I/O
+is replaced by a deterministic fake; checkpoint/restore behavior has JVM tests.
+
 The pre-fix audit reproduced a six-second CPU suspension causing 6,020 ms of
 display silence while the link was still `READY` and its cue was fresh. That
 demonstrates the handler-clock gap; it does not establish the cause of the

@@ -36,6 +36,9 @@ final class NativeGuidedFixtures {
         // mirror and enums; the test never authors a step JSON object.
         Object destination = step("30", "3", "0", 11, null);
         Object current = step("3", "2", "2", 10, destination);
+        Object departure = step("1", "3", "0", 10, destination);
+        verify("native departure gets forward Pod glyph", departure, false, false, false, false, false, true, 120, true, true);
+        verify("departure still rejects missing native distance", departure, true, false, false, false, false, true, -1, true, false);
         verify("ordinary turn with nullable drive metadata", current, true, false, false, false, false, true, 120, true, true);
         verify("on-route background rerouting keeps native banner", current, true, true, false, false, false, true, 120, true, true);
         verify("off-route flag alone keeps native banner", current, false, false, false, false, false, true, 120, true, true);
@@ -110,7 +113,8 @@ final class NativeGuidedFixtures {
         Object state = call(source, "getState"), guidance = call(state, "getGuidance"), following = call(source, "getFollowing");
         require((guidance != null) == usable, name + ": production consumer availability");
         if (usable) {
-            String expected = "30".equals(String.valueOf(get(current, "d"))) ? "DESTINATION" : "RIGHT";
+            String type = String.valueOf(get(current, "d"));
+            String expected = "30".equals(type) ? "DESTINATION" : "1".equals(type) ? "STRAIGHT" : "RIGHT";
             require(expected.equals(String.valueOf(call(guidance, "getManeuver"))), name + ": consumer direction");
             require((following != null) == (get(current, "R") != null), name + ": following independent and present when supplied");
             if (following != null) require("DESTINATION".equals(String.valueOf(call(following, "getManeuver"))), name + ": following nullable drive metadata accepted");

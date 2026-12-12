@@ -1,9 +1,12 @@
 package dev.bettertripperpod
 
 import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
+import android.os.Build
 import android.provider.Settings
 import android.view.View
 import android.widget.Toast
@@ -127,6 +130,7 @@ class PodBenchActivity : PodComponentActivity() {
         showConfirmation = false
         showSymbolLibrary = false
         showFollowingSymbols = false
+        findViewById<View>(android.R.id.content).keepScreenOn = false
         transport.onPause()
         super.onPause()
     }
@@ -142,7 +146,26 @@ class PodBenchActivity : PodComponentActivity() {
             showFollowingSymbols = false
         }
         if (!state.sampleActive) clearSelection()
+        findViewById<View>(android.R.id.content).keepScreenOn = state.symbolSweep?.active == true &&
+            lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
         benchState = state
+    }
+
+    private fun startSymbolSweep() {
+        if (transport.startSymbolSweep()) {
+            clearSelection()
+            showConfirmation = false
+            showSymbolLibrary = false
+            showFollowingSymbols = false
+        } else {
+            Toast.makeText(this, R.string.pod_sweep_start_failed, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun copySymbolSweepReport(report: String) {
+        val clipboard = getSystemService(ClipboardManager::class.java) ?: return
+        clipboard.setPrimaryClip(ClipData.newPlainText(getString(R.string.pod_sweep_title), report))
+        if (Build.VERSION.SDK_INT < 33) Toast.makeText(this, R.string.pod_sweep_copied, Toast.LENGTH_SHORT).show()
     }
 
     private fun openBluetoothSettings() {
@@ -200,7 +223,7 @@ class PodBenchActivity : PodComponentActivity() {
                         state.receiverWrites,
                     ))
                 }
-                if (state.sampleActive) {
+                if (state.sampleActive && state.symbolSweep?.active != true) {
                     val sample = selectedLibrarySymbol?.label ?: selectedBasicSample?.let { maneuverLabel(it) }
                     Text(
                         when {
@@ -217,6 +240,19 @@ class PodBenchActivity : PodComponentActivity() {
                 }
             }
         }
+        if (state.symbolSweep?.active == true || !mapsOwnsLink || state.symbolSweepReport != null) {
+            PodSymbolSweepControls(
+                sweep = state.symbolSweep,
+                report = state.symbolSweepReport,
+                canStart = state.phase == Phase.READY && state.mode == Mode.BENCH &&
+                    state.canUseActiveConnection && state.hasRememberedPod && hasNearbyAccess,
+                onStart = ::startSymbolSweep,
+                onStop = { transport.stopSymbolSweep() },
+                onMarkFailed = { transport.markSymbolSweepFailed(it) },
+                onCopyReport = ::copySymbolSweepReport,
+            )
+        }
+        if (state.symbolSweep?.active == true) return
         if (mapsOwnsLink) {
             if (state.canUseActiveConnection && hasNearbyAccess) {
                 Button(
