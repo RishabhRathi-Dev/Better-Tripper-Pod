@@ -43,6 +43,10 @@ Night mode, including re-theming their refreshes while preserving selected slots
 and explicit rider review. Named fixed reference frames stay fixed. Mounted
 Compass checks cover the first fresh confirmed bearing reaching GATT from native
 clock idle, navigation takeover, withdrawal and post-reconnect freshness.
+Independent rigid-mount vectors also cover a phone pitched 40 degrees, motorcycle
+banks through 60 degrees, road pitch and all four saved edge bases. The real
+transport must send the corrected heading and retain its existing bounded wake
+lease through those fresh samples, while explicit withdrawal still releases it.
 
 The automatic symbol sweep checks run all 54 production cases against the fake
 GATT stack, including exact main/following/Compass selectors, checksums, frozen

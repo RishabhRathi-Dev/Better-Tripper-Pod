@@ -178,7 +178,30 @@ public class TransportAudit {
     start();PodDisplayPreferences.appearance=PodAppearancePreference.NIGHT;t.setForegroundCompass(1L,null,()->false);Handler.awake(1000);check(display().isEmpty(),"known idle without a bearing retains native clock");t.setForegroundCompass(1L,mounted(SystemClock.elapsedRealtime(),false),()->true);Handler.awake(250);check(display().isEmpty(),"unconfirmed mounted bearing cannot draw Compass");t.setForegroundCompass(1L,mounted(SystemClock.elapsedRealtime(),true),()->true);Handler.awake(250);check(display().size()==1&&display().get(0).bytes()[2]==0x41&&display().get(0).bytes()[14]==0x70&&display().get(0).bytes()[6]==1,"first fresh confirmed mounted bearing reaches actual fake GATT from idle clock");check(PowerManager.anyHeld(),"eligible mounted Compass holds bounded display lease");cue(Maneuver.LEFT,150);Handler.awake(250);check(display().get(display().size()-1).bytes()[2]==0x14,"fresh navigation takes priority over idle mounted Compass");t.setForegroundCompass(1L,null,()->false);t.setMirrorGuidance(1L,null,null,null,null,()->true);int count=display().size();Handler.awake(500);check(display().size()==count,"withdrawn trip cannot revive an old mounted heading");MountedBearing oldBearing=mounted(SystemClock.elapsedRealtime(),true);t.setForegroundCompass(1L,oldBearing,()->true);Handler.awake(250);check(display().size()==count+1&&display().get(display().size()-1).bytes()[2]==0x41,"fresh idle heading after trip withdrawal restores Compass");BluetoothGatt oldLink=BluetoothDevice.latest;oldLink.remoteDrop();Handler.awake(4000);count=display().size();check(state.getPhase()==PodBenchTransport.Phase.READY&&BluetoothDevice.latest!=oldLink,"mounted Compass link recovers ready");t.setForegroundCompass(1L,oldBearing,()->true);Handler.awake(250);check(display().size()==count,"old-link bearing cannot draw after reconnect");t.setForegroundCompass(1L,mounted(SystemClock.elapsedRealtime(),true),()->true);Handler.awake(250);check(display().size()==count+1&&display().get(display().size()-1).bytes()[2]==0x41,"new post-ready mounted reading reaches Compass after reconnect");t.setForegroundCompass(1L,null,()->false);check(!PowerManager.anyHeld(),"idle Compass withdrawal releases display lease");stop();
     System.out.println("fresh mounted Compass idle-clock delivery, trip priority, withdrawal and recovery PASS");
   }
+  static MountOrientation rigidMountOrientation(double heading,double bikePitch,double bank,int basis,long at){
+    double h=Math.toRadians(heading),p=Math.toRadians(bikePitch),b=Math.toRadians(bank),mount=Math.toRadians(40.0);
+    double[] forward={Math.sin(h)*Math.cos(p),Math.cos(h)*Math.cos(p),Math.sin(p)};
+    double[] levelRight={Math.cos(h),-Math.sin(h),0.0},levelUp={-Math.sin(h)*Math.sin(p),-Math.cos(h)*Math.sin(p),Math.cos(p)};
+    double[] phoneRight=new double[3],phoneForward=new double[3],phoneUp=new double[3];
+    for(int i=0;i<3;i++){double up=levelRight[i]*Math.sin(b)+levelUp[i]*Math.cos(b);phoneRight[i]=levelRight[i]*Math.cos(b)-levelUp[i]*Math.sin(b);phoneForward[i]=forward[i]*Math.cos(mount)+up*Math.sin(mount);phoneUp[i]=up*Math.cos(mount)-forward[i]*Math.sin(mount);}
+    double[] matrix=new double[9];for(int i=0;i<3;i++){matrix[i*3]=switch(basis){case 0->phoneRight[i];case 1->phoneForward[i];case 2->-phoneRight[i];default->-phoneForward[i];};matrix[i*3+1]=switch(basis){case 0->phoneForward[i];case 1->-phoneRight[i];case 2->-phoneForward[i];default->phoneRight[i];};matrix[i*3+2]=phoneUp[i];}
+    return MountOrientation.Companion.fromRotationMatrix(matrix,basis,5.0,true,at,MagneticAccuracyEvidence.REPORTED_ANGLE);
+  }
+  static void ridingMountCompassChecks()throws Exception {
+    int[] headings={90,135,180,225,270,315,0,45},selectors={0x20,0x70,0x40,0x80,0x30,0x60,0x10,0x50};
+    for(int basis=0;basis<4;basis++){
+      start();BluetoothGatt original=BluetoothDevice.latest;long at=SystemClock.elapsedRealtime();MountOrientation parked=rigidMountOrientation(90.0,0.0,0.0,basis,at);MountCalibration saved=MountCalibration.Companion.capture(parked,90.0,at,basis);check(saved!=null,"pitched fixed mount stores its physical forward alignment");
+      for(double pitch:new double[]{-15.0,0.0,15.0})for(double bank:new double[]{-60.0,-45.0,0.0,45.0,60.0})for(int i=0;i<headings.length;i++){
+        at=SystemClock.elapsedRealtime();MountOrientation sample=rigidMountOrientation(headings[i],pitch,bank,basis,at);MountedBearing bearing=new MountedBearing(sample,saved,true);check(bearing.qualityAt(at)==BearingQuality.RELIABLE,"normal bank and road pitch remain reliable with saved mount");check(Math.abs(((bearing.getDegrees()-headings[i]+540.0)%360.0)-180.0)<0.00001,"corrected bearing follows bike forward through a banked pitched mount");
+        if(basis==0&&pitch==0.0&&bank==45.0&&i==0)check(Math.abs(sample.getAzimuthDegrees()-headings[i])>20.0,"fixture exposes false yaw from the raw pitched phone edge");
+        t.setForegroundCompass(1L,bearing,()->true);check(PowerManager.anyHeld(),"fresh leaned heading retains existing bounded display wake lease");Handler.sleep(250);List<BluetoothGatt.Tx> sent=display();byte[] frame=sent.get(sent.size()-1).bytes();check(frame[2]==0x41&&(frame[14]&255)==selectors[i],"actual GATT Compass selector follows corrected heading during turns");check(state.getPhase()==PodBenchTransport.Phase.READY&&BluetoothDevice.latest==original,"normal bank and sharp heading updates preserve physical link");
+      }
+      check(maxGap(display())<=2000,"banked Compass keeps display cadence while owner attempts to sleep");t.setForegroundCompass(1L,null,()->false);check(!PowerManager.anyHeld(),"explicit Compass withdrawal still releases wake lease");stop();
+    }
+    System.out.println("pitched fixed mount banks, road pitch and all saved axes keep corrected GATT headings and wake lease PASS");
+  }
   public static void main(String[] args)throws Exception {
+    ridingMountCompassChecks();
     automaticSampleChecks();
     mountedCompassDeliveryChecks();
     automaticAppearanceChecks();

@@ -19,15 +19,6 @@ internal object MountConfirmation {
     fun confirm(calibration: MountCalibration) { confirmed = calibration }
     fun revoke() { confirmed = null }
 
-    fun sampleFailure(calibration: MountCalibration, sample: MountOrientation): CompassFailure? = when {
-        !allows(calibration) -> CompassFailure.MOUNT_CONFIRMATION_REQUIRED
-        calibration.matchesMount(sample) -> null
-        calibration.substantiallyChanged(sample) -> {
-            revoke()
-            CompassFailure.MOUNT_CHANGED
-        }
-        else -> CompassFailure.MOUNT_TILTED
-    }
 }
 
 /** Magnetic heading only. Hardware/format fallback never enables GPS or a drifting game vector. */

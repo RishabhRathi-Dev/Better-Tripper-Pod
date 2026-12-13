@@ -7,9 +7,7 @@ import dev.bettertripperpod.core.protocol.PodAppearance
 import dev.bettertripperpod.core.protocol.PodCommand
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertNull
-import kotlin.test.assertTrue
 
 class MountedCompassTest {
     private fun sample(azimuth: Double = 350.0, at: Long = 1_000) =
@@ -20,7 +18,7 @@ class MountedCompassTest {
         val calibration = MountCalibration.capture(sample(), bikeMagneticHeading = 20.0, nowMillis = 1_000)!!
         assertEquals(30.0, calibration.offsetDegrees)
         val still = MountedBearing(sample(60.0), calibration, mountConfirmed = true)
-        assertEquals(90.0, still.degrees)
+        assertEquals(90.0, still.degrees, 1e-9)
         assertEquals(BearingQuality.RELIABLE, still.qualityAt(1_500))
         val policy = PodDisplayPolicy()
         assertEquals(
@@ -31,13 +29,14 @@ class MountedCompassTest {
     }
 
     @Test
-    fun unconfirmedMovedAndStaleMountsCannotProduceAHeading() {
+    fun freshAttitudeChangesRetainCalibrationWhileUnconfirmedStaleAndPoorSamplesAreRejected() {
         val initial = sample()
         val calibration = MountCalibration.capture(initial, 0.0, 1_000)!!
         val valid = MountedBearing(initial, calibration, true)
         assertEquals(BearingQuality.INVALID, valid.copy(mountConfirmed = false).qualityAt(1_000))
-        assertEquals(BearingQuality.INVALID, valid.copy(sample = initial.copy(pitchDegrees = -10.0)).qualityAt(1_000))
-        assertEquals(BearingQuality.INVALID, valid.copy(sample = initial.copy(rollDegrees = 30.0)).qualityAt(1_000))
+        assertEquals(BearingQuality.RELIABLE, valid.copy(sample = initial.copy(pitchDegrees = -10.0)).qualityAt(1_000))
+        assertEquals(BearingQuality.RELIABLE, valid.copy(sample = initial.copy(rollDegrees = 30.0)).qualityAt(1_000))
+        assertEquals(BearingQuality.RELIABLE, valid.copy(sample = initial.copy(rollDegrees = 110.0)).qualityAt(1_000))
         assertEquals(BearingQuality.STALE, valid.qualityAt(3_000))
         assertEquals(BearingQuality.STALE, valid.copy(sample = initial.copy(observedAtMillis = 1_001)).qualityAt(1_000))
         assertEquals(BearingQuality.INACCURATE, valid.copy(sample = initial.copy(sensorReliable = false)).qualityAt(1_000))
@@ -64,23 +63,39 @@ class MountedCompassTest {
         assertEquals(BearingQuality.RELIABLE, magnetic.qualityAt(1_500))
         assertNull(magnetic.accuracyDegrees)
         val calibration = MountCalibration.capture(magnetic, 20.0, 1_000)!!
-        assertEquals(20.0, MountedBearing(magnetic, calibration, true).degrees)
+        assertEquals(20.0, MountedBearing(magnetic, calibration, true).degrees, 1e-9)
         assertEquals(BearingQuality.INVALID, magnetic.copy(accuracyDegrees = 0.0).qualityAt(1_000))
         assertEquals(BearingQuality.INVALID, sample().copy(accuracyDegrees = null).qualityAt(1_000))
         assertEquals(BearingQuality.INACCURATE, magnetic.copy(sensorReliable = false).qualityAt(1_000))
         assertEquals(BearingQuality.INACCURATE, magnetic.copy(pitchDegrees = 71.0).qualityAt(1_000))
         assertEquals(BearingQuality.STALE, magnetic.qualityAt(3_000))
         assertEquals(BearingQuality.INVALID, MountedBearing(magnetic, calibration, false).qualityAt(1_000))
-        assertEquals(BearingQuality.INVALID,
+        assertEquals(BearingQuality.RELIABLE,
             MountedBearing(magnetic.copy(pitchDegrees = -10.0), calibration, true).qualityAt(1_000))
     }
 
     @Test
-    fun rollWraparoundIsAllowedButRemovingPhoneFromMountIsRejected() {
+    fun rollWraparoundDoesNotRevokeAValidSavedCalibration() {
         val initial = sample().copy(rollDegrees = 179.0)
         val calibration = MountCalibration.capture(initial, 0.0, 1_000)!!
-        assertTrue(calibration.matchesMount(initial.copy(rollDegrees = -179.0)))
-        assertFalse(calibration.matchesMount(initial.copy(rollDegrees = 0.0)))
+        assertEquals(BearingQuality.RELIABLE,
+            MountedBearing(initial.copy(rollDegrees = -179.0), calibration, true).qualityAt(1_000))
+        assertEquals(BearingQuality.RELIABLE,
+            MountedBearing(initial.copy(rollDegrees = 0.0), calibration, true).qualityAt(1_000))
+        assertEquals(initial.pitchDegrees, calibration.pitchDegrees)
+        assertEquals(initial.rollDegrees, calibration.rollDegrees)
+    }
+
+    @Test
+    fun verticalBikeForwardIsRejectedEvenWhenThePhoneEdgeRemainsUsable() {
+        val initial = sample().copy(pitchDegrees = -50.0)
+        val calibration = MountCalibration.capture(initial, initial.azimuthDegrees, 1_000)!!
+        val tilted = initial.copy(pitchDegrees = 30.0)
+        assertEquals(BearingQuality.RELIABLE, tilted.qualityAt(1_000))
+        val bearing = MountedBearing(tilted, calibration, true)
+        assertEquals(-80.0, bearing.bikeTiltDegrees, 1e-9)
+        assertEquals(BearingQuality.INACCURATE, bearing.qualityAt(1_000))
+        assertEquals(BearingQuality.RELIABLE, bearing.copy(sample = initial.copy(observedAtMillis = 1_500)).qualityAt(1_500))
     }
 
     @Test

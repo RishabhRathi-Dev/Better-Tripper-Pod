@@ -23,6 +23,7 @@ import dev.bettertripperpod.PodHardwareActivity
 import dev.bettertripperpod.R
 import dev.bettertripperpod.core.display.BearingQuality
 import dev.bettertripperpod.core.display.CompassBearing
+import dev.bettertripperpod.core.display.MountedBearing
 import dev.bettertripperpod.core.model.GuidanceUnavailableReason
 import dev.bettertripperpod.core.model.Maneuver
 import dev.bettertripperpod.maps.MapsAttachment
@@ -32,6 +33,7 @@ import dev.bettertripperpod.diagnostics.RideDiagnosticEvent
 import dev.bettertripperpod.diagnostics.RideDiagnostics
 import dev.bettertripperpod.diagnostics.PodOutputStatus
 import dev.bettertripperpod.diagnostics.CompassSetupAction
+import dev.bettertripperpod.diagnostics.CompassAttitudeDiagnostics
 import dev.bettertripperpod.route.CompassFailure
 import dev.bettertripperpod.route.ForegroundCourse
 import dev.bettertripperpod.route.MountConfirmation
@@ -73,6 +75,7 @@ internal class PodHardwareService : PodService() {
     private val foregroundCourse by lazy { ForegroundCourse(this) }
     private var compassEnabledForSession = false
     private val compassSampling = CompassSamplingState()
+    private val compassAttitude = CompassAttitudeDiagnostics()
     private var permissionWatch: Job? = null
     private var startedBy: String? = null
     private val running get() = startedBy != null
@@ -327,6 +330,16 @@ internal class PodHardwareService : PodService() {
             publishCompass(this, PodCompassStatus.WAITING_FOR_LINK)
             return
         }
+        val wasConfirmed = foregroundCourse.authorized()
+        val restored = restoreMountedCompassForConnection(
+            connectionReady = readyForCompass(),
+            connectionMode = updates.value.link?.mode,
+            compassMode = displayPreferences.compassMode,
+            idleCompassEnabled = displayPreferences.idleCompass,
+            hasCalibration = displayPreferences.mountCalibration != null,
+            confirm = foregroundCourse::confirmMount,
+        )
+        if (restored && !wasConfirmed) recordCompassSetup(this, CompassSetupAction.CALIBRATION_REUSED)
         compassPermissionFailure()?.let {
             publishCompass(this, PodCompassStatus.LOCATION_UNAVAILABLE, it)
             return
@@ -402,6 +415,9 @@ internal class PodHardwareService : PodService() {
             refreshRideCompass()
             return
         }
+        if (bearing is MountedBearing) {
+            compassAttitude.sample(bearing, SystemClock.elapsedRealtime())?.let { RideDiagnostics.record(this, it) }
+        }
         val failure = when (bearing?.qualityAt(SystemClock.elapsedRealtime())) {
             BearingQuality.RELIABLE -> null
             BearingQuality.STALE -> CompassFailure.STALE_FIX
@@ -428,6 +444,7 @@ internal class PodHardwareService : PodService() {
 
     private fun suspendCompassSampling() {
         if (!compassSampling.stop()) return
+        compassAttitude.reset()
         foregroundCourse.stop()
         transport.setForegroundCompass(connection, null) { false }
     }

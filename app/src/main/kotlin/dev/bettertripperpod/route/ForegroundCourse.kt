@@ -21,7 +21,7 @@ internal enum class CompassFailure {
     LOCATION_PERMISSION, LOCATION_DISABLED, PROVIDER_UNAVAILABLE, LOCATION_SERVICE_START_DENIED,
     NOTIFICATION_ACCESS, MAPS_ACTIVE, MAPS_STATUS_UNAVAILABLE, WAITING_FOR_FIX, STALE_FIX,
     MISSING_BEARING, MISSING_SPEED, MISSING_BEARING_ACCURACY, LOW_SPEED, INACCURATE_BEARING, INVALID_FIX,
-    CALIBRATION_REQUIRED, MOUNT_CONFIRMATION_REQUIRED, MOUNT_CHANGED, MOUNT_TILTED, ORIENTATION_UNAVAILABLE,
+    CALIBRATION_REQUIRED, MOUNT_CONFIRMATION_REQUIRED, ORIENTATION_UNAVAILABLE,
     ORIENTATION_ACCURACY_UNKNOWN, MAGNETIC_INTERFERENCE,
 }
 
@@ -84,12 +84,7 @@ internal class ForegroundCourse(context: Context, private val followCompassPrefe
                     onSample(null, CompassFailure.CALIBRATION_REQUIRED)
                 }
                 sample == null -> onSample(null, failure)
-                else -> {
-                    val mountFailure = MountConfirmation.sampleFailure(calibration, sample)
-                    if (mountFailure == CompassFailure.MOUNT_CHANGED || mountFailure == CompassFailure.MOUNT_CONFIRMATION_REQUIRED) stop()
-                    if (mountFailure == null) onSample(MountedBearing(sample, calibration, mountConfirmed = true), null)
-                    else onSample(null, mountFailure)
-                }
+                else -> onSample(MountedBearing(sample, calibration, mountConfirmed = true), null)
             }
         }
     }

@@ -78,7 +78,7 @@ class MountedCompassConfirmationTest {
             assertFalse(MountConfirmation.allows(calibration))
             retainMountedCompassForLink(PodBenchTransport.Phase.CONNECTING, PodBenchTransport.Mode.MIRROR)
             retainMountedCompassForLink(PodBenchTransport.Phase.READY, PodBenchTransport.Mode.MIRROR)
-            assertFalse("New session restored confirmation without a tap", MountConfirmation.allows(calibration))
+            assertFalse("New link restored confirmation without an eligible Compass start", MountConfirmation.allows(calibration))
         }
     }
 
@@ -98,7 +98,7 @@ class MountedCompassConfirmationTest {
         assertFalse(tap())
         assertEquals(0, grants)
         assertEquals(0, starts)
-        ready = true // A later ready connection still requires its own explicit confirmation.
+        ready = true // Readiness alone cannot start Compass or restore the saved alignment.
         assertFalse(MountConfirmation.allows(calibration))
         assertTrue(tap())
         assertEquals(1, starts)
@@ -142,5 +142,63 @@ class MountedCompassConfirmationTest {
         assertTrue(tap())
         assertTrue(MountConfirmation.allows(calibration))
         assertEquals(1, starts)
+    }
+
+    @Test
+    fun eligibleFixedMountStartReusesSavedCalibrationAfterAStoppedSession() {
+        MountConfirmation.confirm(calibration)
+        retainMountedCompassForLink(PodBenchTransport.Phase.IDLE, PodBenchTransport.Mode.MIRROR)
+        assertFalse(MountConfirmation.allows(calibration))
+        var confirmations = 0
+        fun restore(activeReady: Boolean) = restoreMountedCompassForConnection(
+            activeReady, PodBenchTransport.Mode.MIRROR, CompassMode.FIXED_MOUNT,
+            idleCompassEnabled = true, hasCalibration = true,
+        ) {
+            confirmations++
+            MountConfirmation.confirm(calibration)
+            true
+        }
+        assertFalse(restore(activeReady = false))
+        assertEquals(0, confirmations)
+        assertFalse(MountConfirmation.allows(calibration))
+        assertTrue(restore(activeReady = true))
+        assertEquals(1, confirmations)
+        assertTrue(MountConfirmation.allows(calibration))
+    }
+
+    @Test
+    fun automaticReuseRequiresEveryReadyMirrorFixedMountAndSavedAlignmentGate() {
+        var confirmations = 0
+        for (connectionReady in listOf(false, true)) {
+            for (connectionMode in listOf(null, PodBenchTransport.Mode.BENCH, PodBenchTransport.Mode.MIRROR)) {
+                for (compassMode in listOf(null, CompassMode.MOVING_GPS, CompassMode.FIXED_MOUNT)) {
+                    for (enabled in listOf(false, true)) {
+                        for (saved in listOf(false, true)) {
+                            val expected = connectionReady && connectionMode == PodBenchTransport.Mode.MIRROR &&
+                                compassMode == CompassMode.FIXED_MOUNT && enabled && saved
+                            val before = confirmations
+                            val restored = restoreMountedCompassForConnection(connectionReady, connectionMode, compassMode, enabled, saved) {
+                                confirmations++
+                                true
+                            }
+                            assertEquals(expected, restored)
+                            assertEquals(if (expected) 1 else 0, confirmations - before)
+                        }
+                    }
+                }
+            }
+        }
+        assertEquals(1, confirmations)
+    }
+
+    @Test
+    fun failedOrIneligibleRestoreDoesNotInventConfirmationOrRevokeAnExistingRide() {
+        assertFalse(restoreMountedCompassForConnection(true, PodBenchTransport.Mode.MIRROR, CompassMode.FIXED_MOUNT, true, true) { false })
+        assertFalse(MountConfirmation.allows(calibration))
+        MountConfirmation.confirm(calibration)
+        assertFalse(restoreMountedCompassForConnection(false, PodBenchTransport.Mode.MIRROR, CompassMode.FIXED_MOUNT, true, true) {
+            error("A disconnected link cannot restore alignment")
+        })
+        assertTrue(MountConfirmation.allows(calibration))
     }
 }

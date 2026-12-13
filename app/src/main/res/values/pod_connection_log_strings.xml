@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="pod_connection_log_title">Ride diagnostics</string>
-    <string name="pod_connection_log_description">Pod, Maps, Compass, and appearance events are redacted and stored on this phone. New events replace the oldest when the log is full. Save your report after a ride, then use Clear report above to start a fresh log. You can pause recording without deleting saved events.</string>
+    <string name="pod_connection_log_description">Pod, Maps, Compass, and appearance events are stored on this phone without location or magnetic heading. Mounted Compass includes tilt (positive uphill) and lean (positive right). New events replace the oldest when the log is full. Save your report after a ride, then use Clear report to start a fresh log. You can pause recording without deleting saved events.</string>
     <string name="pod_connection_log_recording">Record ride diagnostics</string>
     <string name="pod_connection_log_recording_on">Recording new events</string>
     <string name="pod_connection_log_recording_off">Recording paused. Saved events remain available.</string>

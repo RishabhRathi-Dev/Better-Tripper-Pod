@@ -25,7 +25,7 @@ data class MountOrientation(
         observedAtMillis !in 0..nowMillis || nowMillis - observedAtMillis >= MAX_AGE_MS -> BearingQuality.STALE
         azimuthDegrees !in 0.0..<360.0 || pitchDegrees !in -90.0..90.0 || rollDegrees !in -180.0..180.0 ||
             !validAccuracyEvidence() -> BearingQuality.INVALID
-        // Near vertical, the phone's y-axis has no stable horizontal heading.
+        // Near vertical, the saved forward edge has no stable Euler heading.
         abs(pitchDegrees) > 70.0 || !sensorReliable ||
             accuracyDegrees?.let { it > MAX_ACCURACY_DEGREES } == true -> BearingQuality.INACCURATE
         else -> BearingQuality.RELIABLE
@@ -78,24 +78,7 @@ data class MountCalibration(
         require(offsetDegrees in 0.0..<360.0 && pitchDegrees in -70.0..70.0 && rollDegrees in -180.0..180.0 && sensorQuarterTurns in 0..3)
     }
 
-    fun matchesMount(sample: MountOrientation): Boolean =
-        gravityDot(sample) >= cos(Math.toRadians(MAX_MOUNT_TILT_DEGREES)) - 1e-12
-
-    /** Ordinary lean only suspends output; a major orientation change revokes the assertion. */
-    fun substantiallyChanged(sample: MountOrientation): Boolean =
-        gravityDot(sample) < cos(Math.toRadians(MAX_SESSION_TILT_DEGREES))
-
-    private fun gravityDot(sample: MountOrientation): Double {
-        val pitch = Math.toRadians(pitchDegrees)
-        val currentPitch = Math.toRadians(sample.pitchDegrees)
-        val rollDifference = Math.toRadians(sample.rollDegrees - rollDegrees)
-        return cos(pitch) * cos(currentPitch) * cos(rollDifference) + sin(pitch) * sin(currentPitch)
-    }
-
     companion object {
-        private const val MAX_MOUNT_TILT_DEGREES = 15.0
-        private const val MAX_SESSION_TILT_DEGREES = 75.0
-
         fun basisForScreenEdge(displayQuarterTurns: Int, edgeQuarterTurns: Int): Int {
             require(displayQuarterTurns in 0..3 && edgeQuarterTurns in 0..3)
             return (displayQuarterTurns + edgeQuarterTurns) % 4
@@ -124,13 +107,72 @@ data class MountedBearing(
     val calibration: MountCalibration,
     val mountConfirmed: Boolean,
 ) : CompassBearing {
-    override val degrees: Double get() = normalized(sample.azimuthDegrees + calibration.offsetDegrees)
+    private val frame = calibratedFrame(sample, calibration)
+    override val degrees: Double get() = normalized(Math.toDegrees(atan2(frame.forward.east, frame.forward.north)))
     override val observedAtMillis: Long get() = sample.observedAtMillis
 
-    override fun qualityAt(nowMillis: Long): BearingQuality = when {
-        !mountConfirmed || !calibration.matchesMount(sample) -> BearingQuality.INVALID
-        else -> sample.qualityAt(nowMillis)
+    /** Vehicle inclination from horizontal; positive points uphill. */
+    val bikeTiltDegrees: Double get() = Math.toDegrees(asin(frame.forward.up.coerceIn(-1.0, 1.0)))
+
+    /** Vehicle bank relative to the saved upright calibration; positive leans right. */
+    val bikeLeanDegrees: Double get() = Math.toDegrees(atan2(-frame.right.up, frame.up.up))
+
+    override fun qualityAt(nowMillis: Long): BearingQuality {
+        if (!mountConfirmed) return BearingQuality.INVALID
+        val quality = sample.qualityAt(nowMillis)
+        if (quality != BearingQuality.RELIABLE) return quality
+        // A nearly vertical bike-forward vector also has no usable horizontal heading.
+        return if (frame.forward.east * frame.forward.east + frame.forward.north * frame.forward.north < MIN_HORIZONTAL_SQUARED - 1e-12) {
+            BearingQuality.INACCURATE
+        } else BearingQuality.RELIABLE
     }
+
+    private companion object {
+        val MIN_HORIZONTAL_SQUARED = cos(Math.toRadians(70.0)).let { it * it }
+    }
+}
+
+private data class WorldDirection(val east: Double, val north: Double, val up: Double)
+private data class CalibratedFrame(val forward: WorldDirection, val right: WorldDirection, val up: WorldDirection)
+
+/**
+ * Calibration fixes bike-forward in phone coordinates while the bike is upright. The live
+ * magnetic orientation rotates that same vector into the world on every sample. Comparing
+ * gravity with the parked attitude mistakes normal banking for a remount; adding only a yaw
+ * offset to the phone edge also introduces false yaw when a pitched mount banks.
+ */
+private fun calibratedFrame(sample: MountOrientation, calibration: MountCalibration): CalibratedFrame {
+    val savedPitch = Math.toRadians(calibration.pitchDegrees)
+    val savedRoll = Math.toRadians(calibration.rollDegrees)
+    val offset = Math.toRadians(calibration.offsetDegrees)
+    val cp0 = cos(savedPitch)
+    val sp0 = sin(savedPitch)
+    val cr0 = cos(savedRoll)
+    val sr0 = sin(savedRoll)
+    // Horizontal forward/right at calibration, expressed in the saved phone basis.
+    val cd = cos(offset)
+    val sd = sin(offset)
+
+    val azimuth = Math.toRadians(sample.azimuthDegrees)
+    val pitch = Math.toRadians(sample.pitchDegrees)
+    val roll = Math.toRadians(sample.rollDegrees)
+    val ca = cos(azimuth)
+    val sa = sin(azimuth)
+    val cp = cos(pitch)
+    val sp = sin(pitch)
+    val cr = cos(roll)
+    val sr = sin(roll)
+    // Android's remapped device-to-world matrix: Rz(-azimuth) Rx(-pitch) Ry(roll).
+    fun world(x: Double, y: Double, z: Double) = WorldDirection(
+        (ca * cr - sa * sp * sr) * x + sa * cp * y + (ca * sr + sa * sp * cr) * z,
+        (-sa * cr - ca * sp * sr) * x + ca * cp * y + (-sa * sr + ca * sp * cr) * z,
+        -cp * sr * x - sp * y + cp * cr * z,
+    )
+    return CalibratedFrame(
+        forward = world(-cd * sp0 * sr0 + sd * cr0, cd * cp0, cd * sp0 * cr0 + sd * sr0),
+        right = world(cd * cr0 + sd * sp0 * sr0, -sd * cp0, cd * sr0 - sd * sp0 * cr0),
+        up = world(-cp0 * sr0, -sp0, cp0 * cr0),
+    )
 }
 
 private fun normalized(degrees: Double): Double = ((degrees % 360.0) + 360.0) % 360.0

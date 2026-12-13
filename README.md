@@ -84,6 +84,10 @@ The [r18 follow-up](docs/r18-calibration-compass.md) adds an illustrated mount
 calibration guide, audits automatic appearance through ordinary display builders,
 and adds Compass setup diagnostics and bounded magnetic-source fallback.
 
+The [r19 follow-up](docs/r19-mounted-compass-lean.md) keeps the saved fixed-mount
+alignment through lean, turns and ride restarts, corrects heading for an inclined
+phone mount, and adds tilt/lean readings to ride diagnostics.
+
 The bench's **Start all 54 symbols** runs the [automatic symbol check](docs/automatic-symbol-check.md)
 in the automatic appearance resolved when it starts. It records Android write failures separately from
 symbols the rider marks missing or wrong, and saves a copyable report.

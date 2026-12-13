@@ -12,6 +12,7 @@ import dev.bettertripperpod.ble.PodTransportTimelineEntry
 import dev.bettertripperpod.ble.PodWriteCategory
 import dev.bettertripperpod.core.display.PodAppearancePreference
 import dev.bettertripperpod.core.display.CompassMode
+import dev.bettertripperpod.core.display.BearingQuality
 import dev.bettertripperpod.core.maps.MapsTripPhase
 import dev.bettertripperpod.core.model.Guidance
 import dev.bettertripperpod.core.model.GuidanceUnavailableReason
@@ -39,7 +40,7 @@ internal enum class FollowingPreviewStatus {
 }
 
 internal enum class CompassSetupAction {
-    START_REQUESTED, STOP_REQUESTED, CALIBRATION_SAVED, CALIBRATION_RESET, CONFIRMATION_ACCEPTED, CONFIRMATION_DENIED,
+    START_REQUESTED, STOP_REQUESTED, CALIBRATION_SAVED, CALIBRATION_REUSED, CALIBRATION_RESET, CONFIRMATION_ACCEPTED, CONFIRMATION_DENIED,
 }
 
 /** Only fixed drawable tokens and bounded maneuver metadata can enter the local ride log. */
@@ -140,6 +141,10 @@ internal sealed interface RideDiagnosticEvent {
         val action: CompassSetupAction, val mode: CompassMode, val enabled: Boolean,
         val calibrated: Boolean, val confirmed: Boolean,
     ) : RideDiagnosticEvent
+    /** Whole-degree bike attitude requested for ride troubleshooting; no heading or location. */
+    data class CompassAttitude(val tiltDegrees: Int, val leanDegrees: Int, val quality: BearingQuality) : RideDiagnosticEvent {
+        init { require(tiltDegrees in -90..90 && leanDegrees in -180..180) }
+    }
     data class Output(val status: PodOutputStatus, val maneuver: Maneuver? = null) : RideDiagnosticEvent
     data class Appearance(val preference: PodAppearancePreference) : RideDiagnosticEvent
     data class DisplaySubmitted(val category: PodWriteCategory, val appearance: PodAppearance, val arrows: PodArrowDiagnostic) : RideDiagnosticEvent
@@ -173,6 +178,7 @@ internal sealed interface RideDiagnosticEvent {
         is Compass -> "Compass · ${status.label()}" + (reason?.let { " · ${it.label()}" } ?: "")
         is CompassSetup -> "Compass setup · ${action.label()} · mode=${mode.label()} · enabled=$enabled " +
             "· calibrated=$calibrated · confirmed=$confirmed"
+        is CompassAttitude -> "Compass attitude · tilt=$tiltDegrees° · lean=$leanDegrees° · ${quality.name.lowercase()}"
         is Output -> "Pod guidance · ${status.label()}" + (maneuver?.let { " · ${it.label()}" } ?: "")
         is Appearance -> "Pod appearance preference · ${preference.label()}"
         is DisplaySubmitted -> "Submitted ${category.label} write · ${appearance.label()} · ${arrows.describe()}"

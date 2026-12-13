@@ -12,6 +12,17 @@ internal fun retainMountedCompassForLink(phase: PodBenchTransport.Phase, mode: P
     }
 }
 
+/** Starting an eligible fixed-mount ride reuses its saved alignment; Stop never calls this path. */
+internal fun restoreMountedCompassForConnection(
+    connectionReady: Boolean,
+    connectionMode: PodBenchTransport.Mode?,
+    compassMode: CompassMode?,
+    idleCompassEnabled: Boolean,
+    hasCalibration: Boolean,
+    confirm: () -> Boolean,
+): Boolean = connectionReady && connectionMode == PodBenchTransport.Mode.MIRROR &&
+    compassMode == CompassMode.FIXED_MOUNT && idleCompassEnabled && hasCalibration && confirm()
+
 /** Evaluate the live service state at the tap, never the readiness captured while rendering the UI. */
 internal fun confirmMountedCompassForConnection(
     controlsResumed: Boolean,

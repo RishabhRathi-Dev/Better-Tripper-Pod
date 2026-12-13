@@ -56,61 +56,49 @@ internal fun MountedCompassControls(
     preferences: PodDisplayPreferences,
     course: ForegroundCourse,
     ready: Boolean,
+    calibrating: Boolean,
+    calibrationActiveChanged: (Boolean) -> Unit,
     authorizationChanged: () -> Unit,
 ) {
     var calibration by remember(preferences) { mutableStateOf(preferences.mountCalibration) }
-    var confirmed by remember(course) { mutableStateOf(course.authorized()) }
-    var calibrating by remember { mutableStateOf(false) }
     val status by PodHardwareService.compassState.collectAsStateWithLifecycle()
     LifecycleResumeEffect(ready, status) {
         calibration = preferences.mountCalibration
-        confirmed = course.authorized()
         authorizationChanged()
         onPauseOrDispose {}
     }
     Text(stringResource(R.string.compass_mount_description), style = MaterialTheme.typography.bodyMedium)
     Text(stringResource(R.string.compass_mount_carry_warning), style = MaterialTheme.typography.bodyMedium)
-    Text(stringResource(R.string.compass_mount_landscape_update), style = MaterialTheme.typography.bodyMedium)
     OutlinedButton(
         onClick = {
+            calibrationActiveChanged(true)
             PodHardwareService.stopRideCompass(controls)
-            confirmed = false
             authorizationChanged()
-            calibrating = true
         },
         modifier = Modifier.fillMaxWidth(),
     ) { Text(stringResource(if (calibration == null) R.string.compass_mount_calibrate else R.string.compass_mount_recalibrate)) }
     if (calibration != null) {
-        OutlinedButton(
-            onClick = {
-                confirmed = PodHardwareService.confirmMountedCompass(controls)
-                authorizationChanged()
-            },
-            enabled = ready && !confirmed,
-            modifier = Modifier.fillMaxWidth(),
-        ) { Text(stringResource(if (confirmed) R.string.compass_mount_confirmed else R.string.compass_mount_confirm)) }
+        Text(stringResource(R.string.compass_mount_saved), style = MaterialTheme.typography.bodyMedium)
         TextButton(onClick = {
             PodHardwareService.stopRideCompass(controls)
             preferences.mountCalibration = null
             PodHardwareService.recordCompassSetup(controls, CompassSetupAction.CALIBRATION_RESET)
             course.revokeMountConfirmation()
             calibration = null
-            confirmed = false
             authorizationChanged()
         }) { Text(stringResource(R.string.compass_mount_reset)) }
     }
     if (calibrating) MountCalibrationDialog(
         controls,
         useCompassOnSave = ready && preferences.idleCompass,
-        onDismiss = { calibrating = false },
+        onDismiss = { calibrationActiveChanged(false) },
     ) { saved, startCompass ->
         preferences.mountCalibration = saved
         PodHardwareService.recordCompassSetup(controls, CompassSetupAction.CALIBRATION_SAVED)
         calibration = saved
-        calibrating = false
-        // Saving stable readings already follows the rider's explicit secured-mount assertion.
-        // The service rechecks the live link and source choice before granting this connection.
-        confirmed = startCompass && PodHardwareService.confirmMountedCompass(controls)
+        calibrationActiveChanged(false)
+        // Keep the alignment across rides; the service checks the live link and source choice.
+        if (startCompass) PodHardwareService.confirmMountedCompass(controls)
         authorizationChanged()
     }
 }

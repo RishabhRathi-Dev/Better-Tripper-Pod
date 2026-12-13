@@ -47,6 +47,7 @@ internal fun PodDisplayControls(controls: ComponentActivity, ready: Boolean, map
     val course = remember(context) { ForegroundCourse(context) }
     var compass by remember(preferences) { mutableStateOf(preferences.idleCompass) }
     var compassMode by remember(preferences) { mutableStateOf(preferences.compassMode) }
+    var calibratingMount by remember { mutableStateOf(false) }
     var locationAllowed by remember(course) { mutableStateOf(course.authorized()) }
     var notificationsAllowed by remember(context) { mutableStateOf(MapsProbe.hasGuidanceAccess(context)) }
     val compassState by PodHardwareService.compassState.collectAsStateWithLifecycle()
@@ -55,14 +56,14 @@ internal fun PodDisplayControls(controls: ComponentActivity, ready: Boolean, map
     val locationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         locationAllowed = course.authorized()
     }
-    LifecycleResumeEffect(context, ready, compass, compassMode, locationAllowed, guidanceAccess) {
+    LifecycleResumeEffect(context, ready, compass, compassMode, locationAllowed, guidanceAccess, calibratingMount) {
         // Another controls instance may have changed these while this screen was hidden.
         // Refresh the displayed choice before deciding whether to request its live source.
         compass = preferences.idleCompass
         compassMode = preferences.compassMode
         locationAllowed = course.authorized()
         notificationsAllowed = MapsProbe.hasGuidanceAccess(context)
-        if (compass) PodHardwareService.startRideCompass(controls)
+        if (compass && !calibratingMount) PodHardwareService.startRideCompass(controls)
         onPauseOrDispose {}
     }
 
@@ -84,7 +85,10 @@ internal fun PodDisplayControls(controls: ComponentActivity, ready: Boolean, map
             onValueChange = {
                 preferences.idleCompass = it
                 compass = it
-                if (!it) PodHardwareService.stopRideCompass(context)
+                if (!it) {
+                    calibratingMount = false
+                    PodHardwareService.stopRideCompass(context)
+                }
             },
         ),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -102,6 +106,7 @@ internal fun PodDisplayControls(controls: ComponentActivity, ready: Boolean, map
                     enabled = mode != CompassMode.FIXED_MOUNT || preferences.hasMagneticCompass,
                     onClick = {
                         if (mode != compassMode) {
+                            calibratingMount = false
                             PodHardwareService.stopRideCompass(context)
                         }
                         // Tapping the default also records an explicit source choice.
@@ -114,7 +119,9 @@ internal fun PodDisplayControls(controls: ComponentActivity, ready: Boolean, map
             }
         }
         if (compassMode == CompassMode.FIXED_MOUNT) {
-            MountedCompassControls(controls, preferences, course, ready) { locationAllowed = course.authorized() }
+            MountedCompassControls(controls, preferences, course, ready, calibratingMount,
+                calibrationActiveChanged = { calibratingMount = it },
+                authorizationChanged = { locationAllowed = course.authorized() })
         } else {
             Text(stringResource(R.string.pod_live_display_compass_description), style = MaterialTheme.typography.bodyMedium)
         }
@@ -171,8 +178,6 @@ private fun compassStatusMessage(state: PodCompassState, mode: CompassMode): Int
         CompassFailure.INVALID_FIX -> if (mounted) R.string.compass_mount_waiting else R.string.pod_live_display_compass_inaccurate
         CompassFailure.CALIBRATION_REQUIRED -> R.string.compass_mount_calibration_required
         CompassFailure.MOUNT_CONFIRMATION_REQUIRED -> R.string.compass_mount_confirmation_required
-        CompassFailure.MOUNT_CHANGED -> R.string.compass_mount_changed
-        CompassFailure.MOUNT_TILTED -> R.string.compass_mount_tilted
         CompassFailure.ORIENTATION_UNAVAILABLE -> R.string.compass_mount_unavailable
         CompassFailure.ORIENTATION_ACCURACY_UNKNOWN, CompassFailure.MAGNETIC_INTERFERENCE -> R.string.compass_mount_inaccurate
         null -> when (state.status) {

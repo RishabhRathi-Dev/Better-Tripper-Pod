@@ -13,7 +13,7 @@
     <string name="pod_live_display_parked_showing_day">Showing the Day reference sample</string>
     <string name="pod_live_display_parked_showing_night">Showing the Night reference sample</string>
     <string name="pod_live_display_show_compass">Show Compass when Maps is idle</string>
-    <string name="pod_live_display_compass_description">Idle means Maps is not navigating. GPS Compass shows direction of travel and needs movement; it cannot show a direction while parked. For a stationary compass, select Mounted phone (magnetic), calibrate, and confirm the secured mount. GPS works in a bag or pocket with precise Location, and can continue while locked after starting here with the Pod ready.</string>
+    <string name="pod_live_display_compass_description">Idle means Maps is not navigating. GPS Compass shows direction of travel and needs movement; it cannot show a direction while parked. For a stationary compass, select Mounted phone (magnetic) and calibrate the secured mount once. GPS works in a bag or pocket with precise Location, and can continue while locked after starting here with the Pod ready.</string>
     <string name="pod_live_display_grant_location">Allow precise location for Compass</string>
     <string name="pod_live_display_compass_notification_help">Grant Notification access above so the app can check that Maps is idle.</string>
     <string name="pod_live_display_compass_inactive">Open these controls with the Pod ready to start Compass.</string>
@@ -21,7 +21,7 @@
     <string name="pod_live_display_compass_waiting_maps">Compass is paused until Maps is idle.</string>
     <string name="pod_live_display_compass_waiting_course">Compass is waiting for accurate GPS direction while moving.</string>
     <string name="pod_live_display_compass_waiting_fix">Waiting for a GPS fix with direction of travel. GPS Compass needs movement; for direction while parked, select Mounted phone (magnetic) and complete its calibration.</string>
-    <string name="pod_live_display_compass_stopped">GPS Compass is paused while stopped or moving too slowly. For direction while parked, select Mounted phone (magnetic), calibrate, and confirm the mount.</string>
+    <string name="pod_live_display_compass_stopped">GPS Compass is paused while stopped or moving too slowly. For direction while parked, select Mounted phone (magnetic) and calibrate the mount once.</string>
     <string name="pod_live_display_compass_no_course">GPS has not provided direction of travel yet. It needs movement; use calibrated Mounted phone (magnetic) for direction while parked.</string>
     <string name="pod_live_display_compass_stale">GPS direction has expired. Compass resumes when a fresh, accurate reading arrives while moving.</string>
     <string name="pod_live_display_compass_inaccurate">GPS direction is not accurate enough yet. Compass resumes when GPS supplies a reliable direction of travel.</string>
