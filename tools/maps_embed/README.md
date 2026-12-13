@@ -169,6 +169,21 @@ for two-caller enqueue ordering, unchanged observation age, exact runnable
 identity and enqueue rejection/exception behavior. It uses a local JDK when
 available, otherwise `JAVA_HOME` or `PATH`, and needs no proprietary APK or SDK.
 
+## Install on a phone
+
+Connect the phone with USB debugging enabled and run this from the repository
+root with Python 3.11 or newer. Pass the signed APK produced by the assembler.
+
+```powershell
+python tools/maps_embed/install_on_phone.py .tooling/maps-rootless/output/maps-integrated-release-identity-r19-arm64.apk
+```
+
+The script transfers the APK without ADB compression, verifies its SHA-256
+on the device, installs it in place to preserve app data, verifies the installed
+APK, and removes the temporary copy. Use `--serial` with a serial from
+`adb devices -l` to choose a device, `--adb` to specify the ADB executable, or
+`--sha256` to pin an audited APK hash.
+
 ## Cross-loader API
 
 The host API is `dev.bettertripperpod.host.PodHost.wrap(Context)` for payload
