@@ -15,6 +15,8 @@ android {
 
     lint {
         warningsAsErrors = true
+        lintConfig = rootProject.file("lint.xml")
+        textReport = true
     }
 
     defaultConfig {

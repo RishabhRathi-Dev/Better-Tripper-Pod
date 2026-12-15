@@ -55,6 +55,10 @@ those commands. CI builds are validation only; no APK artifacts are published.
 The `:embedded` build compiles this project's payload; it does not supply Google
 Maps or build a patched Maps host.
 
+Lint keeps SDK, toolchain, and dependency update notices informational under the
+shared [lint policy](lint.xml). Review those notices when planning upgrades;
+all other warnings remain errors. Full lint reports are printed in CI logs.
+
 For transport or compass changes, see the focused
 [production host checks](tools/tests/README.md). For device validation, follow
 the [phone and Pod checklist](docs/phone-pod-checklist.md). Keep unit-test,

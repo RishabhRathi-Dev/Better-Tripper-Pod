@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<lint>
+    <!--
+        SDK, toolchain and dependency versions are deliberately pinned and upgraded
+        with compatibility testing. Keep update notices visible without making CI
+        depend on the runner's installed SDKs or live repository release metadata.
+        All other warnings remain errors, including compatibility and security checks.
+    -->
+    <issue id="OldTargetApi" severity="informational" />
+    <issue id="AndroidGradlePluginVersion" severity="informational" />
+    <issue id="GradleDependency" severity="informational" />
+    <issue id="NewerVersionAvailable" severity="informational" />
+</lint>

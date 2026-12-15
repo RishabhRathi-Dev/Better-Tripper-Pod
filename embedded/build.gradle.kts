@@ -11,7 +11,11 @@ android {
     compileSdk = 36
     buildToolsVersion = "35.0.0"
     buildFeatures { compose = true }
-    lint { warningsAsErrors = true }
+    lint {
+        warningsAsErrors = true
+        lintConfig = rootProject.file("lint.xml")
+        textReport = true
+    }
     defaultConfig {
         applicationId = "dev.bettertripperpod.payload"
         minSdk = 31
