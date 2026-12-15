@@ -1,11 +1,39 @@
+# Local build tools and IDE state
 .gradle/
 .kotlin/
 .idea/
 .tooling/
-__pycache__/
 **/build/
 local.properties
 *.iml
+
+# Python caches and local environments
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# Local configuration and signing material
+.env
+.env.*
+!.env.example
+keystore.properties
+key.properties
 *.jks
 *.keystore
 *.p12
+*.pfx
+*.key
+
+# Built apps and extracted third-party payloads belong outside source control
+*.apk
+*.aab
+*.apks
+*.xapk
+*.dex
+*.so
+
+# Operating-system metadata
+.DS_Store
+Thumbs.db

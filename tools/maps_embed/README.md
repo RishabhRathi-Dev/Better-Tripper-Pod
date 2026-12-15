@@ -1,5 +1,11 @@
 # Same-APK Maps and Pod assembly
 
+This is experimental tooling for local research. The project is source only:
+no standalone or integrated APKs are distributed, and there is no Play Store
+publication. Supply only third-party inputs you are entitled to use; this guide
+does not grant permission to modify or redistribute Google Maps. Read the
+[ownership and third-party rights notice](../../docs/legal-and-attribution.md).
+
 This assembler packages the existing Kotlin Pod application inside the pinned
 official-Play-services Maps clone. It performs no emulator, phone or Pod actions.
 The user-facing Pod entry is a button in Maps; the payload is never installed as

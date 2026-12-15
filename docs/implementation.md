@@ -57,7 +57,7 @@ Both variants include **Pod controls**, **Tests and diagnostics**, the Maps prob
 - Mock route replay is an explicit diagnostic flow using the user-selected mock-location application and a dedicated foreground service. Normal navigation and Compass do not enable mock location.
 - Stop clears guidance, pending display work, timers, recovery, Compass authorization, and the foreground service. Process death starts disarmed. Maps navigation/audio remain under Maps control.
 
-The manifest has no Internet, microphone, accessibility, or broad package-query integration. CI checks feature parity, intended permissions, exported components, and replay assets in both APKs. Backup excludes Pod identity/authorization; signed release distribution remains a separate packaging step.
+The manifest has no Internet, microphone, accessibility, or broad package-query integration. CI checks feature parity, intended permissions, exported components, and replay assets in both APKs. Backup excludes Pod identity/authorization; release signing is a local development step. The project does not distribute application binaries or publish to the Google Play Store.
 
 ## Contracts to implement first
 
