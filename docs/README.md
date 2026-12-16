@@ -5,14 +5,17 @@ Start with the [project overview](../README.md) for scope and local builds, the
 [ownership notice](legal-and-attribution.md) for third-party rights. This is a
 source-only hobby project; local APK references are not distributed downloads.
 
+Install the single **Better Tripper Pod** APK for your device. It opens Maps.
+Tap **Pod** to connect your display and enable guidance for a trip. Back returns
+to the map. The controls receive turns from Maps in the same process, so you
+can leave Android's Notification access setting off.
+
 ## Setup and architecture
 
 | Guide | Contents |
 | --- | --- |
 | [Phone and Pod checklist](phone-pod-checklist.md) | Parked setup and target-device validation |
-| [Engineering reference](engineering-reference.md) | Detailed overview, protocol frames, validation matrix, and preserved development notes |
 | [Implementation](implementation.md) | Android modules, UI, permissions, and lifecycle |
-| [Logic walkthrough](logic-walkthrough.md) | State transitions, failure handling, and regression coverage |
 | [Feature roadmap](feature-roadmap.md) | Feature scope and acceptance criteria |
 | [Security and hardware safety](security-and-pod-safety.md) | Trust boundaries, write restrictions, and data handling |
 
@@ -23,11 +26,11 @@ source-only hobby project; local APK references are not distributed downloads.
 | [Pod transport](pod-transport.md) | BLE setup, pairing, pacing, and recovery |
 | [Pod resources](pod-resources.md) | Display selectors and evidence limits |
 | [Automatic symbol check](automatic-symbol-check.md) | Parked rendering checks and reports |
-| [Maps adapter](maps-adapter.md) | Standalone notification source, simulation, audio, and offline checks |
+| [Native Maps guidance](../tools/maps_embed/NATIVE_GUIDANCE_SEMANTICS.md) | Current and following maneuvers, distances and unavailable data |
 | [Upstream comparison](upstream-comparison.md) | Reference revisions, credits, and implementation decisions |
 | [Host checks](../tools/tests/README.md) | Focused transport and compass verification |
 
-## Experimental Maps integration
+## Building Maps with Pod controls
 
 These guides describe version-specific local research. Some steps require local
 third-party inputs that a fresh clone does not contain. Read the
@@ -48,6 +51,8 @@ successful checks describe that particular revision and environment; they do
 not establish current compatibility across devices.
 
 - [Patched Maps decision and handoff](patched-maps-handoff.md)
+- [Engineering reference](engineering-reference.md) and [logic walkthrough](logic-walkthrough.md) from earlier builds
+- [Former notification adapter](maps-adapter.md), including its emulator measurements
 - [Rootless integration prototype](rootless-integrated-prototype.md)
 - [Phone and Pod ride log, 6 December 2026](maps-phone-ride-log-2026-12-06.md)
 - [R10 stationary ride follow-up](r10-stationary-ride-followup.md) and [R11 signal readiness](signal-readiness-r11.md)

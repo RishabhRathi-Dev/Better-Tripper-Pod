@@ -125,6 +125,7 @@ public final class EmbeddedAcceptance extends Instrumentation {
                 exerciseConnectionStartup();
             } else if (nativeStream) {
                 noHardware("before native stream");
+                if ("next".equals(arguments.getString("attach"))) startNextTripPreview();
                 streamObservation = NativeStreamAudit.run(this, target, arguments);
                 noHardware("after native stream");
             } else if (nativeInspect) {
@@ -146,7 +147,6 @@ public final class EmbeddedAcceptance extends Instrumentation {
                 attachment = singleton("maps.MapsAttachment");
                 source = main(() -> invoke(runtime, "getSource"));
                 check("production runtime installed", bool(main(() -> invoke(runtime, "getInstalled"))));
-                check("embedded branch active", bool(main(() -> invoke(attachment, "isEmbedded"))));
             }
             noHardware("initial");
             if (!uiOnly) {
@@ -593,7 +593,7 @@ public final class EmbeddedAcceptance extends Instrumentation {
         // The native bootstrap established a newer monotonic watermark. Actually
         // age this ordered publication instead of backdating it across that barrier.
         SystemClock.sleep(31_250);
-        main(() -> invoke(attachment, "attach", target));
+        main(() -> invoke(attachment, "attachEmbeddedTrip"));
         check("aged active source attaches waiting", phase().equals("WAITING_FOR_FRESH_GUIDANCE") && guidance() == null);
         check("aged source is not Compass idle", !bool(main(() -> invoke(source, "getIdleCompassAllowed"))));
         main(() -> invoke(attachment, "stop"));
@@ -603,7 +603,7 @@ public final class EmbeddedAcceptance extends Instrumentation {
         JSONObject first = manualReviewNavigation(observed);
         publish(first);
         check("passive publication does not attach", generation() == null && guidance() == null);
-        main(() -> invoke(attachment, "attach", target));
+        main(() -> invoke(attachment, "attachEmbeddedTrip"));
         check("attachment requires symbol review", "PHONE_APPROVAL_REQUIRED".equals(reason()));
         Object review = main(() -> invoke(attachment, "embeddedCurrentTurnForReview"));
         check("review has original observation", review != null && number(invoke(review, "getObservedAtMillis")) == observed / 1_000_000);
@@ -680,10 +680,10 @@ public final class EmbeddedAcceptance extends Instrumentation {
         check("paused OFF does not enable Compass", !bool(main(() -> invoke(source, "getIdleCompassAllowed"))));
         publish(navigation(SystemClock.elapsedRealtimeNanos(), true, false, 4));
         check("next leg still needs continuation review", guidance() == null);
-        Object continuation = main(() -> invoke(attachment, "continuationForReview", target));
+        Object continuation = main(() -> invoke(attachment, "continuationForReview"));
         check("fresh continuation review available", continuation != null);
         publish(navigation(SystemClock.elapsedRealtimeNanos(), true, false, 4));
-        check("explicit continuation accepted", bool(main(() -> invoke(attachment, "confirmContinuation", target, continuation))));
+        check("explicit continuation accepted", bool(main(() -> invoke(attachment, "confirmContinuation", continuation))));
         check("pending continuation review accepts an identical heartbeat", guidance() != null);
         check("continuation restores same attachment", generation.equals(generation()) && "LEFT".equals(maneuver(guidance())));
         publish(navigation(SystemClock.elapsedRealtimeNanos(), true, true, 4));
@@ -691,18 +691,18 @@ public final class EmbeddedAcceptance extends Instrumentation {
         check("fresh arrival enables idle Compass before OFF", bool(main(() -> invoke(source, "getIdleCompassAllowed"))));
         publish(navigation(SystemClock.elapsedRealtimeNanos(), false, false, 5));
         check("late new generation cannot rearm after arrival", generation() == null && guidance() == null);
-        main(() -> invoke(attachment, "attach", target));
+        main(() -> invoke(attachment, "attachEmbeddedTrip"));
         check("explicit reattachment works", generation() != null && "RIGHT".equals(maneuver(guidance())));
         publish(off());
         check("cancellation OFF ends attachment", generation() == null && guidance() == null);
         check("explicit OFF enables idle Compass", bool(main(() -> invoke(source, "getIdleCompassAllowed"))));
         publish(navigation(SystemClock.elapsedRealtimeNanos(), false, false, 6));
         check("late guidance after OFF stays disarmed", generation() == null && guidance() == null);
-        main(() -> invoke(attachment, "attach", target));
+        main(() -> invoke(attachment, "attachEmbeddedTrip"));
         main(() -> invoke(attachment, "stop"));
         publish(navigation(SystemClock.elapsedRealtimeNanos(), true, false, 6));
         check("Stop survives later publications", generation() == null && guidance() == null && following() == null);
-        main(() -> invoke(attachment, "attach", target));
+        main(() -> invoke(attachment, "attachEmbeddedTrip"));
         JSONObject pendingOff = off();
         SystemClock.sleep(2);
         long malformedReceipt = SystemClock.elapsedRealtimeNanos();
@@ -712,13 +712,13 @@ public final class EmbeddedAcceptance extends Instrumentation {
         check("ordered OFF before withdrawal barrier still retires attachment", generation() == null && "TRIP_ENDED".equals(phase()));
         publish(navigation(SystemClock.elapsedRealtimeNanos(), true, false, 7));
         check("late guidance cannot restore barrier-preceding OFF", generation() == null && guidance() == null);
-        main(() -> invoke(attachment, "attach", target));
+        main(() -> invoke(attachment, "attachEmbeddedTrip"));
         check("explicit intermediate-stop pause accepted", bool(main(() -> invoke(attachment, "pauseAtStop"))));
         publish(off());
         check("paused native OFF still suppresses idle Compass", !bool(main(() -> invoke(invoke(attachment, "getIdleCompassAllowed"), "getValue"))));
         main(() -> invoke(attachment, "stop"));
         check("Stop restores known idle eligibility without attachment", generation() == null && bool(main(() -> invoke(invoke(attachment, "getIdleCompassAllowed"), "getValue"))));
-        check("known idle permits explicit next-trip watch", bool(main(() -> invoke(attachment, "watchNextTrip", target))));
+        check("known idle permits explicit next-trip watch", bool(main(() -> invoke(attachment, "watchNextTrip"))));
         main(() -> invoke(attachment, "stop"));
         check("Stop cancels next-trip watch", !bool(main(() -> invoke(invoke(attachment, "getWatchingNextTrip"), "getValue"))));
         publish(navigation(SystemClock.elapsedRealtimeNanos(), true, false, 8));
@@ -894,6 +894,23 @@ public final class EmbeddedAcceptance extends Instrumentation {
         });
     }
 
+    /** Launch through Pod's own destination action with no manual attachment fallback. */
+    private void startNextTripPreview() throws Exception {
+        host = Class.forName(PREFIX + "host.PodHost", true, target.getClassLoader());
+        payload = (ClassLoader) main(() -> invoke(host, "loader"));
+        attachment = singleton("maps.MapsAttachment");
+        runtime = singleton("maps.EmbeddedMapsRuntime");
+        source = main(() -> invoke(runtime, "getSource"));
+        settleNativeBootstrap();
+        Activity controls = resumed;
+        check("next-trip preview requested while idle", bool(main(() -> invoke(attachment, "watchNextTrip"))));
+        check("direct navigation retains the pending preview", bool(main(() -> {
+            invoke(invoke(controls, "getModel"), "setQuery", NativeStreamAudit.DESTINATION);
+            invoke(controls, "startNavigation");
+            return invoke(invoke(attachment, "getWatchingNextTrip"), "getValue");
+        })));
+    }
+
     private void settleNativeBootstrap() throws Exception {
         expectedActivity = "com.google.android.maps.MapsActivity";
         resumed = null; activityReady = new CountDownLatch(1);
@@ -907,19 +924,19 @@ public final class EmbeddedAcceptance extends Instrumentation {
         expectedActivity = PREFIX + "MainActivity";
         resumed = null; activityReady = new CountDownLatch(1);
         main(() -> invoke(host, "open", maps));
-        check("actual Pod entry ready before loss fixture", activityReady.await(12, TimeUnit.SECONDS));
+        check("actual Pod entry ready", activityReady.await(12, TimeUnit.SECONDS));
         long end = SystemClock.elapsedRealtime() + 5_000;
         while (SystemClock.elapsedRealtime() < end) {
             if (bootstrapSettled() && bool(main(() -> invoke(source, "getSourceAvailable"))) &&
                 bool(main(() -> invoke(source, "getIdleCompassAllowed")))) break;
             SystemClock.sleep(50);
         }
-        check("one-shot native bootstrap settled before synthetic source loss", bootstrapSettled());
-        check("authoritative idle reached Pod before synthetic source loss", "IDLE".equals(phase()) &&
+        check("one-shot native bootstrap settled", bootstrapSettled());
+        check("authoritative idle reached Pod", "IDLE".equals(phase()) &&
             bool(main(() -> invoke(source, "getSourceAvailable"))) && bool(main(() -> invoke(source, "getIdleCompassAllowed"))));
-        JSONObject nativeState = (JSONObject) main(() -> inspectCachedNative("before synthetic loss fixture"));
+        JSONObject nativeState = (JSONObject) main(() -> inspectCachedNative("before navigation or loss fixture"));
         nativeSnapshots.put(nativeState);
-        check("real manager OFF precedes synthetic loss fixture", nativeState.optBoolean("available") && nativeState.optInt("mode") == 1 && nativeState.optBoolean("mode_consistent"));
+        check("real manager reports OFF", nativeState.optBoolean("available") && nativeState.optInt("mode") == 1 && nativeState.optBoolean("mode_consistent"));
     }
 
     private boolean bootstrapSettled() throws Exception {
@@ -1767,7 +1784,7 @@ public final class EmbeddedAcceptance extends Instrumentation {
             screenChanged = false; return null;
         }, failures);
         if (attachment != null) attemptCleanup("stop attachment", () -> main(() -> invoke(attachment, "stop")), failures);
-        if (host != null && source != null) attemptCleanup("publish final OFF", () -> { publish(off()); return null; }, failures);
+        if (!nativeStream && host != null && source != null) attemptCleanup("publish final OFF", () -> { publish(off()); return null; }, failures);
         if (restoreMappings) {
             attemptCleanup("clear test mappings", () -> main(() -> invoke(runtime, "reset")), failures);
             attemptCleanup("restore mapping base", () -> { write(mappingsFile, originalMappings); return null; }, failures);

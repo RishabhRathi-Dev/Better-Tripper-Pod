@@ -1,10 +1,10 @@
 # Engineering reference and development notes
 
-This document preserves the detailed project overview, protocol notes, and dated
-development history from the original README. Validation statements describe the
-evidence recorded at the time; they are not a general compatibility guarantee.
-Start with the [project overview](../README.md), [documentation index](README.md),
-and [ownership and third-party rights notice](legal-and-attribution.md).
+> **Historical reference.** This copy of the original README preserves earlier
+> build paths, protocol notes, and validation results. Its companion installation,
+> Notification access and separate module instructions are obsolete. The
+> [current build](../README.md) opens Maps with a **Pod** button. See the
+> [phone checklist](phone-pod-checklist.md) and [implementation](implementation.md).
 
 Better Tripper Pod is a Kotlin Android companion project for the Royal Enfield **Tripper Pod** (`RE_DISP`). The app lets the rider find a place in Google Maps and attach to the active trip, or launch Maps navigation to a known destination. It mirrors approved maneuvers and distances to the Pod over BLE. Google Maps keeps control of the route, voice guidance, alerts, and audio output. The Tripper Dash uses a different interface and is outside this project's scope.
 

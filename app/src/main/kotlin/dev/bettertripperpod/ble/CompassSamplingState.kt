@@ -29,12 +29,10 @@ internal class CompassSamplingState {
     fun allowRetry() { retryRequired = false }
 }
 
-/** Native feed availability can recover; it is not a rider's permission grant. */
-internal fun compassSessionPermissionFailure(
-    headingAuthorizationFailure: CompassFailure?,
-    embedded: Boolean,
-    guidanceAccess: Boolean,
-): CompassFailure? = headingAuthorizationFailure ?: when {
-    !embedded && !guidanceAccess -> CompassFailure.NOTIFICATION_ACCESS
-    else -> null
-}
+/** Native feed loss suspends display until a confirmed idle state. It never grants sensor access. */
+internal fun idleCompassEligible(
+    tripAttached: Boolean,
+    mapsAvailable: Boolean,
+    mapsIdle: Boolean,
+    headingAuthorized: Boolean,
+): Boolean = !tripAttached && mapsAvailable && mapsIdle && headingAuthorized

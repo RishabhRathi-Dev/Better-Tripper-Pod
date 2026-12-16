@@ -4,13 +4,13 @@
     <string name="back">Back</string>
     <string name="navigation_heading">Find a destination</string>
     <string name="destination_label">Place, address, or coordinates</string>
-    <string name="search_maps">Search in Google Maps</string>
+    <string name="search_maps">Search map</string>
     <string name="direct_navigation_heading">Direct navigation</string>
     <string name="direct_navigation_description">Use a specific address or coordinates and choose a travel mode.</string>
     <string name="driving">Driving</string>
     <string name="two_wheeler">Two-wheeler</string>
-    <string name="launch_maps">Start in Google Maps</string>
+    <string name="launch_maps">Start navigation</string>
     <string name="invalid_search_query">Enter a place or address up to 200 characters.</string>
     <string name="invalid_destination">Enter a short address or valid latitude and longitude.</string>
-    <string name="maps_unavailable">Install or enable Google Maps to continue.</string>
+    <string name="maps_unavailable">Maps could not open this request. Return to the map and try again.</string>
 </resources>

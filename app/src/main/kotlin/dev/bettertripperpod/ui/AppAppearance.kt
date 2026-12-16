@@ -1,6 +1,5 @@
 package dev.bettertripperpod.ui
 
-import android.app.UiModeManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -118,17 +117,9 @@ internal fun automaticAppDarkMode(): Boolean {
         initialValue = AutomaticPodAppearance.resolve(LocalTime.now()) == PodAppearance.NIGHT,
         context, lifecycle,
     ) {
-        var appliedDark: Boolean? = null
         fun refresh() {
-            val current = AutomaticPodAppearance.resolve(LocalTime.now()) == PodAppearance.NIGHT
-            value = current
-            if (appliedDark != current && !PodEnvironment.isEmbedded()) {
-                // Replace any older persisted application override using the shared schedule.
-                context.getSystemService(UiModeManager::class.java)?.setApplicationNightMode(
-                    if (current) UiModeManager.MODE_NIGHT_YES else UiModeManager.MODE_NIGHT_NO,
-                )
-                appliedDark = current
-            }
+            // Change only the Pod controls. Maps owns the application-wide night mode.
+            value = AutomaticPodAppearance.resolve(LocalTime.now()) == PodAppearance.NIGHT
         }
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             val receiver = object : BroadcastReceiver() {

@@ -6,6 +6,24 @@ import org.junit.Test
 
 class MapsLauncherTest {
     @Test
+    fun opaqueShortLinksTargetThePinnedMapsActivityAndKeepTheirToken() {
+        val target = checkNotNull(MapsLauncher.sharedPlaceTarget("HTTPS://MAPS.APP.GOO.GL/AbC9?x=Y%2Bz#Frag"))
+        assertEquals("https://maps.app.goo.gl/AbC9?x=Y%2Bz#Frag", target.url)
+        assertEquals("com.google.android.maps.MapsActivity", target.activityClass)
+        val normal = checkNotNull(MapsLauncher.sharedPlaceTarget("HTTPS://WWW.GOOGLE.COM/maps/place/Caf%C3%A9"))
+        assertEquals("https://www.google.com/maps/place/Caf%C3%A9", normal.url)
+        assertNull(normal.activityClass)
+    }
+
+    @Test
+    fun shortLinkRoutingDoesNotBroadenShareAcceptance() {
+        for (url in listOf("https://maps.app.goo.gl.example.com/AbC", "https://maps.app.goo.gl@evil.example/AbC",
+            "https://maps.app.goo.gl:444/AbC", "intent://maps.app.goo.gl/AbC", "https://maps.app.goo.gl/" + "a".repeat(4096))) {
+            assertNull(url, MapsLauncher.sharedPlaceTarget(url))
+        }
+    }
+
+    @Test
     fun acceptsAndTrimsAddressesAndCoordinates() {
         assertEquals("Rue de Rivoli, Paris", MapsLauncher.validateDestination("  Rue de Rivoli, Paris  "))
         assertEquals("महात्मा गांधी मार्ग", MapsLauncher.validateDestination("महात्मा गांधी मार्ग"))

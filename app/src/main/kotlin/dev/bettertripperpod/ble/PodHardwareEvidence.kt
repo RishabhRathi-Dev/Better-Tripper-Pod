@@ -142,7 +142,6 @@ internal object PodHardwareEvidence {
 
     /** Boolean loader hint only; the service still requires the private verified hardware record. */
     private fun syncStartupHint(context: Context, enabled: Boolean) {
-        if (!dev.bettertripperpod.integration.PodEnvironment.isEmbedded()) return
         val preferences = context.getSharedPreferences("better-tripper-pod.connection-startup", Context.MODE_PRIVATE)
         if (!preferences.contains("foreground_enabled") || preferences.getBoolean("foreground_enabled", false) != enabled) {
             preferences.edit(commit = true) { putBoolean("foreground_enabled", enabled) }

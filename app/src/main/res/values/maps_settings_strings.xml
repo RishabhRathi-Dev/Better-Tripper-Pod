@@ -1,27 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="maps_settings_title">Maps guidance settings</string>
-    <string name="maps_next_trip_description">While no Maps trip is active, authorize one automatic attachment, then start navigation directly in Maps. This lasts for this app session only. It does not connect a Pod or enable Pod output. Stop, listener or permission loss, and opening a new search from this companion cancel it.</string>
+    <string name="maps_next_trip_description">Preview the next trip you start in Maps or from Pod controls. You still choose when to send guidance to the Pod. Stopping, losing Maps guidance, opening a shared link or searching from Pod controls cancels this setting.</string>
+    <string name="maps_watch_offer">You can attach the next trip automatically for preview. Sending guidance to the Pod needs your approval.</string>
+    <string name="maps_trip_available">Navigation is active. Attach this trip while parked.</string>
     <string name="maps_watch_next_trip">Attach the next Maps trip</string>
-    <string name="maps_watch_unavailable">End the current attachment and Maps navigation first. Notification access and a connected listener are required.</string>
-    <string name="maps_watching_next_trip">Waiting to attach the next Maps trip in this app session.</string>
+    <string name="maps_watch_unavailable">End the current navigation, detach the trip and wait for Maps to report that it is idle.</string>
+    <string name="maps_watching_next_trip">Start navigation here or on the map. The next trip will attach for preview only.</string>
     <string name="maps_cancel_watch">Cancel next-trip attachment</string>
-    <string name="maps_custom_symbols_title">Custom notification symbols</string>
-    <string name="maps_custom_symbols_description">While parked, capture the current Maps arrow and compare it with the Maps banner. Select the matching symbol and confirm the step distance. Corrections apply only to this Maps installation, Android build, display density and locale. Route text and images are not saved.</string>
     <string name="maps_capture_symbol">Review current Maps symbol</string>
-    <string name="maps_no_custom_symbols">No custom symbols for this phone profile.</string>
-    <string name="maps_saved_symbol">%1$d × %2$d px · %3$s</string>
     <string name="maps_mapping_enabled">Enabled</string>
     <string name="maps_remove_symbol">Remove</string>
     <string name="maps_reset_symbols">Reset custom symbols</string>
-    <string name="maps_symbol_unavailable">A single fresh Maps navigation card with a bitmap arrow and positive whole-title step distance is required. Start Notification access and compare while parked.</string>
+    <string name="maps_symbol_unavailable">Start navigation and wait for Maps to show a current turn and distance. Review the symbol while parked.</string>
     <string name="maps_compare_symbol">Compare with Maps</string>
-    <string name="maps_captured_arrow">Captured Maps notification arrow</string>
     <string name="maps_observed_distance">Observed step distance: %1$d m</string>
     <string name="maps_choose_symbol">Choose maneuver</string>
     <string name="maps_symbol_preview">Selected Pod symbol</string>
     <string name="maps_symbol_confirmation">The selected symbol and distance match the next step shown in Maps.</string>
-    <string name="maps_symbol_pod_gate">Pod output still requires confirmation that this exact maneuver renders correctly on your selected Pod. A saved correction cannot bypass that check.</string>
     <string name="maps_save_symbol">Save correction</string>
     <string name="maps_symbol_cancel">Cancel</string>
     <string name="maps_symbol_saved">Correction saved for the current phone profile.</string>

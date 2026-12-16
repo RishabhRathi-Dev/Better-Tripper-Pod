@@ -8,7 +8,7 @@
     <string name="shared_place_cancel">Cancel</string>
     <string name="shared_place_invalid">This share could not be read. Enter the place or coordinates.</string>
     <string name="offline_prepare">Prepare for offline driving</string>
-    <string name="offline_help">Download the whole route area in Google Maps and test its voice while online. The companion reads notifications and sends Bluetooth guidance locally. Google Maps decides whether an offline route is available.</string>
+    <string name="offline_help">Download the whole route area in Maps and test voice guidance while online. Pod guidance uses Bluetooth. Offline routing depends on Maps coverage.</string>
     <string name="offline_area">I downloaded an unexpired area covering every stop</string>
     <string name="offline_voice">I tested Maps voice on my selected speaker or headset</string>
     <string name="offline_ready">Ready to test: use coordinates and Driving above, turn off Wi-Fi and mobile data, keep Bluetooth and location enabled, then attach the trip. Two-wheeler routing and stops still depend on Maps.</string>

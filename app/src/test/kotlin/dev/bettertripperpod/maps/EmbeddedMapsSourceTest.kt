@@ -421,6 +421,58 @@ class EmbeddedMapsSourceTest {
         assertNull(source.state.generation)
     }
 
+    @Test fun failedOrStalePublicationCancelsNextTripWatchWithoutAttaching() {
+        val failures = listOf(
+            publication(2).copy(mode = 0, error = "capture-error") to 200L,
+            publication(2).copy(mode = 0, error = "enqueue-rejected") to 200L,
+            publication(2).copy(error = "missing-guided-state") to 200L,
+            publication(2, 210) to 200L,
+            publication(2, 90) to 200L,
+            publication(2) to 30_200L,
+        )
+        for ((input, now) in failures) {
+            val source = approved()
+            source.accept(publication().copy(mode = 1), 100, 100)
+            assertTrue(source.watchNextTrip(110))
+            source.accept(input, now, now)
+            assertNull(source.state.generation)
+            assertFalse(source.watchingNextTrip)
+            assertFalse(source.idleCompassAllowed)
+            source.accept(publication(3, now + 20), now + 20, now + 20)
+            assertNull(source.state.generation)
+            assertNull(source.state.guidance)
+        }
+    }
+
+    @Test fun nextTripWatchSurvivesIdleAndAttachesWhileWaitingForLocation() {
+        val source = approved()
+        source.accept(publication().copy(mode = 1), 100, 100)
+        assertTrue(source.watchNextTrip(110))
+        source.accept(publication(2).copy(mode = 1), 200, 200)
+        assertTrue(source.watchingNextTrip)
+        source.accept(publication(3).copy(locationPending = true), 300, 300)
+        val generation = checkNotNull(source.state.generation)
+        assertFalse(source.watchingNextTrip)
+        assertNull(source.state.guidance)
+        source.accept(publication(4), 400, 400)
+        assertEquals(generation, source.state.generation)
+        assertEquals(Guidance(Maneuver.RIGHT, 120), source.state.guidance)
+    }
+
+    @Test fun continuationReviewRequiresAnObservationStrictlyAfterPause() {
+        val source = guiding()
+        assertTrue(source.pauseAtStop(150))
+        assertNull(source.continuationReview(150))
+        source.accept(publication(2, 140), 145, 160)
+        assertNull(source.continuationReview(160))
+        source.accept(publication(3, 150).copy(observedAtNanos = 150_100_000), 160, 161)
+        assertNull(source.continuationReview(161))
+        source.accept(publication(4, 170), 170, 170)
+        val review = checkNotNull(source.continuationReview(180))
+        assertTrue(source.confirmContinuation(review, 190))
+        assertEquals(30_170L, source.state.deadlineMillis)
+    }
+
     @Test fun pausedStopPreservesGenerationButContinuationNeedsNewReview() {
         val source = guiding()
         val generation = source.state.generation
@@ -522,6 +574,12 @@ class EmbeddedMapsSourceTest {
         source.accept(publication(4), 400, 400)
         assertTrue(source.confirmContinuation(offered, 410))
         assertEquals(30_300L, source.state.deadlineMillis)
+        assertTrue(source.allows(Maneuver.RIGHT, 410))
+        assertNull(source.following)
+        assertFalse(source.allowsFollowing(Maneuver.LEFT, 410))
+        assertEquals(FollowingPreviewStatus.WAITING_FOR_CURRENT, source.arrowDiagnostic()?.previewStatus)
+        source.accept(publication(5), 500, 500)
+        assertTrue(source.allowsFollowing(Maneuver.LEFT, 500))
     }
 
     @Test fun continuationCannotRenewAnOldReviewWithFreshHeartbeats() {

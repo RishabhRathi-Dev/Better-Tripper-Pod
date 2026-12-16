@@ -157,7 +157,13 @@ class EmbeddingTest(unittest.TestCase):
         host_app = self.host_manifest.find("application")
         host_app.set(m.ANDROID + "appComponentFactory", "androidx.core.app.CoreComponentFactory")
         host_app.set(m.ANDROID + "label", "Maps Pod Lab")
-        host_app.find("activity").set(m.ANDROID + "name", "maps.MainActivity")
+        host_app.find("activity").set(m.ANDROID + "name", "com.google.android.maps.MapsActivity")
+        host_app.find("activity").set(m.ANDROID + "exported", "true")
+        launcher = ET.SubElement(host_app.find("activity"), "intent-filter")
+        ET.SubElement(launcher, "action", {m.ANDROID + "name": "android.intent.action.MAIN"})
+        ET.SubElement(launcher, "category", {m.ANDROID + "name": "android.intent.category.LAUNCHER"})
+        projection = ET.SubElement(host_app, "service", {m.ANDROID + "name": "maps.ProjectionService"})
+        projection.append(copy.deepcopy(launcher))
         ET.SubElement(self.host_manifest, "uses-sdk", {m.ANDROID + "minSdkVersion": "23", m.ANDROID + "targetSdkVersion": "35"})
         self.final_manifest = copy.deepcopy(self.host_manifest)
         self.final_manifest.find("uses-sdk").set(m.ANDROID + "minSdkVersion", "31")
@@ -165,12 +171,7 @@ class EmbeddingTest(unittest.TestCase):
         final_app.set(m.ANDROID + "appComponentFactory", "dev.bettertripperpod.host.PodComponentFactory")
         final_app.set(m.ANDROID + "allowBackup", "false")
         for node in app:
-            copied = copy.deepcopy(node)
-            if copied.get(m.ANDROID + "name") == m.POD_PACKAGE + ".MainActivity":
-                for intent_filter in list(copied.findall("intent-filter")):
-                    if any(action.get(m.ANDROID + "name") == "android.intent.action.MAIN" for action in intent_filter.findall("action")):
-                        copied.remove(intent_filter)
-            final_app.append(copied)
+            final_app.append(copy.deepcopy(node))
         for node in source_manifest:
             if node.tag.startswith("uses-permission"):
                 self.final_manifest.append(copy.deepcopy(node))
@@ -210,7 +211,8 @@ class EmbeddingTest(unittest.TestCase):
         self.assertTrue(result["structural_contract_passed"])
         self.assertEqual(result["overlapping_class_descriptors_isolated_in_payload"], 1)
         self.assertEqual(result["payload_resource_packages"][0]["id"], 128)
-        self.assertEqual(len(result["feature_components"]), 14)
+        self.assertEqual(len(result["feature_components"]), 13)
+        self.assertEqual(result["launchers"], ["com.google.android.maps.MapsActivity"])
 
     def test_host_application_label_can_change_to_better_tripper_pod(self):
         app = self.final_manifest.find("application")
@@ -352,11 +354,55 @@ class EmbeddingTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "replay fixture"):
             self.validate()
 
-    def test_profile_scoped_listener_replacement_does_not_allow_feature_removal(self):
-        self.contract["replaced_components"] = [m.POD_PACKAGE + ".maps.MapsNotificationListener"]
-        self.assertTrue(self.validate()["structural_contract_passed"])
-        self.contract["replaced_components"].append(m.POD_PACKAGE + ".PodHardwareActivity")
-        with self.assertRaisesRegex(ValueError, "Only the notification listener"):
+    def test_no_omitted_components_or_separate_task(self):
+        self.contract["replaced_components"] = [m.POD_PACKAGE + ".PodHardwareActivity"]
+        with self.assertRaisesRegex(ValueError, "All Pod feature components"):
+            self.validate()
+        del self.contract["replaced_components"]
+        self.change_component("MainActivity", "taskAffinity", "pod")
+        with self.assertRaisesRegex(ValueError, "share the Maps task"):
+            self.validate()
+
+    def test_maps_icon_must_open_an_enabled_exported_activity(self):
+        for attr in ("enabled", "exported"):
+            root = copy.deepcopy(self.final_manifest)
+            root.find("application/activity").set(m.ANDROID + attr, "false")
+            with self.subTest(attr=attr), self.assertRaisesRegex(ValueError, "enabled and exported"):
+                m.validate_app_entries(m.manifest_inventory(root), integrated=True)
+
+    def test_ci_rejects_a_separate_pod_task_even_if_both_variants_match(self):
+        for launch_mode in ("singleInstance", "3", "singleInstancePerTask", "4"):
+            debug, release = self.payload_variants()
+            for entries in (debug, release):
+                root = m.manifest_xml(entries["AndroidManifest.xml"])
+                root.find("application/activity").set(m.ANDROID + "launchMode", launch_mode)
+                entries["AndroidManifest.xml"] = axml(root)
+            with self.subTest(launch_mode=launch_mode), self.assertRaisesRegex(ValueError, "share the Maps task"):
+                m.validate_payload_parity(apk(debug), apk(release), self.source)
+
+    def test_disjoint_intent_filters_cannot_masquerade_as_a_text_share_target(self):
+        main = next(node for node in self.final_manifest.findall("application/activity")
+                    if node.get(m.ANDROID + "name") == m.POD_PACKAGE + ".MainActivity")
+        original = main.find("intent-filter")
+        mime = original.find("data")
+        original.remove(mime)
+        ET.SubElement(main, "intent-filter").append(mime)
+        self.final["AndroidManifest.xml"] = axml(self.final_manifest)
+        with self.assertRaisesRegex(ValueError, "share import"):
+            self.validate()
+
+    def test_alias_or_listener_cannot_reintroduce_a_standalone_companion(self):
+        app = self.final_manifest.find("application")
+        alias = ET.SubElement(app, "activity-alias", {m.ANDROID + "name": "maps.Second"})
+        alias.append(copy.deepcopy(app.find("activity/intent-filter")))
+        self.final["AndroidManifest.xml"] = axml(self.final_manifest)
+        with self.assertRaisesRegex(ValueError, "separate launcher"):
+            self.validate()
+        app.remove(alias)
+        ET.SubElement(app, "service", {m.ANDROID + "name": "maps.Listener",
+                                       m.ANDROID + "permission": "android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"})
+        self.final["AndroidManifest.xml"] = axml(self.final_manifest)
+        with self.assertRaisesRegex(ValueError, "notification listener"):
             self.validate()
 
     def test_corrupt_dex_is_rejected_without_partial_inventory(self):

@@ -13,8 +13,9 @@ import android.os.IBinder
 import android.os.PowerManager
 import android.os.SystemClock
 import androidx.annotation.StringRes
-import dev.bettertripperpod.MainActivity
+import dev.bettertripperpod.RouteTestActivity
 import dev.bettertripperpod.R
+import dev.bettertripperpod.maps.MapsProbe
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -46,7 +47,7 @@ internal class MockRouteReplayService : PodService() {
                     startReplay(mode)
                 }
             }
-            DRIVE -> if (MockRouteReplay.state.value.readyToOpenMaps && driveAt == null) {
+            DRIVE -> if (MockRouteReplay.state.value.readyToDrive && driveAt == null) {
                 driveAt = SystemClock.elapsedRealtime() + MAPS_WARMUP_MS
                 MockRouteReplay.publish(MockRouteReplay.state.value.copy(readyToOpenMaps = false))
             }
@@ -111,12 +112,19 @@ internal class MockRouteReplayService : PodService() {
     }
 
     private suspend fun runRoute(mode: MockRouteMode, route: MockRoutePath) {
+        // Route loading suspends on IO. Recheck before replacing any providers,
+        // then allow Maps to navigate the test route after the rider opens it.
+        if (!MockRouteReplay.canPrepare()) {
+            finish(MockRoutePhase.Failed, R.string.mock_route_navigation_busy)
+            return
+        }
         if (!providers.locationEnabled) {
             finish(MockRoutePhase.Failed, R.string.mock_route_location_disabled)
             return
         }
         checkMockAccess()
         providers.enable()
+        MapsProbe.start()
         val started = SystemClock.elapsedRealtime()
         val driveMillis = (route.lengthMeters * 1_000 / DRIVING_SPEED_MPS).toLong()
         while (true) {
@@ -157,7 +165,7 @@ internal class MockRouteReplayService : PodService() {
             }
             providers.inject(route.sample(stage.distance), stage.speed)
             MockRouteReplay.publish(
-                MockRouteReplayState(
+                MockRouteReplay.state.value.copy(
                     phase = stage.phase,
                     mode = mode,
                     secondsRemaining = ((stage.remainingMillis + 999) / 1_000).toInt(),
@@ -208,7 +216,7 @@ internal class MockRouteReplayService : PodService() {
             ).apply { setSound(null, null) },
         )
         val stop = PendingIntent.getService(this, 0, command(this, STOP), PendingIntent.FLAG_IMMUTABLE)
-        val app = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        val app = PendingIntent.getActivity(this, 0, Intent(this, RouteTestActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         return Notification.Builder(this, NOTIFICATION_CHANNEL)
             .setSmallIcon(android.R.drawable.ic_menu_mylocation)
             .setContentTitle(getString(R.string.mock_route_notification_title))
@@ -235,7 +243,7 @@ internal class MockRouteReplayService : PodService() {
         const val MODE = "mode"
 
         private val NOTIFICATION_CHANNEL get() = dev.bettertripperpod.integration.PodEnvironment.storageName("debug_mock_route")
-        private val NOTIFICATION_ID get() = if (dev.bettertripperpod.integration.PodEnvironment.isEmbedded()) 0x42545002 else 4120
+        private const val NOTIFICATION_ID = 0x42545002
         private const val FIX_INTERVAL_MS = 1_000L
         private const val ORIGIN_WAIT_MS = 90_000L
         private const val MAPS_WARMUP_MS = 5_000L

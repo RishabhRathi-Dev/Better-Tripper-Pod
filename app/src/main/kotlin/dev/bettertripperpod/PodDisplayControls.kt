@@ -35,7 +35,7 @@ import dev.bettertripperpod.ble.PodHardwareService
 import dev.bettertripperpod.ble.PodCompassState
 import dev.bettertripperpod.ble.PodCompassStatus
 import dev.bettertripperpod.core.display.CompassMode
-import dev.bettertripperpod.maps.MapsProbe
+import dev.bettertripperpod.maps.MapsAttachment
 import dev.bettertripperpod.route.ForegroundCourse
 import dev.bettertripperpod.route.CompassFailure
 
@@ -49,10 +49,8 @@ internal fun PodDisplayControls(controls: ComponentActivity, ready: Boolean, map
     var compassMode by remember(preferences) { mutableStateOf(preferences.compassMode) }
     var calibratingMount by remember { mutableStateOf(false) }
     var locationAllowed by remember(course) { mutableStateOf(course.authorized()) }
-    var notificationsAllowed by remember(context) { mutableStateOf(MapsProbe.hasGuidanceAccess(context)) }
     val compassState by PodHardwareService.compassState.collectAsStateWithLifecycle()
-    val embeddedAvailable by dev.bettertripperpod.maps.MapsAttachment.embeddedSourceAvailable.collectAsStateWithLifecycle()
-    val guidanceAccess = if (dev.bettertripperpod.integration.PodEnvironment.isEmbedded()) embeddedAvailable else notificationsAllowed
+    val guidanceAccess by MapsAttachment.embeddedSourceAvailable.collectAsStateWithLifecycle()
     val locationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         locationAllowed = course.authorized()
     }
@@ -62,7 +60,6 @@ internal fun PodDisplayControls(controls: ComponentActivity, ready: Boolean, map
         compass = preferences.idleCompass
         compassMode = preferences.compassMode
         locationAllowed = course.authorized()
-        notificationsAllowed = MapsProbe.hasGuidanceAccess(context)
         if (compass && !calibratingMount) PodHardwareService.startRideCompass(controls)
         onPauseOrDispose {}
     }
@@ -138,7 +135,7 @@ internal fun PodDisplayControls(controls: ComponentActivity, ready: Boolean, map
                 Text(stringResource(R.string.pod_live_display_grant_location))
             }
         } else if (!guidanceAccess) {
-            Text(stringResource(if (dev.bettertripperpod.integration.PodEnvironment.isEmbedded()) R.string.maps_embedded_waiting else R.string.pod_live_display_compass_notification_help), style = MaterialTheme.typography.bodyMedium)
+            Text(stringResource(R.string.maps_embedded_waiting), style = MaterialTheme.typography.bodyMedium)
         } else {
             val status = when {
                 !ready -> R.string.pod_live_display_compass_waiting_link
@@ -167,7 +164,6 @@ private fun compassStatusMessage(state: PodCompassState, mode: CompassMode): Int
         CompassFailure.LOCATION_DISABLED -> R.string.pod_live_display_compass_location_unavailable
         CompassFailure.PROVIDER_UNAVAILABLE -> R.string.pod_live_display_compass_no_gps
         CompassFailure.LOCATION_SERVICE_START_DENIED -> R.string.pod_live_display_compass_service_denied
-        CompassFailure.NOTIFICATION_ACCESS -> R.string.pod_live_display_compass_notification_help
         CompassFailure.MAPS_ACTIVE -> R.string.pod_live_display_compass_waiting_maps
         CompassFailure.MAPS_STATUS_UNAVAILABLE -> R.string.pod_live_display_compass_maps_unknown
         CompassFailure.WAITING_FOR_FIX -> if (mounted) R.string.compass_mount_waiting else R.string.pod_live_display_compass_waiting_fix

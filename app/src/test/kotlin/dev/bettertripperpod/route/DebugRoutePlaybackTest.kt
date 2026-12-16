@@ -53,9 +53,9 @@ class DebugRoutePlaybackTest {
     fun scenariosRestoreTheSameTripAfterAReplacementAndAttachSeparatelyAfterArrival() {
         val steps = DebugRoutePlayback.steps.associateBy { it.title }
         assertEquals(GuidanceReading.Unavailable(GuidanceUnavailableReason.REROUTING), steps.getValue("Wrong turn").reading)
-        assertEquals(GuidanceReading.Unavailable(GuidanceUnavailableReason.SOURCE_LOST), steps.getValue("Notification removed").reading)
+        assertEquals(GuidanceReading.Unavailable(GuidanceUnavailableReason.SOURCE_LOST), steps.getValue("Guidance lost").reading)
         assertEquals(GuidanceReading.Unavailable(GuidanceUnavailableReason.STALE), steps.getValue("Delayed old update").reading)
-        assertEquals("B", steps.getValue("Replacement notification").source)
+        assertEquals("B", steps.getValue("Replacement source").source)
         assertEquals(steps.getValue("Attach to trip 1").tripNumber, steps.getValue("Resume trip 1").tripNumber)
         assertNull(steps.getValue("Intermediate stop").reading)
         assertNull(steps.getValue("Trip 1 ended").tripNumber)

@@ -6,12 +6,13 @@ import unittest
 import zipfile
 
 from axml import Manifest
+from assemble import BASELINES
 from build import ROOT, resource_packages
 from manifest import attrs, merge
 from prepare_payload import strip_profiles, PROFILE_ASSETS
 
-HOST = ROOT / '.tooling/maps-rootless/packaging/output/official-maps-baseline.apk'
-PAYLOAD = ROOT / 'embedded/build/outputs/apk/debug/embedded-debug.apk'
+HOST = ROOT / '.tooling/maps-rootless/packaging/output' / BASELINES['debug'][0]
+PAYLOAD = ROOT / 'app/build/intermediates/apk/debug/packageDebug/app-debug-unsigned.apk'
 
 
 @unittest.skipUnless(HOST.is_file() and PAYLOAD.is_file(), 'Local pinned APKs are required')

@@ -18,8 +18,8 @@
     <string name="route_sim_guidance">Simulated guidance</string>
     <string name="route_sim_checkpoint">%1$d of %2$d · %3$s</string>
     <string name="route_sim_plan_item">%1$d. %2$s</string>
-    <string name="route_sim_trip_source">Trip %1$d · notification %2$s</string>
-    <string name="route_sim_trip_no_source">Trip %1$d · waiting for a notification</string>
+    <string name="route_sim_trip_source">Trip %1$d · source %2$s</string>
+    <string name="route_sim_trip_no_source">Trip %1$d · waiting for guidance</string>
     <string name="route_sim_step_distance">Sample step distance · %1$s</string>
     <string name="route_sim_trip_distance">Sample trip distance · %1$s</string>
     <string name="route_sim_parsed">Parsed cue · %1$s in %2$d m</string>
@@ -27,19 +27,18 @@
     <string name="route_sim_finished">Simulation complete</string>
     <string name="route_gps_description">Replay a 1.49 km San Francisco drive against Google Maps. Mock GPS temporarily supplies this device’s location. End any current navigation and run the test while parked.</string>
     <string name="route_gps_mock_ready">Mock location is enabled for this app.</string>
-    <string name="route_gps_mock_setup">In Developer options, open Select mock location app and choose Better Tripper Pod.</string>
+    <string name="route_gps_mock_setup">In Developer options, open Select mock location app and choose this Maps app.</string>
     <string name="route_gps_enable_developer_options">Enable Developer options by tapping Build number seven times in About phone, then return here.</string>
     <string name="route_gps_about_phone">Open About phone</string>
     <string name="route_gps_developer_options">Open Developer options</string>
-    <string name="route_gps_notification_setup">Grant Notification access to Better Tripper Pod Maps probe, then wait for the listener to connect.</string>
     <string name="route_gps_direct">Prepare direct route</string>
     <string name="route_gps_detour">Prepare reroute test</string>
-    <string name="route_gps_confirm_directions">Open Maps and confirm that turn-by-turn guidance is active on 40th Avenue, Lawton Street past 44th Avenue, and 47th Avenue. Use Recent apps to return here before starting the drive.</string>
-    <string name="route_gps_open_maps">Open Google Maps</string>
+    <string name="route_gps_confirm_directions">Check that the test route follows 40th Avenue, Lawton Street past 44th Avenue, and 47th Avenue. Once navigation starts, tap the GPS test notification or open Pod → Tests and diagnostics → Driving test to begin the drive.</string>
+    <string name="route_gps_open_maps">Show test route on map</string>
     <string name="route_gps_begin">Begin driving</string>
     <string name="route_gps_pause">Pause for a comparison</string>
     <string name="route_gps_stop">Stop GPS replay</string>
-    <string name="route_gps_open_probe">Open Google Maps probe</string>
+    <string name="route_gps_open_probe">Open Maps probe</string>
     <string name="route_gps_idle">GPS replay idle</string>
     <string name="route_gps_starting">Setting the starting position</string>
     <string name="route_gps_preparing">Parked at the starting point</string>
@@ -54,10 +53,10 @@
     <string name="route_gps_cleanup_pending">A previous replay needs cleanup. Select this app as the mock location app, then clear the test providers.</string>
     <string name="route_gps_cleanup">Clear test providers</string>
     <string name="route_gps_checkpoints">What to check in Maps</string>
-    <string name="route_gps_steps">1. Check the right turn at Lawton and the left at 47th. Pause near the start to compare the first turn with an active snapshot in the probe.\n2. Lock the screen during a moving leg, then look for screen-off callbacks in the probe.\n3. Observe arrival. In a separate run, cancel in Maps and check for a notification removal.\n4. In the reroute test, the car turns down 44th toward Moraga instead of staying on Lawton. Check how the notification changes when Maps recalculates.</string>
+    <string name="route_gps_steps">1. Check the right turn at Lawton and the left at 47th. Pause near the start and compare the first turn with the guidance snapshot.\n2. Lock the screen during a moving leg. Check the probe timeline for updates during that interval.\n3. Observe arrival. In a separate run, cancel navigation and check that guidance stops.\n4. The reroute test turns down 44th toward Moraga. Check how guidance changes as Maps recalculates.</string>
     <string name="route_gps_restore">When finished, end test navigation in Maps, stop the replay, and restore the previous mock location app selection in Developer options.</string>
     <string name="route_gps_attribution">Road data © OpenStreetMap contributors · openstreetmap.org/copyright</string>
     <string name="route_gps_start_error">Could not start GPS replay. Check Android location settings and try again.</string>
-    <string name="route_gps_maps_unavailable">Install or enable Google Maps to run this check.</string>
+    <string name="route_gps_maps_unavailable">Maps could not open the test route. Return to the map and try again.</string>
     <string name="route_gps_settings_unavailable">This settings screen is unavailable. Open it from Android Settings.</string>
 </resources>

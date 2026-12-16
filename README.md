@@ -1,8 +1,8 @@
 # Better Tripper Pod
 
-An independent Android hobby project exploring new ways to use the Royal Enfield
-**Tripper Pod**: navigation cues, a compass, and practical display controls over
-Bluetooth Low Energy.
+**One Android app for Maps and the Royal Enfield Tripper Pod.** Open the map,
+tap **Pod** to pair your device or adjust its display, and use Back to return
+to the map. Navigation, compass and Bluetooth controls share one installation.
 
 Built in Kotlin and Jetpack Compose, this is a personal software engineering
 project focused on learning, interoperability, and making more use of hardware
@@ -32,13 +32,15 @@ development and testing. CI builds packages only to validate the source.
 - Keeps protocol encoding and session logic in a testable Kotlin module, with
   Android transport and UI kept separate.
 
-Google Maps provides the route and voice guidance. The companion requires no
-Maps API key. There are two development paths:
+Google Maps provides the route and voice guidance. The Pod reads navigation
+updates directly inside Maps. It needs no Maps API key, notification listener,
+or separate companion. The current adapter supports Maps **11.129.0103**.
 
-| Path | Purpose and limits |
-| --- | --- |
-| Standalone companion (`app/`) | Reads supported Maps notifications after explicit permission and trip attachment. Notification formats and available guidance vary by Maps version. |
-| Experimental integration (`embedded/`, `tools/maps_embed/`) | Builds the Pod controls for a version-specific, locally assembled Maps host. Requires separately supplied third-party inputs; they are not included or distributed here. See the [integration guide](tools/maps_embed/README.md). |
+When Maps is idle, tap **Pod → Attach the next Maps trip** to preview the
+next route you start on the map or from Pod controls. You can return to
+the map and cancel from **Pod** before starting. If you're already navigating,
+use **Attach current Maps trip** to preview it. With a verified Pod connected,
+the button offers **Send current Maps trip to Pod** instead.
 
 Live output requires selecting and verifying your Pod and explicitly enabling
 guidance. Implemented maneuvers and passing tests do not establish compatibility
@@ -48,35 +50,31 @@ Set up and bench-test while parked; see the [phone and Pod checklist](docs/phone
 
 ## Build locally
 
-Install **JDK 17** and Android SDK command-line tools. Set `JAVA_HOME` and
-`ANDROID_HOME`, then install these SDK packages:
-
-```sh
-sdkmanager "platforms;android-36" "build-tools;35.0.0" "platform-tools"
-```
-
-Build and test the standalone debug companion from the repository root:
+The integrated build uses the [local Windows setup](tools/maps_embed/README.md#build),
+including a reviewed Maps input and a local signing key. These files are
+excluded from Git. From the configured repository root, build the phone app with
 
 ```powershell
-.\gradlew.bat :core:test :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
+.\gradlew.bat :app:assembleRelease
 ```
 
-On Linux or macOS, use `bash ./gradlew` with the same tasks. The local APK is
-written to `app/build/outputs/apk/debug/app-debug.apk`. The standalone build does
-not require a proprietary Maps APK as a build input. Android Studio is optional.
+Install **only** `app/build/outputs/apk/release/app-release.apk` on an ARM phone.
+The [installer](tools/maps_embed/README.md#install-on-a-phone) verifies the
+transferred APK. The package is `app.bettertripper.android.apps.maps`. It updates
+a matching signed integrated install in place and leaves stock Google Maps and
+any old companion installation untouched. For the x86-64 lab emulator use
+`:app:assembleDebug` instead.
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for the full test sequence and development
-guidelines. [Android CI](.github/workflows/android.yml) checks both build variants,
-the embedded payload, Python tools, lint, and package parity without uploading
-binaries. A successful build is software validation, not physical-device acceptance.
+The [source checks](CONTRIBUTING.md#checks) run without Maps inputs.
+[Android CI](.github/workflows/android.yml) tests both variants, lint, tooling
+and feature parity without uploading binaries.
 
 ## Repository guide
 
 | Location | Contents |
 | --- | --- |
-| [`app/`](app/) | Android companion, Compose screens, BLE transport, and device diagnostics |
+| [`app/`](app/) | Integrated Maps build, Compose screens, BLE transport, and device diagnostics |
 | [`core/`](core/) | Kotlin protocol codec, guidance models, display policy, and session logic |
-| [`embedded/`](embedded/) | Build configuration for the shared Pod payload |
 | [`tools/`](tools/) | Local development, integration, and verification utilities |
 | [`docs/`](docs/README.md) | Setup guides, architecture, protocol references, and dated validation records |
 

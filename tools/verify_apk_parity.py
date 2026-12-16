@@ -1,4 +1,4 @@
-"""Verify feature and permission parity in built debug and release APKs."""
+"""Verify feature and permission parity in Gradle's private Pod archives."""
 
 import argparse
 from pathlib import Path
@@ -11,7 +11,7 @@ FEATURES = {
     "MainActivity", "AppearanceActivity", "MapsProbeActivity", "PodBenchActivity",
     "PodDisplayPreviewActivity", "PodSessionPreviewActivity", "PodHardwareActivity",
     "PodConnectionLogActivity", "RouteTestActivity", "MapsSettingsActivity",
-    "MapsNotificationListener", "PodHardwareService", "PodHardwarePresenceService", "MockRouteReplayService",
+    "PodHardwareService", "PodHardwarePresenceService", "MockRouteReplayService",
 }
 PERMISSIONS = {
     "BLUETOOTH_CONNECT", "BLUETOOTH_SCAN", "ACCESS_COARSE_LOCATION", "ACCESS_FINE_LOCATION", "ACCESS_MOCK_LOCATION",
@@ -36,7 +36,7 @@ def inspect_manifest(path, package, *, release=False):
     declarations = {node.get(ANDROID + "name"): node.get(ANDROID + "protectionLevel") for node in manifest.findall("permission")}
     if receiver_permission in requested and declarations.get(receiver_permission) not in {"signature", "0x2"}:
         raise ValueError("Local receiver permission must be signature protected")
-    components = {node.get(ANDROID + "name"): node for node in app if node.tag in {"activity", "service", "receiver", "provider"}}
+    components = {node.get(ANDROID + "name"): node for node in app if node.tag in {"activity", "activity-alias", "service", "receiver", "provider"}}
     if not FEATURES <= {name.rsplit(".", 1)[-1] for name in components}:
         raise ValueError("An app feature is missing")
     exported = {name for name, node in components.items() if node.get(ANDROID + "exported") == "true"}
@@ -44,15 +44,17 @@ def inspect_manifest(path, package, *, release=False):
         raise ValueError("Unexpected exported component")
     if components[PACKAGE + ".ble.PodHardwarePresenceService"].get(ANDROID + "permission") != "android.permission.BIND_COMPANION_DEVICE_SERVICE":
         raise ValueError("Companion presence must be system-permission protected")
-    listener = components[PACKAGE + ".maps.MapsNotificationListener"]
-    if listener.get(ANDROID + "permission") != "android.permission.BIND_NOTIFICATION_LISTENER_SERVICE":
-        raise ValueError("Notification listener permission missing")
+    if any(node.get(ANDROID + "name") in {"android.intent.category.LAUNCHER",
+                                         "android.service.notification.NotificationListenerService"}
+           or node.get(ANDROID + "permission") == "android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
+           for node in app.iter()):
+        raise ValueError("Pod must not expose its own launcher or notification listener")
     return {(node.tag, name, node.get(ANDROID + "foregroundServiceType")) for name, node in components.items()}
 
 
 def verify(debug_manifest, release_manifest, debug_apk, release_apk):
-    debug = inspect_manifest(debug_manifest, PACKAGE + ".debug")
-    release = inspect_manifest(release_manifest, PACKAGE, release=True)
+    debug = inspect_manifest(debug_manifest, PACKAGE + ".payload")
+    release = inspect_manifest(release_manifest, PACKAGE + ".payload", release=True)
     if debug != release:
         raise ValueError("Debug and release component sets differ")
     with zipfile.ZipFile(debug_apk) as first, zipfile.ZipFile(release_apk) as second:

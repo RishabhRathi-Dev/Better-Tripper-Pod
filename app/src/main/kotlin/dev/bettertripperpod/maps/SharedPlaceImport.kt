@@ -21,8 +21,7 @@ internal object SharedPlaceImport {
             if (schemePattern.containsMatchIn(text)) return null
             return MapsLauncher.validateDestination(text.trim())?.let { Draft(it, null) }
         }
-        val uri = runCatching { URI(url) }.getOrNull() ?: return null
-        if (!isMapsLink(uri)) return null
+        val uri = mapsLink(url) ?: return null
         val parameters = runCatching {
             uri.rawQuery.orEmpty().split('&').mapNotNull { part ->
                 val pair = part.split('=', limit = 2)
@@ -42,7 +41,10 @@ internal object SharedPlaceImport {
         return Draft(explicit ?: label, url)
     }
 
-    fun allowedUrl(url: String): Boolean = url.length <= 4_096 && runCatching { isMapsLink(URI(url)) }.getOrDefault(false)
+    fun mapsLink(url: String): URI? {
+        if (url.length !in 1..4_096) return null
+        return runCatching { URI(url) }.getOrNull()?.takeIf(::isMapsLink)
+    }
 
     fun acceptsTextPayload(hasStream: Boolean, clipItems: Int, clipHasUriOrIntent: Boolean): Boolean =
         !hasStream && clipItems in 0..4 && !clipHasUriOrIntent

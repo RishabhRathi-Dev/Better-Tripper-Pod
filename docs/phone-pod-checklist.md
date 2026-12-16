@@ -1,4 +1,4 @@
-# Embedded Maps / Tripper Pod acceptance checklist
+# Maps and Tripper Pod acceptance checklist
 
 The rider confirmed **r10 rendered bench arrows, but no Maps guidance or stationary
 GPS Compass**. The [r11 follow-up](r10-stationary-ride-followup.md) addresses the
@@ -6,10 +6,10 @@ departure cue and attach/send flow. Live physical acceptance remains pending.
 Record the exact APK filename and SHA-256; software tests alone do not establish
 physical acceptance.
 
-Use **Pod inside patched Maps**, package `app.bettertripper.android.apps.maps`.
-Update the existing clone with the same package/signing key; do not uninstall it.
-This embedded path does **not** require Notification access. The
-[standalone notification adapter](maps-adapter.md) is a separate legacy workflow.
+Install the signed ARM release from the [build guide](../README.md). Update
+`app.bettertripper.android.apps.maps` in place with the same signing key to keep
+your setup. One APK contains both Maps and the Pod controls. Android's
+Notification access setting can stay off.
 
 Operate the phone while parked. Use a passenger/observer or controlled ride for
 moving checks. Initially leave auto-connect, the next-trip watcher and Compass off.
@@ -21,7 +21,9 @@ The [automatic symbol check](automatic-symbol-check.md) runs all 32 main arrows,
 write failures and rider-marked missing/wrong samples in a copyable report.
 Roundabout exit numbers are checked only on the main arrow.
 
-- [ ] Stop competing Pod apps. Open **Pod → Set up your Pod**, grant Nearby
+- [ ] Open **Better Tripper Pod**. Verify the map appears, tap **Pod**, then use
+  Back to return to the map. Confirm both screens use the same app task.
+- [ ] Stop competing Pod apps. Open **Pod → Open Pod controls → Set up your Pod**, grant Nearby
   devices access, scan before ignition-on, select your Pod and enter its displayed
   PIN. Confirm the physical setup cue only when seen.
 - [ ] Reconnect the remembered Pod and check its clock. Physically verify and
@@ -41,6 +43,16 @@ Roundabout exit numbers are checked only on the main arrow.
   symbols still wait; a fresh supported cue recovers without another attach/arm.
 
 Bench commands working does not prove the live Maps path is attached and armed.
+
+## Next-trip preview while parked
+
+- [ ] End navigation. In **Pod**, tap **Attach the next Maps trip**. Return to
+  the map and reopen **Pod**. Check that **Cancel next-trip attachment** works.
+- [ ] Request a preview again and start directions from Pod controls. Verify the
+  new trip attaches once and the Pod stays disarmed until you choose to send.
+  Repeat with an ordered route. End each trip before the next check.
+- [ ] Confirm GPS replay stays unavailable during a trip or pending preview.
+  Opening a search or shared link from Pod controls should cancel the preview request.
 
 ## Controlled ride and recovery
 
@@ -91,10 +103,10 @@ prove neither arrow slot.
 - [ ] With Maps ended, test idle GPS Compass with precise Location and movement.
   Stationary/poor GPS withdraws heading; navigation suppresses Compass. Test
   stationary direction with **Mounted phone (magnetic)**, calibrate the secured
-  mount and use **Save and start Compass**, or confirm the saved mount for this ride session.
+  mount and use **Save and start Compass**. A later session can reuse that
+  [saved alignment](r19-mounted-compass-lean.md) if the mount is unchanged.
   After a brief same-Pod radio interruption, Compass should resume only with a fresh
-  heading after reconnect; stopping the session requires a new mount confirmation.
-  See the [Compass guide](feature-roadmap.md).
+  heading after reconnect.
 - [ ] Compare the same patched APK under matched conditions, unplugged:
   **A: Pod connection stopped; B: connected, attached and armed**. Run 30–60 minutes
   each, then reverse order. Record battery points/hour alongside cue quality and

@@ -7,7 +7,7 @@ the [README](README.md) and [ownership and attribution notice](docs/legal-and-at
 
 This is a **source-only project**. Contributors build locally for their own
 development and testing. Do not upload or distribute APKs or other compiled
-packages, including standalone builds, embedded payloads, or patched Maps hosts.
+packages, including private Pod payloads or integrated Maps builds.
 The project does not publish binaries or publish to the Google Play Store.
 
 ## Development setup
@@ -15,7 +15,7 @@ The project does not publish binaries or publish to the Google Play Store.
 - JDK 17, with `JAVA_HOME` pointing to the installation.
 - Android SDK command-line tools, with `ANDROID_HOME` set. Install
   `platforms;android-36`, `build-tools;35.0.0`, and `platform-tools`.
-- Python 3 for fixtures and tooling checks. Android Studio is optional.
+- Python 3.11 or newer for fixtures and tooling checks. Android Studio is optional.
 
 Use the checked-in Gradle wrapper. Keep SDK paths in your environment or the
 ignored `local.properties`; keep downloaded tools and local test inputs outside
@@ -43,17 +43,16 @@ To run the Gradle tests, lint, and builds used by CI on Linux or macOS:
 ```sh
 bash ./gradlew --no-daemon --dependency-verification strict \
   :core:test :app:testDebugUnitTest :app:testReleaseUnitTest \
-  :app:lintDebug :app:lintRelease :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease \
-  :embedded:testDebugUnitTest :embedded:testReleaseUnitTest \
-  :embedded:lintDebug :embedded:lintRelease :embedded:assembleDebug :embedded:assembleRelease
+  :app:lintDebug :app:lintRelease :app:packageDebug :app:packageRelease \
+  -x :app:createDebugApkListingFileRedirect -x :app:createReleaseApkListingFileRedirect
 ```
 
 In PowerShell, invoke `.\gradlew.bat` with the same arguments on one line, or use
-PowerShell backticks for continuation. CI additionally verifies wrapper inputs,
-APK feature parity, and the embedded payload inventory. Consult the workflow for
-those commands. CI builds are validation only; no APK artifacts are published.
-The `:embedded` build compiles this project's payload; it does not supply Google
-Maps or build a patched Maps host.
+PowerShell backticks for continuation. The exclusions skip Android Studio's
+listing tasks, which would otherwise request the final Maps APK. CI checks the
+unsigned internal archives for feature parity and keeps them in intermediates.
+The [local integration guide](tools/maps_embed/README.md) covers assembling
+and testing the signed app with Maps inputs.
 
 Lint keeps SDK, toolchain, and dependency update notices informational under the
 shared [lint policy](lint.xml). Review those notices when planning upgrades;

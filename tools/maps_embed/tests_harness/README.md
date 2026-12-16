@@ -51,7 +51,11 @@ does not publish a synthetic event or dismiss notices. Before and after the
 stream, the same denied-Bluetooth, absent-evidence and absent-service guards
 apply. Optional `-e attach true` uses the existing attachment through debug
 payload reflection, reports both consumer slots, and stops attachment at the
-end. Release payloads support the default read-only observation mode.
+end. With `-e attach next` the debug harness opens Maps and Pod controls, requests
+a preview while idle, and invokes the destination action. It checks that the
+request survives launch and observes automatic attachment without manually
+attaching. Run this path with `python tools/driving_test.py --serial emulator-5560 --next-trip`.
+Release payloads support the default read-only observation mode.
 
 Each sampled publication is retained as a `native_stream_sample` status line.
 The final report contains bounded summary counts. `summarize_stream.py` reads

@@ -8,8 +8,6 @@ import androidx.core.net.toUri
 import java.math.BigDecimal
 import java.net.URLEncoder
 
-internal const val MAPS_PACKAGE = "com.google.android.apps.maps"
-
 enum class MapsTravelMode(internal val intentValue: String, internal val directionsValue: String) {
     Driving("d", "driving"),
     TwoWheeler("l", "two-wheeler"),
@@ -78,8 +76,24 @@ object MapsLauncher {
         return openMaps(activity, uri.toUri())
     }
 
-    internal fun openSharedPlace(activity: Activity, url: String): MapsLaunchResult =
-        if (SharedPlaceImport.allowedUrl(url)) openMaps(activity, url.toUri()) else MapsLaunchResult.InvalidDestination
+    internal data class SharedPlaceTarget(val url: String, val activityClass: String?)
+
+    internal fun sharedPlaceTarget(url: String): SharedPlaceTarget? {
+        val link = SharedPlaceImport.mapsLink(url) ?: return null
+        // Android matches URI schemes case-sensitively. Preserve the opaque token
+        // and encoded query bytes exactly when normalizing the scheme and host.
+        val prefix = "${link.scheme}://${link.rawAuthority}"
+        val normalized = prefix.lowercase() + url.substring(prefix.length)
+        // The pinned host has no VIEW filter for maps.app.goo.gl. Send these
+        // reviewed links directly to Maps, which owns their resolution.
+        val target = if (link.host.equals("maps.app.goo.gl", ignoreCase = true)) "com.google.android.maps.MapsActivity" else null
+        return SharedPlaceTarget(normalized, target)
+    }
+
+    internal fun openSharedPlace(activity: Activity, url: String): MapsLaunchResult {
+        val target = sharedPlaceTarget(url) ?: return MapsLaunchResult.InvalidDestination
+        return openMaps(activity, target.url.toUri(), target.activityClass)
+    }
 
     internal fun searchUri(rawQuery: String): String? {
         if (rawQuery.length > MAX_QUERY_LENGTH || rawQuery.any(Char::isISOControl)) return null
@@ -89,9 +103,10 @@ object MapsLauncher {
         return "geo:0,0?q=$encodedQuery"
     }
 
-    private fun openMaps(activity: Activity, uri: Uri): MapsLaunchResult {
-        val target = if (dev.bettertripperpod.integration.PodEnvironment.isEmbedded()) activity.packageName else MAPS_PACKAGE
-        val intent = Intent(Intent.ACTION_VIEW, uri).setPackage(target)
+    private fun openMaps(activity: Activity, uri: Uri, activityClass: String? = null): MapsLaunchResult {
+        // Keep search, directions and shared places inside the installed Maps host.
+        val intent = Intent(Intent.ACTION_VIEW, uri).setPackage(activity.packageName)
+        if (activityClass != null) intent.setClassName(activity.packageName, activityClass)
         return try {
             activity.startActivity(intent)
             MapsLaunchResult.Opened

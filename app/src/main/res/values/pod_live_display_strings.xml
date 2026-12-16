@@ -4,7 +4,7 @@
     <string name="pod_live_display_day">Day</string>
     <string name="pod_live_display_night">Night</string>
     <string name="pod_live_display_time_description">Day from 07:00 to 19:00; Night from 19:00 to 07:00, using your phone’s local time.</string>
-    <string name="pod_live_display_appearance_scope">Navigation, Compass and companion screens change automatically. The Pod controls its native clock appearance.</string>
+    <string name="pod_live_display_appearance_scope">Navigation, Compass and Pod screens change automatically. The Pod controls its native clock appearance.</string>
     <string name="pod_live_display_parked_check">Open parked display check</string>
     <string name="pod_live_display_parked_check_heading">Parked display check</string>
     <string name="pod_live_display_parked_check_help">While parked, compare the same left-at-167 m screen in Day and Night. Each sample stops refreshing after six seconds.</string>
@@ -15,7 +15,6 @@
     <string name="pod_live_display_show_compass">Show Compass when Maps is idle</string>
     <string name="pod_live_display_compass_description">Idle means Maps is not navigating. GPS Compass shows direction of travel and needs movement; it cannot show a direction while parked. For a stationary compass, select Mounted phone (magnetic) and calibrate the secured mount once. GPS works in a bag or pocket with precise Location, and can continue while locked after starting here with the Pod ready.</string>
     <string name="pod_live_display_grant_location">Allow precise location for Compass</string>
-    <string name="pod_live_display_compass_notification_help">Grant Notification access above so the app can check that Maps is idle.</string>
     <string name="pod_live_display_compass_inactive">Open these controls with the Pod ready to start Compass.</string>
     <string name="pod_live_display_compass_waiting_link">Compass is waiting for the Pod connection.</string>
     <string name="pod_live_display_compass_waiting_maps">Compass is paused until Maps is idle.</string>

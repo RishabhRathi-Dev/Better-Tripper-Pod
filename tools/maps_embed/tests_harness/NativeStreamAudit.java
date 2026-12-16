@@ -16,11 +16,13 @@ import java.util.Set;
 /** Real Maps route observation. Never manufactures or publishes a guidance event. */
 public final class NativeStreamAudit {
     private static final String PREFIX = "dev.bettertripperpod.";
+    static final String DESTINATION = "37.750119,-122.506297";
 
     public static JSONObject run(Instrumentation test, Context target, Bundle args) throws Exception {
         int seconds = Integer.parseInt(args.getString("seconds", "120"));
         if (seconds < 10 || seconds > 600) throw new IllegalArgumentException("seconds must be 10..600");
-        boolean attach = "true".equals(args.getString("attach", "false"));
+        boolean nextTrip = "next".equals(args.getString("attach"));
+        boolean attach = nextTrip || "true".equals(args.getString("attach"));
         Class<?> host = Class.forName(PREFIX + "host.PodHost", false, target.getClassLoader());
         Object lock = field(host, "SOURCE_LOCK");
         JSONArray samples = new JSONArray();
@@ -31,9 +33,9 @@ public final class NativeStreamAudit {
             attachment[0] = field(loader.loadClass(PREFIX + "maps.MapsAttachment"), "INSTANCE");
             return null;
         });
-        onMain(test, () -> {
+        if (!nextTrip) onMain(test, () -> {
             target.startActivity(new Intent(Intent.ACTION_VIEW,
-                Uri.parse("google.navigation:q=37.750119,-122.506297&mode=d"))
+                Uri.parse("google.navigation:q=" + DESTINATION + "&mode=d"))
                 .setPackage(target.getPackageName()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             return null;
         });
@@ -53,8 +55,8 @@ public final class NativeStreamAudit {
                     if (seq != lastSequence) {
                         lastSequence = seq;
                         if (wire.optInt("mode") == 2) guidedSamples++;
-                        if (attach && !attached && wire.optInt("mode") == 2) {
-                            onMain(test, () -> invoke(attachment[0], "attach", target)); attached = true;
+                        if (attach && !nextTrip && !attached && wire.optInt("mode") == 2) {
+                            onMain(test, () -> invoke(attachment[0], "attachEmbeddedTrip"));
                         }
                         if (!fixturesRun && "true".equals(args.getString("nativeFixtures", "false")) && wire.optInt("mode") == 2) {
                             Object manager = onMain(test, () -> cachedManager(target));
@@ -65,7 +67,11 @@ public final class NativeStreamAudit {
                         }
                         JSONObject sample = new JSONObject().put("sampleElapsedMillis", SystemClock.elapsedRealtime())
                             .put("receivedNanos", received).put("wire", wire);
-                        if (attach) sample.put("consumer", onMain(test, () -> consumer(attachment[0])));
+                        if (attach) {
+                            JSONObject state = (JSONObject) onMain(test, () -> consumer(attachment[0]));
+                            attached |= !state.isNull("generation");
+                            sample.put("consumer", state);
+                        }
                         samples.put(sample);
                         remember(currentSteps, wire.optJSONObject("current"));
                         remember(followingSteps, wire.optJSONObject("following"));
@@ -78,6 +84,7 @@ public final class NativeStreamAudit {
             if (attachment[0] != null) onMain(test, () -> invoke(attachment[0], "stop"));
         }
         if (guidedSamples < 2) throw new IllegalStateException("No sustained live navigation observed");
+        if (attach && !attached) throw new IllegalStateException("No trip attached to the native stream");
         if ("true".equals(args.getString("nativeFixtures", "false")) && !fixturesRun)
             throw new IllegalStateException("Requested native graph fixtures did not run");
         return new JSONObject().put("kind", "real-native-publications-with-public-emulator-GPS")

@@ -15,4 +15,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "betterTripperPod"
-include(":app", ":core", ":embedded")
+include(":app", ":core")

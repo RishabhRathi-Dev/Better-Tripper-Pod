@@ -24,6 +24,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -44,19 +45,20 @@ import dev.bettertripperpod.maps.EmbeddedTripAction
 import dev.bettertripperpod.maps.EmbeddedTurnReview
 import dev.bettertripperpod.maps.MapsAttachment
 import dev.bettertripperpod.maps.MapsProbe
+import dev.bettertripperpod.maps.TripOffer
 import dev.bettertripperpod.ui.AppScreen
 
 @Composable
 internal fun EmbeddedMapsTripControls(activity: Activity, showAction: Boolean) {
     val state by MapsAttachment.state.collectAsStateWithLifecycle()
     val following by MapsAttachment.following.collectAsStateWithLifecycle()
-    val available by MapsAttachment.embeddedSourceAvailable.collectAsStateWithLifecycle()
+    val offer by MapsAttachment.tripOffer.collectAsStateWithLifecycle()
     val hardware by PodHardwareService.state.collectAsStateWithLifecycle()
-    val startAction = if (hardware.active && hardware.link?.phase == PodBenchTransport.Phase.READY &&
-        available && PodHardwareService.nearbyGranted(activity) && PodHardwareEvidence.verifiedPeer(activity) != null
+    val startAction = if (offer == TripOffer.ATTACH && hardware.active && hardware.link?.phase == PodBenchTransport.Phase.READY &&
+        PodHardwareService.nearbyGranted(activity) && PodHardwareEvidence.verifiedPeer(activity) != null
     ) EmbeddedTripAction.SEND_TO_POD else EmbeddedTripAction.PREVIEW
     var review by remember { mutableStateOf<EmbeddedTurnReview?>(null) }
-    var changed by remember { mutableStateOf(false) }
+    var changed by remember(offer, state.generation) { mutableStateOf(false) }
     LifecycleResumeEffect(activity) {
         MapsAttachment.refresh()
         onPauseOrDispose { review = null }
@@ -64,34 +66,56 @@ internal fun EmbeddedMapsTripControls(activity: Activity, showAction: Boolean) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         ManeuverCard(
             stringResource(R.string.guidance_preview_heading), state.guidance,
-            if (changed) stringResource(R.string.maps_phone_review_changed) else guidanceStatus(state),
+            when (offer) {
+                TripOffer.WAITING -> stringResource(R.string.maps_embedded_waiting)
+                TripOffer.WATCH_NEXT -> stringResource(R.string.maps_watch_offer)
+                TripOffer.CANCEL_WATCH -> stringResource(R.string.maps_watching_next_trip)
+                TripOffer.ATTACH -> stringResource(R.string.maps_trip_available)
+                TripOffer.DETACH -> if (changed) stringResource(R.string.maps_phone_review_changed) else guidanceStatus(state)
+            },
         )
         if (following != null) {
             Text(stringResource(R.string.maps_embedded_following, maneuverLabel(checkNotNull(following).maneuver)))
         } else if (state.generation != null) {
             Text(stringResource(R.string.maps_embedded_following_unavailable), style = MaterialTheme.typography.bodySmall)
         }
-        if (showAction) FilledTonalButton(
-            onClick = {
-                changed = false
-                if (state.generation != null) MapsAttachment.stop()
-                else {
-                    startAction.start(MapsAttachment::attachEmbeddedTrip) { PodHardwareService.arm(it) }
-                    if (MapsAttachment.state.value.unavailableReason == GuidanceUnavailableReason.PHONE_APPROVAL_REQUIRED) {
-                        review = MapsAttachment.embeddedCurrentTurnForReview()
+        // Dispose any gesture in progress if the label, trip, or output permission changes.
+        if (showAction) key(offer, state.generation, startAction) {
+            val displayed = offer
+            val generation = state.generation
+            FilledTonalButton(
+                onClick = click@{
+                    if (MapsAttachment.tripOffer.value != displayed ||
+                        MapsAttachment.state.value.generation != generation
+                    ) return@click
+                    changed = false
+                    when (displayed) {
+                        TripOffer.WAITING -> Unit
+                        TripOffer.WATCH_NEXT -> MapsAttachment.watchNextTrip()
+                        TripOffer.CANCEL_WATCH -> MapsAttachment.cancelNextTripWatch()
+                        TripOffer.DETACH -> MapsAttachment.stop()
+                        TripOffer.ATTACH -> {
+                            startAction.start(MapsAttachment::attachEmbeddedTrip) { PodHardwareService.arm(it) }
+                            if (MapsAttachment.state.value.unavailableReason == GuidanceUnavailableReason.PHONE_APPROVAL_REQUIRED) {
+                                review = MapsAttachment.embeddedCurrentTurnForReview()
+                            }
+                        }
                     }
-                }
-            },
-            modifier = Modifier.fillMaxWidth(),
-            enabled = state.generation != null || available,
-        ) {
-            Text(stringResource(when {
-                state.generation != null -> R.string.stop_mirroring
-                startAction == EmbeddedTripAction.SEND_TO_POD -> R.string.maps_embedded_send_trip
-                else -> R.string.mirror_maps_trip
-            }))
+                },
+                modifier = Modifier.fillMaxWidth(),
+                enabled = displayed != TripOffer.WAITING,
+            ) {
+                Text(stringResource(when (displayed) {
+                    TripOffer.WATCH_NEXT -> R.string.maps_watch_next_trip
+                    TripOffer.CANCEL_WATCH -> R.string.maps_cancel_watch
+                    TripOffer.DETACH -> R.string.stop_mirroring
+                    TripOffer.ATTACH -> if (startAction == EmbeddedTripAction.SEND_TO_POD) {
+                        R.string.maps_embedded_send_trip
+                    } else R.string.mirror_maps_trip
+                    TripOffer.WAITING -> R.string.mirror_maps_trip
+                }))
+            }
         }
-        if (!available) Text(stringResource(R.string.maps_embedded_waiting))
         if (state.unavailableReason == GuidanceUnavailableReason.PHONE_APPROVAL_REQUIRED) {
             TextButton(onClick = {
                 review = MapsAttachment.embeddedCurrentTurnForReview()
@@ -173,8 +197,9 @@ internal fun EmbeddedMapsSettings(activity: Activity, onBack: () -> Unit) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.maps_watch_next_trip), Modifier.weight(1f))
             Switch(checked = watching, onCheckedChange = { enabled ->
+                message = null
                 if (!enabled) MapsAttachment.cancelNextTripWatch()
-                else if (!MapsAttachment.watchNextTrip(activity)) message = R.string.maps_watch_unavailable
+                else if (!MapsAttachment.watchNextTrip()) message = R.string.maps_watch_unavailable
             })
         }
     }
@@ -192,21 +217,19 @@ internal fun EmbeddedMapsProbe(activity: Activity, onBack: () -> Unit) {
     val status by MapsProbe.state.collectAsStateWithLifecycle()
     var snapshot by remember(status.running) { mutableStateOf<String?>(null) }
     LifecycleResumeEffect(activity) {
-        onPauseOrDispose {
-            snapshot = null
-            MapsProbe.dismissActiveSnapshot()
-        }
+        MapsProbe.checkExpiration()
+        onPauseOrDispose { snapshot = null }
     }
     AppScreen(stringResource(R.string.maps_probe_title), onBack = onBack) {
         Text(stringResource(R.string.maps_embedded_probe_description))
-        Button(onClick = { MapsProbe.start(activity) }, enabled = !status.running, modifier = Modifier.fillMaxWidth()) {
+        Button(onClick = { MapsProbe.start() }, enabled = !status.running, modifier = Modifier.fillMaxWidth()) {
             Text(stringResource(R.string.maps_probe_start))
         }
         OutlinedButton(onClick = {
-            if (MapsProbe.inspectActiveNotifications(activity)) snapshot = MapsProbe.state.value.activeSnapshot?.heading
+            snapshot = MapsProbe.snapshot()
         }, enabled = status.running, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.maps_embedded_snapshot)) }
         OutlinedButton(onClick = {
-            snapshot = MapsProbe.readTimeline()?.events?.joinToString("\n") { "${it.elapsedMillis} ms: ${it.category}" }
+            snapshot = MapsProbe.readTimeline()?.joinToString("\n") { "${it.elapsedMillis} ms: ${it.category}" }
         }, enabled = status.running, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.maps_probe_view_timeline)) }
         OutlinedButton(onClick = { MapsProbe.stop(); snapshot = null }, enabled = status.running, modifier = Modifier.fillMaxWidth()) {
             Text(stringResource(R.string.maps_probe_stop))
@@ -214,10 +237,10 @@ internal fun EmbeddedMapsProbe(activity: Activity, onBack: () -> Unit) {
         SelectionContainer { Text(status.diagnosticText) }
     }
     snapshot?.let { text ->
-        AlertDialog(onDismissRequest = { snapshot = null; MapsProbe.dismissActiveSnapshot() },
+        AlertDialog(onDismissRequest = { snapshot = null },
             title = { Text(stringResource(R.string.maps_embedded_snapshot)) },
             text = { SelectionContainer { Text(text, Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) } },
-            confirmButton = { TextButton(onClick = { snapshot = null; MapsProbe.dismissActiveSnapshot() }) {
+            confirmButton = { TextButton(onClick = { snapshot = null }) {
                 Text(stringResource(R.string.maps_probe_snapshot_close))
             } },
         )

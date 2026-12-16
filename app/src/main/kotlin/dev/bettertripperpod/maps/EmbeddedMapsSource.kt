@@ -103,6 +103,7 @@ internal class EmbeddedMapsSource(
     private var trackedSource: String? = null
     private var attachmentAdmittedAtMillis: Long? = null
     private var watchAfter: Long? = null
+    private var pausedAtMillis = -1L
     private var lastNow = -1L
     private var blocked = false
     private var latestUsable = false
@@ -111,12 +112,16 @@ internal class EmbeddedMapsSource(
     var latest: EmbeddedMapsPublication? = null
         private set
 
+    // Confirming a review preserves its original deadline across heartbeats.
+    // Only pair a preview or motion sample with the same observation.
+    private fun matchesCurrentCue(input: EmbeddedMapsPublication): Boolean =
+        latestUsable && state.guidance != null && state.deadlineMillis == input.observedAtMillis + maxAgeMillis
+
     fun distanceMotion(): EmbeddedMotion? {
         val input = latest ?: return null
-        if (!latestUsable || state.generation == null || state.guidance == null ||
+        if (!matchesCurrentCue(input) || state.generation == null ||
             !validNavigation(input) || !input.onRoute || input.rerouting || input.newRouteRequested ||
-            input.error != null || input.locationPending ||
-            state.deadlineMillis != input.observedAtMillis + maxAgeMillis) return null
+            input.error != null || input.locationPending) return null
         val step = input.current ?: return null
         val anchorIdentity = listOf(input.sourceSession, input.routeId, input.routeGeneration,
             step.index, step.symbolKey).joinToString(":")
@@ -175,8 +180,11 @@ internal class EmbeddedMapsSource(
         // that same tick. Conservatively wait for a strictly later observation.
         latestUsable = fresh(observed, nowMillis) && observed > withdrawalBarrier
         idleCompassAllowed = latestUsable && knownIdle(input)
+        // A failed capture can hide a whole trip. Never carry a one-shot watch
+        // across that gap or consume it on a mode-2 error envelope.
+        if (!latestUsable || input.error != null) watchAfter = null
         if (input.error == "delivery-overflow") {
-            endAttachment(); watchAfter = null
+            endAttachment()
             withdraw(nowMillis, GuidanceUnavailableReason.SOURCE_LOST)
             return "OVERFLOW"
         }
@@ -256,7 +264,7 @@ internal class EmbeddedMapsSource(
         endAttachment()
     }
 
-    fun malformed(nowMillis: Long) { watchAfter = null; withdraw(nowMillis, GuidanceUnavailableReason.UNSUPPORTED_LAYOUT) }
+    fun malformed(nowMillis: Long) = withdraw(nowMillis, GuidanceUnavailableReason.UNSUPPORTED_LAYOUT)
 
     fun advanceTime(nowMillis: Long) {
         if (nowMillis < 0 || nowMillis < lastNow) { unavailable(maxOf(lastNow, 0)); blocked = true; return }
@@ -300,9 +308,11 @@ internal class EmbeddedMapsSource(
         val key = trackedSource ?: return false
         if (state.phase !in setOf(MapsTripPhase.GUIDING, MapsTripPhase.WAITING_FOR_FRESH_GUIDANCE)) return false
         session.pauseAtVerifiedStop(generation, ++captureOrder, key, nowMillis)
+        if (state.phase != MapsTripPhase.PAUSED_AT_STOP) return false
+        pausedAtMillis = nowMillis
         invalidateReviews()
         following = null
-        return state.phase == MapsTripPhase.PAUSED_AT_STOP
+        return true
     }
 
     fun continuationReview(nowMillis: Long): EmbeddedContinuationReview? {
@@ -310,6 +320,8 @@ internal class EmbeddedMapsSource(
         val generation = state.generation ?: return null
         if (state.phase !in setOf(MapsTripPhase.PAUSED_AT_STOP, MapsTripPhase.RECOVERING)) return null
         val input = latest?.takeIf { latestUsable && fresh(it.observedAtMillis, nowMillis) } ?: return null
+        // A queued cue can arrive after Pause even if it was captured before it.
+        if (state.phase == MapsTripPhase.PAUSED_AT_STOP && input.observedAtMillis <= pausedAtMillis) return null
         val guidance = (reading(input) as? GuidanceReading.Available)?.guidance ?: return null
         return EmbeddedContinuationReview(generation, input.sourceSession, input.sequence, input.observedAtMillis,
             guidance, checkNotNull(input.current).symbolKey, continuationRevision)
@@ -349,6 +361,7 @@ internal class EmbeddedMapsSource(
 
     private fun withdraw(nowMillis: Long, reason: GuidanceUnavailableReason) {
         invalidateReviews()
+        watchAfter = null
         withdrawalBarrier = maxOf(withdrawalBarrier, nowMillis)
         latestUsable = false; idleCompassAllowed = false; following = null
         update(GuidanceReading.Unavailable(reason), nowMillis, nowMillis, nowMillis)
@@ -410,8 +423,8 @@ internal class EmbeddedMapsSource(
 
     private fun refreshFollowing(nowMillis: Long) {
         following = null
-        if (state.guidance == null || !latestUsable) return
-        val input = latest?.takeIf { fresh(it.observedAtMillis, nowMillis) && validNavigation(it) } ?: return
+        val input = latest ?: return
+        if (!matchesCurrentCue(input) || !fresh(input.observedAtMillis, nowMillis) || !validNavigation(input)) return
         val current = input.current ?: return
         val next = input.following?.takeIf { it.index > current.index && it.drawable != "da_turn_unknown" } ?: return
         val maneuver = approved(next)?.takeIf(next::permitsMapping) ?: return
@@ -429,7 +442,7 @@ internal class EmbeddedMapsSource(
             input.followingUnreadable -> FollowingPreviewStatus.UNREADABLE
             next == null -> FollowingPreviewStatus.MISSING_FROM_MAPS
             main != null && next.index <= main.index -> FollowingPreviewStatus.NOT_AFTER_CURRENT
-            state.guidance == null || !latestUsable -> FollowingPreviewStatus.WAITING_FOR_CURRENT
+            !matchesCurrentCue(input) -> FollowingPreviewStatus.WAITING_FOR_CURRENT
             else -> FollowingPreviewStatus.UNRECOGNIZED
         }
         return RideDiagnosticEvent.MapsArrows(main?.toDiagnostic(), next?.toDiagnostic(), state.guidance?.maneuver, preview, status)

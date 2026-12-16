@@ -39,7 +39,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import dev.bettertripperpod.core.model.GuidanceReading
-import dev.bettertripperpod.maps.MAPS_PACKAGE
+import dev.bettertripperpod.maps.MapsAttachment
 import dev.bettertripperpod.maps.MapsLaunchResult
 import dev.bettertripperpod.maps.MapsLauncher
 import dev.bettertripperpod.maps.MapsProbe
@@ -48,14 +48,13 @@ import dev.bettertripperpod.route.DebugRoutePlayback
 import dev.bettertripperpod.route.MockRouteMode
 import dev.bettertripperpod.route.MockRoutePhase
 import dev.bettertripperpod.route.MockRouteReplay
+import dev.bettertripperpod.route.canPrepareReplay
 import dev.bettertripperpod.ui.AppScreen
 import dev.bettertripperpod.ui.AppTheme
 import kotlinx.coroutines.delay
 
 class RouteTestActivity : PodComponentActivity() {
     private var mockAccess by mutableStateOf(false)
-    private var notificationAccess by mutableStateOf(false)
-    private var mapsInstalled by mutableStateOf(false)
     private var developerOptionsEnabled by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -63,7 +62,7 @@ class RouteTestActivity : PodComponentActivity() {
         enableEdgeToEdge()
         setContent {
             AppTheme {
-                var gpsSelected by rememberSaveable { mutableStateOf(false) }
+                var gpsSelected by rememberSaveable { mutableStateOf(MockRouteReplay.state.value.running) }
                 // Keep the simulation's saveable timeline alive when switching tabs.
                 val sectionState = rememberSaveableStateHolder()
                 AppScreen(title = stringResource(R.string.route_test_title), onBack = ::finish) {
@@ -90,9 +89,6 @@ class RouteTestActivity : PodComponentActivity() {
     override fun onResume() {
         super.onResume()
         mockAccess = MockRouteReplay.hasMockAccess(this)
-        notificationAccess = MapsProbe.hasGuidanceAccess(this)
-        mapsInstalled = dev.bettertripperpod.integration.PodEnvironment.isEmbedded() ||
-            packageManager.getLaunchIntentForPackage(MAPS_PACKAGE) != null
         developerOptionsEnabled = Settings.Global.getInt(contentResolver, Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 0) != 0
         MapsProbe.checkExpiration()
     }
@@ -101,9 +97,7 @@ class RouteTestActivity : PodComponentActivity() {
     private fun GpsReplay() {
         val replay by MockRouteReplay.state.collectAsStateWithLifecycle()
         val probe by MapsProbe.state.collectAsStateWithLifecycle()
-        val embeddedAvailable by dev.bettertripperpod.maps.MapsAttachment.embeddedSourceAvailable.collectAsStateWithLifecycle()
-        val guidanceAccess = if (dev.bettertripperpod.integration.PodEnvironment.isEmbedded()) embeddedAvailable else notificationAccess
-        var mapsOpened by rememberSaveable { mutableStateOf(false) }
+        val guidanceAccess by MapsAttachment.embeddedSourceAvailable.collectAsStateWithLifecycle()
         Text(stringResource(R.string.route_gps_description))
         Text(
             stringResource(
@@ -131,18 +125,6 @@ class RouteTestActivity : PodComponentActivity() {
                 ),
             )
         }
-        if (dev.bettertripperpod.integration.PodEnvironment.isEmbedded() && !guidanceAccess) {
-            Text(stringResource(R.string.maps_embedded_waiting))
-        } else if (!dev.bettertripperpod.integration.PodEnvironment.isEmbedded() && (!notificationAccess || !probe.listenerConnected)) {
-            Text(stringResource(R.string.route_gps_notification_setup))
-            OutlinedButton(
-                onClick = { openSettings(MapsProbe.notificationAccessIntent()) },
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(stringResource(R.string.maps_notification_access))
-            }
-        }
-        if (!mapsInstalled) Text(stringResource(R.string.route_gps_maps_unavailable))
         if (!replay.running && MockRouteReplay.hasPendingCleanup(this)) {
             Text(stringResource(R.string.route_gps_cleanup_pending))
             OutlinedButton(
@@ -153,10 +135,15 @@ class RouteTestActivity : PodComponentActivity() {
                 Text(stringResource(R.string.route_gps_cleanup))
             }
         } else if (!replay.running) {
-            val ready = mockAccess && guidanceAccess && (dev.bettertripperpod.integration.PodEnvironment.isEmbedded() || probe.listenerConnected) && mapsInstalled
+            val idle by MapsAttachment.idleCompassAllowed.collectAsStateWithLifecycle()
+            val trip by MapsAttachment.state.collectAsStateWithLifecycle()
+            val watching by MapsAttachment.watchingNextTrip.collectAsStateWithLifecycle()
+            val available = canPrepareReplay(idle, trip.generation != null, watching)
+            if (!guidanceAccess) Text(stringResource(R.string.maps_embedded_waiting))
+            else if (!available) Text(stringResource(R.string.mock_route_navigation_busy))
+            val ready = mockAccess && guidanceAccess && available
             Button(
                 onClick = {
-                    mapsOpened = false
                     startReplay(MockRouteMode.Direct)
                 },
                 enabled = ready,
@@ -166,7 +153,6 @@ class RouteTestActivity : PodComponentActivity() {
             }
             OutlinedButton(
                 onClick = {
-                    mapsOpened = false
                     startReplay(MockRouteMode.Reroute)
                 },
                 enabled = ready,
@@ -178,14 +164,14 @@ class RouteTestActivity : PodComponentActivity() {
             if (replay.readyToOpenMaps) {
                 Text(stringResource(R.string.route_gps_confirm_directions))
                 Button(
-                    onClick = { if (openMaps()) mapsOpened = true },
+                    onClick = { if (openMaps()) MockRouteReplay.recordMapOpened() },
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(stringResource(R.string.route_gps_open_maps))
                 }
                 OutlinedButton(
                     onClick = { MockRouteReplay.beginDriving(this@RouteTestActivity) },
-                    enabled = mapsOpened,
+                    enabled = replay.readyToDrive,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(stringResource(R.string.route_gps_begin))
@@ -252,9 +238,7 @@ class RouteTestActivity : PodComponentActivity() {
     }
 
     private fun startReplay(mode: MockRouteMode) {
-        if (!MapsProbe.start(this)) {
-            showMessage(R.string.maps_probe_wait)
-        } else if (!MockRouteReplay.start(this, mode)) {
+        if (!MockRouteReplay.start(this, mode)) {
             showMessage(R.string.route_gps_start_error)
         }
     }

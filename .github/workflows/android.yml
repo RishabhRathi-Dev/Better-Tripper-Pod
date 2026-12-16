@@ -15,7 +15,7 @@ defaults:
 
 jobs:
   build:
-    name: Test, lint and build APKs
+    name: Test, lint and verify Maps integration inputs
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -37,17 +37,17 @@ jobs:
           python3 -B core/src/test/resources/protocol/generate_crc_fixtures.py --check
           python3 -B -m unittest discover -s tools -p 'test_*.py'
           python3 -B -m unittest discover -s tools/maps_embed -p 'test_*.py'
-      - name: Run checks and assemble APKs
+      - name: Check both variants without proprietary Maps inputs
         run: |
-          bash ./gradlew --no-daemon --dependency-verification strict -PreleaseVersionCode="$GITHUB_RUN_NUMBER" \
+          # Skip the IDE listing finalizers that request the signed Maps host.
+          bash ./gradlew --no-daemon --dependency-verification strict \
             :core:test :app:testDebugUnitTest :app:testReleaseUnitTest \
-            :app:lintDebug :app:lintRelease :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease \
-            :embedded:testDebugUnitTest :embedded:testReleaseUnitTest \
-            :embedded:lintDebug :embedded:lintRelease :embedded:assembleDebug :embedded:assembleRelease
+            :app:lintDebug :app:lintRelease :app:packageDebug :app:packageRelease \
+            -x :app:createDebugApkListingFileRedirect -x :app:createReleaseApkListingFileRedirect
       - name: Print full lint reports
         if: always()
         run: |
-          for report in app/build/reports/lint-results-*.txt embedded/build/reports/lint-results-*.txt; do
+          for report in app/build/reports/lint-results-*.txt; do
             if [[ -f "$report" ]]; then
               cat "$report"
             fi
@@ -55,11 +55,9 @@ jobs:
       - name: Verify debug and release feature parity
         run: |
           apkanalyzer="$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
-          debug=app/build/outputs/apk/debug/app-debug.apk
-          release=app/build/outputs/apk/release/app-release-unsigned.apk
+          debug=app/build/intermediates/apk/debug/packageDebug/app-debug-unsigned.apk
+          release=app/build/intermediates/apk/release/packageRelease/app-release-unsigned.apk
           "$apkanalyzer" manifest print "$debug" > "$RUNNER_TEMP/debug-manifest.xml"
           "$apkanalyzer" manifest print "$release" > "$RUNNER_TEMP/release-manifest.xml"
           python3 -B tools/verify_apk_parity.py "$RUNNER_TEMP/debug-manifest.xml" "$RUNNER_TEMP/release-manifest.xml" "$debug" "$release"
-          python3 -B tools/maps_embedding_inventory.py \
-            --payload-debug embedded/build/outputs/apk/debug/embedded-debug.apk \
-            --payload-release embedded/build/outputs/apk/release/embedded-release-unsigned.apk
+          python3 -B tools/maps_embedding_inventory.py --payload-debug "$debug" --payload-release "$release"

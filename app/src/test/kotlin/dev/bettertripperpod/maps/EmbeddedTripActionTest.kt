@@ -13,6 +13,59 @@ class EmbeddedTripActionTest {
         following = right.copy(index = 2, mirrored = true, side = "1"), onRoute = true,
     )
 
+    @Test fun routeLaunchPreservesOnlyAnExplicitWatchAndRejectsQueuedEarlierNavigation() {
+        val source = EmbeddedMapsSource(approved = { it.suggestedManeuver })
+        assertEquals(TripOffer.WAITING, source.tripOffer)
+        source.accept(publication().copy(mode = 1), 100, 100)
+        assertEquals(TripOffer.WATCH_NEXT, source.tripOffer)
+        assertTrue(source.watchNextTrip(110))
+        assertEquals(TripOffer.CANCEL_WATCH, source.tripOffer)
+        source.routeOpened(200)
+        source.accept(publication(2, 150), 170, 201)
+        assertNull(source.state.generation)
+        assertTrue(source.watchingNextTrip)
+        source.accept(publication(3, 210), 210, 211)
+        assertNotNull(source.state.generation)
+        assertFalse(source.watchingNextTrip)
+        assertEquals(TripOffer.DETACH, source.tripOffer)
+        assertEquals(30_210L, source.state.deadlineMillis)
+
+        // A second route must not inherit that attachment.
+        source.routeOpened(220)
+        source.accept(publication(4, 230).copy(routeId = 20), 230, 231)
+        assertEquals(TripOffer.ATTACH, source.tripOffer)
+        assertNull(source.state.generation)
+        assertNull(source.state.guidance)
+        assertNull(source.following)
+    }
+
+    @Test fun cancellingTheWatchOrStartingWithoutItLeavesNewRoutesDetached() {
+        for (explicitlyCancelled in listOf(false, true)) {
+            val source = EmbeddedMapsSource()
+            source.accept(publication().copy(mode = 1), 100, 100)
+            if (explicitlyCancelled) {
+                assertTrue(source.watchNextTrip(110))
+                source.cancelNextTripWatch()
+            }
+            source.routeOpened(120)
+            source.accept(publication(2, 150), 150, 150)
+            assertNull(source.state.generation)
+            assertEquals(TripOffer.ATTACH, source.tripOffer)
+        }
+    }
+
+    @Test fun unavailableFreeDriveAndErrorPublicationsDoNotOfferToSendATrip() {
+        val source = EmbeddedMapsSource()
+        source.accept(publication().copy(mode = 3), 100, 100)
+        assertEquals(TripOffer.WAITING, source.tripOffer)
+        source.accept(publication(2, 200).copy(error = "missing-guided-state"), 200, 200)
+        assertEquals(TripOffer.WAITING, source.tripOffer)
+        source.accept(publication(3, 300), 300, 300)
+        assertEquals(TripOffer.ATTACH, source.tripOffer)
+        source.unavailable(310)
+        assertEquals(TripOffer.WAITING, source.tripOffer)
+    }
+
     @Test fun explicitSendAttachesAndArmsTheSameCurrentPairWithoutRenewingItsAge() {
         val source = EmbeddedMapsSource(approved = { it.suggestedManeuver })
         source.accept(publication(), 100, 100)

@@ -1,7 +1,6 @@
 package dev.bettertripperpod.diagnostics
 
 import dev.bettertripperpod.ble.PodWriteCategory
-import dev.bettertripperpod.core.model.GuidanceUnavailableReason
 import dev.bettertripperpod.core.model.Guidance
 import dev.bettertripperpod.core.model.Maneuver
 import dev.bettertripperpod.core.protocol.PodAppearance
@@ -77,20 +76,11 @@ class RideDiagnosticEventTest {
     }
 
     @Test
-    fun mapsCueReportsOnlyValidatedBitmapMetadata() {
-        val cue = RideDiagnosticEvent.MapsCue(
-            fresh = true,
-            reason = GuidanceUnavailableReason.UNKNOWN_MANEUVER,
-            verifiedFixture = false,
-            bitmapWidth = 90,
-            bitmapHeight = 90,
-            bitmapDigest = "a".repeat(64),
-        )
-        assertTrue(cue.describe().contains("90×90 · SHA-256"))
-        assertTrue(cue.describe().contains("unknown maneuver"))
-        assertFalse(cue.copy(bitmapWidth = 513).describe().contains("SHA-256"))
-        val privateText = "unexpected user text"
-        assertFalse(cue.copy(bitmapDigest = privateText).describe().contains(privateText))
+    fun mapsCueReportsOnlyValidatedNativeSymbolMetadata() {
+        val valid = MapsArrowDiagnostic.from("ic_roundabout", false, "3", "1", "2", 4, "1")
+        assertTrue(valid.describe().contains("exit=4, driving side=1"))
+        val invalid = MapsArrowDiagnostic.from("private text", false, "33", "4", "-1", 10, "3")
+        assertEquals("other artwork (type=?, side=?, subtype=?)", invalid.describe())
     }
 
     @Test fun reportsMapsDirectionAndPreviewOutcomeWithoutUnknownDrawableText() {

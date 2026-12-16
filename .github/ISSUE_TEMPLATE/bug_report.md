@@ -1,6 +1,6 @@
 ---
 name: Bug report
-about: Report a reproducible problem with the companion or development tools
+about: Report a reproducible problem with Maps, Pod controls or development tools
 title: ""
 labels: ""
 assignees: ""
@@ -19,7 +19,7 @@ Describe the expected behavior and what you observed.
 ## Environment
 
 - Project commit or build:
-- Standalone companion or embedded integration:
+- Build variant (phone release or emulator debug):
 - Phone model and Android version:
 - Google Maps version (if relevant):
 - Pod model/firmware, if known:

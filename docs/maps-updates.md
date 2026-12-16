@@ -1,10 +1,11 @@
 # Updating Maps with the integrated Pod payload
 
-The integrated app remains one Maps interface with an isolated Pod payload.
-Updating it means preparing a newer Maps base, adapting the small native bridge,
-then embedding the same shared Pod feature code into a new patched APK. The
-installed clone is `app.bettertripper.android.apps.maps`; stock Google Maps can
-remain installed and receive its own Play Store updates independently.
+**Better Tripper Pod** opens Maps and exposes the Pod controls through its
+**Pod** button. For a Pod code update, follow the [local build guide](../README.md)
+and install the signed ARM release APK over `app.bettertripper.android.apps.maps`.
+The [assembler](../tools/maps_embed/README.md) packages the private Pod code in
+that APK. Stock Google Maps can remain installed and update independently.
+Changing the Maps version also requires a reviewed native bridge.
 
 A stock Play Store update cannot update this separately signed clone. Android
 checks the signing certificate when updating an installed package. The clone must
@@ -59,8 +60,9 @@ original APK. No newer Maps adapter has been validated by this change.
    and assume their meaning. Retain the atomic-pair and callback ordering contract.
 3. Add the reviewed profile under `tools/maps_embed/profiles/`, update the manifest
    version contract and changed-DEX expectations, then run the compatibility check.
+   Pin each reviewed baseline filename and SHA-256 in `tools/maps_embed/assemble.py`.
    Adding fingerprints alone does not port the bridge. Pod UI, BLE, codec and
-   settings stay in the shared `:embedded` payload unless that version requires a
+   settings stay in the private payload built by `:app` unless that version requires a
    demonstrated platform adjustment.
 4. Run host/unit tests and the embedded emulator acceptance harness against that
    version: guidance advancement, rerouting, direct route replacement, source

@@ -16,7 +16,7 @@
     <string name="pod_hardware_connect">Connect to Pod</string>
     <string name="pod_hardware_use_connected">Use connected Pod for navigation</string>
     <string name="pod_hardware_arm">Send Maps guidance to Pod</string>
-    <string name="pod_hardware_arm_unavailable">Connect your Pod, grant Notification access, and attach a Maps trip to enable Pod guidance.</string>
+    <string name="pod_hardware_arm_unavailable">Connect your Pod and attach an active Maps trip to enable guidance.</string>
     <string name="pod_hardware_pause">Stop Pod guidance</string>
     <string name="pod_hardware_stop">Stop Pod connection</string>
     <string name="pod_hardware_running">Pod connection session active.</string>
@@ -29,7 +29,6 @@
     <string name="pod_hardware_attached_reconnecting">Maps trip attached. Reconnecting to your Pod…</string>
     <string name="pod_hardware_auto_heading">Connection preferences</string>
     <string name="pod_hardware_show_status">Allow silent status notification</string>
-    <string name="pod_hardware_access_lost">Notification access was lost. Maps guidance stopped.</string>
     <string name="pod_hardware_start_failed">Android could not start the Pod connection.</string>
     <string name="pod_hardware_turn_needed">Confirm the matching arrow in the Pod bench before sending this turn.</string>
     <string name="pod_hardware_foreground_on">Connect when the app opens</string>

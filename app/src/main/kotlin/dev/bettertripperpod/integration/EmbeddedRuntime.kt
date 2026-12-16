@@ -8,7 +8,6 @@ import dev.bettertripperpod.maps.EmbeddedMapsRuntime
 /** Reflection boundary uses only boot-classloader types; no Kotlin type crosses into Maps. */
 object EmbeddedRuntime {
     @JvmStatic fun install(application: Application) {
-        PodEnvironment.markEmbedded()
         PodAppVisibility.install(application)
         EmbeddedMapsRuntime.install(application)
     }

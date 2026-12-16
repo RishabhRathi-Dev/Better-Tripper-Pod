@@ -1,113 +1,26 @@
-"""Check resumed Pod controls and screen-lock simulation on a dedicated, unlocked emulator.
+"""Check Maps and Pod navigation and simulation on the dedicated, unlocked lab emulator.
 
-Uses existing debug/test APKs and English UI labels. No Pod is connected or started.
-The emulator must have no remembered Pod, active app service, or running instrumentation.
+Uses only the installed integrated debug app and English labels. The optional
+developer instrumentation harness is not required for this check.
 """
 
 import argparse
-from contextlib import ExitStack
-from pathlib import Path
 import re
-import shlex
 import subprocess
 import sys
 import time
 import uuid
 import xml.etree.ElementTree as ET
 
-from driving_test import APP, ROOT, DrivingFailure, Emulator, cleanup, find_adb, log, start_probe, wait_for
+from driving_test import APP, LAUNCH_INTENT, SERIAL, DrivingFailure, Emulator, find_adb, log, wait_for
 
 
-MAIN = f"{APP}/dev.bettertripperpod.MainActivity"
-GPS = "Bag / pocket (GPS)"
-MAGNETIC = "Mounted phone (magnetic)"
-COMPASS = "Show Compass when Maps is idle"
-CONSENT = "I’m parked upright, the phone is secured, and the selected edge points forward."
-SENSORS = {"acceleration": "0:0:9.81", "gyroscope": "0:0:0", "magnetic-field": "0:35:-40"}
 # DebugRoutePlayback starts with Route preview (4s), then Attach to trip 1 (6s).
 # Checkpoint 3 therefore cannot be reached with less than 10s of visible-only playback.
 INITIAL_CHECKPOINT = (1, 23)
 CATCH_UP_CHECKPOINT = 3
 CATCH_UP_SECONDS = 4 + 6
 SCREEN_LOCK_SECONDS = 12
-
-
-def private_file_kind(emulator, path):
-    quoted = shlex.quote(path)
-    return emulator.shell("run-as", APP, "sh", "-c",
-                          f"if [ -f {quoted} ]; then echo file; elif [ -e {quoted} ]; then echo other; else echo missing; fi")
-
-
-def private_bytes(emulator, path):
-    # Text-mode ADB helpers strip whitespace; byte-for-byte preference verification must not.
-    return subprocess.run(emulator.command_prefix + ["exec-out", "run-as", APP, "cat", path],
-                          check=True, capture_output=True, timeout=20).stdout
-
-
-class DisplayPreferencesBackup:
-    """Keep both Android preference files, including their original absence, until verified restore."""
-
-    names = ("pod-display.xml", "pod-display.xml.bak")
-
-    def __init__(self, emulator):
-        self.emulator = emulator
-        self.directory = f"files/controls-ui-{uuid.uuid4().hex}"
-        self.original = {}
-        self.complete = False
-
-    def capture(self):
-        self.emulator.shell("run-as", APP, "mkdir", "-p", self.directory)
-        for name in self.names:
-            source = f"shared_prefs/{name}"
-            kind = private_file_kind(self.emulator, source)
-            if kind not in {"file", "missing"}:
-                raise DrivingFailure(f"Unexpected preference path type: {source} ({kind}).")
-            self.original[name] = private_bytes(self.emulator, source) if kind == "file" else None
-            if kind == "file":
-                backup = f"{self.directory}/{name}"
-                self.emulator.shell("run-as", APP, "cp", source, backup)
-                if private_bytes(self.emulator, backup) != self.original[name]:
-                    raise DrivingFailure(f"Could not verify preference backup {backup}.")
-        self.complete = True
-
-    def clear_for_test(self):
-        if not self.complete:
-            raise DrivingFailure("Cannot clear preferences before their complete backup.")
-        self.emulator.shell("run-as", APP, "rm", "-f", *(f"shared_prefs/{name}" for name in self.names))
-
-    def restore(self):
-        if not self.complete:
-            return  # No original file is changed until capture succeeds for both files.
-        failures = []
-        for name, original in self.original.items():
-            try:
-                target = f"shared_prefs/{name}"
-                if original is None:
-                    self.emulator.shell("run-as", APP, "rm", "-f", target)
-                    if private_file_kind(self.emulator, target) != "missing":
-                        raise DrivingFailure(f"Preference absence was not restored: {target}.")
-                else:
-                    self.emulator.shell("run-as", APP, "mkdir", "-p", "shared_prefs")
-                    self.emulator.shell("run-as", APP, "cp", f"{self.directory}/{name}", target)
-                    if private_bytes(self.emulator, target) != original:
-                        raise DrivingFailure(f"Preference bytes were not restored: {target}.")
-            except (DrivingFailure, OSError, subprocess.SubprocessError) as error:
-                failures.append(str(error))
-        if failures:
-            raise DrivingFailure(f"Preference restore failed; backups retained at {APP}:{self.directory}: " + "; ".join(failures))
-        self.emulator.shell("run-as", APP, "rm", "-f", *(f"{self.directory}/{name}" for name in self.names))
-        self.emulator.shell("run-as", APP, "rmdir", self.directory)
-
-
-def sensor(emulator, name, value=None):
-    if value is not None:
-        emulator.console("sensor", "set", name, value)
-        return None
-    response = emulator.command("emu", "sensor", "get", name)
-    match = re.search(r"=\s*([^\r\n]+)", response)
-    if not match or not response.splitlines() or response.splitlines()[-1] != "OK":
-        raise DrivingFailure(f"Could not read emulator sensor {name}: {response}")
-    return match[1].strip()
 
 
 class ControlsUi:
@@ -119,14 +32,26 @@ class ControlsUi:
 
     def layout(self):
         self.emulator.shell("rm", "-f", self.path)
-        self.emulator.shell("uiautomator", "dump", self.path)
-        return ET.fromstring(self.emulator.shell("cat", self.path))
+        # While Maps hands focus to Compose, Android can return success with
+        # a null accessibility root and no XML. Never reuse the prior screen.
+        for _ in range(3):
+            result = self.emulator.shell("uiautomator", "dump", self.path)
+            if self.path in result:
+                break
+            time.sleep(0.5)
+        else:
+            raise DrivingFailure("Could not inspect the current Maps screen.")
+        tree = ET.fromstring(self.emulator.shell("cat", self.path))
+        root = tree.find("node")
+        if root is None or root.get("package") != APP:
+            raise DrivingFailure("The integrated Maps app is not in the foreground.")
+        return tree
 
     @staticmethod
     def node(tree, label):
         parents = {node: parent for parent in tree.iter() for node in parent}
         for node in tree.iter("node"):
-            if label in (node.get("text"), node.get("content-desc")):
+            if node.get("package") == APP and label in (node.get("text"), node.get("content-desc")):
                 target = node
                 while target.get("clickable") != "true" and target in parents:
                     target = parents[target]
@@ -134,103 +59,82 @@ class ControlsUi:
         return None
 
     def find(self, label):
-        for _ in range(3):
+        for _ in range(5):
             node = self.node(self.layout(), label)
             if node is not None:
                 return node
             time.sleep(0.3)
         raise DrivingFailure(f"Could not see {label!r}; use an English, unlocked emulator UI.")
 
-    def reveal(self, label, upward=False):
+    def reveal(self, label):
         for _ in range(10):
             tree = self.layout()
             if self.node(tree, label) is not None:
                 return
             bounds = tree.find("node").get("bounds", "")
             _, _, width, height = map(int, re.findall(r"-?\d+", bounds))
-            start, end = (0.3, 0.8) if upward else (0.8, 0.3)
-            self.emulator.shell("input", "swipe", str(width // 2), str(int(height * start)),
-                                str(width // 2), str(int(height * end)), "300")
+            self.emulator.shell("input", "swipe", str(width // 2), str(int(height * 0.8)),
+                                str(width // 2), str(int(height * 0.3)), "300")
         raise DrivingFailure(f"Could not scroll to {label!r}.")
 
-    def tap(self, label):
-        node = self.find(label)
-        if node.get("enabled") != "true":
+    def tap(self, label, tree=None):
+        node = self.find(label) if tree is None else self.node(tree, label)
+        if node is None:
+            raise DrivingFailure(f"Missing control: {label}.")
+        if node.get("enabled") != "true" or node.get("clickable") != "true":
             raise DrivingFailure(f"Control is disabled: {label}.")
         left, top, right, bottom = map(int, re.findall(r"-?\d+", node.get("bounds", "")))
         self.emulator.shell("input", "tap", str((left + right) // 2), str((top + bottom) // 2))
         time.sleep(0.3)
 
-    def checked(self, label):
-        return self.find(label).get("checked") == "true"
-
     def back(self):
         self.emulator.key("KEYCODE_BACK")
         time.sleep(0.3)
 
-    def checkpoint(self):
-        for node in self.layout().iter("node"):
+    def checkpoint(self, tree=None):
+        if tree is None:
+            tree = self.layout()
+        for node in tree.iter("node"):
             match = re.match(r"(\d+) of (\d+)\b", node.get("text", ""))
             if match:
                 return int(match[1]), int(match[2])
         raise DrivingFailure("The simulation checkpoint is not visible.")
 
 
-def require_no_service(emulator):
-    services = emulator.shell("dumpsys", "activity", "services", APP)
-    if "PodHardwareService" in services or "MockRouteReplayService" in services:
-        raise DrivingFailure("Stop the emulator's Pod/replay session before testing; this check must not start either service.")
-
-
-def require_no_pod_evidence(emulator):
-    for name in ("pod-hardware-evidence", "pod-hardware-evidence.bak"):
-        if private_file_kind(emulator, f"no_backup/{name}") != "missing":
-            raise DrivingFailure("Use a dedicated emulator without remembered Pod evidence or auto-connect opt-ins.")
-
-
-def restore_preferences(emulator, preferences):
-    try:
-        emulator.shell("am", "force-stop", APP)
-    except (OSError, subprocess.SubprocessError) as error:
-        raise DrivingFailure(f"App could not be stopped; preference backups retained at {APP}:{preferences.directory}.") from error
-    preferences.restore()
-
-
-def resumed_controls(emulator, probe, ui):
-    emulator.shell("am", "start", "-W", "-f", "0x10008000", "-n", MAIN)
-    probe.call("openPodControls")  # Existing controls A must survive below log and B.
-    ui.reveal(COMPASS)
-    ui.tap(COMPASS)
-    ui.reveal(GPS)
-    ui.tap(GPS)
-    ui.reveal("Ride diagnostics", upward=True)
+def open_driving_test(emulator, ui):
+    emulator.shell("am", "start", "-W", *LAUNCH_INTENT)
+    ui.tap("Pod")
+    ui.find("Tests and diagnostics")
+    ui.tap("Attach the next Maps trip")
+    ui.back()
+    ui.tap("Pod")
+    ui.tap("Cancel next-trip attachment")
+    ui.find("Attach the next Maps trip")
+    log("PASS next-trip preview survives returning to Maps and can be cancelled")
+    ui.reveal("Open Pod controls")
+    ui.tap("Open Pod controls")  # Pod home → hardware controls
+    ui.find("Tripper Pod controls")
+    ui.reveal("Ride diagnostics")
     ui.tap("Ride diagnostics")
-    probe.call("openPodControls")
-    ui.reveal("Automatic appearance")
-    ui.reveal(MAGNETIC)
-    ui.tap(MAGNETIC)
-    ui.reveal("Calibrate mount")
-    ui.tap("Calibrate mount")
-    ui.reveal(CONSENT)
-    ui.tap(CONSENT)
-    wait_for("stable assisted calibration", lambda: ui.find("Save alignment").get("enabled") == "true", timeout=20)
-    ui.tap("Save alignment")
-    ui.reveal(COMPASS, upward=True)
-    ui.tap(COMPASS)
+    ui.find("Record ride diagnostics")
     ui.back()
+    ui.find("Tripper Pod controls")
     ui.back()
-    ui.reveal("Automatic appearance")
-    ui.reveal(COMPASS)
-    if ui.checked(COMPASS):
-        raise DrivingFailure("Older controls retained the previous Compass enabled flag.")
-    ui.tap(COMPASS)
-    ui.reveal(MAGNETIC)
-    if not ui.checked(MAGNETIC):
-        raise DrivingFailure("Older controls retained the previous Compass source.")
-    ui.reveal("Recalibrate mount")
-    ui.find("Confirm phone is secured in the calibrated mount")
-    require_no_service(emulator)
-    log("PASS existing controls A retained automatic appearance and reloaded source, toggle and saved calibration changed in B")
+    ui.tap("Tests and diagnostics")
+    ui.reveal("Driving test")
+    ui.tap("Driving test")
+
+
+def check_manual_simulation(ui):
+    for number in range(1, INITIAL_CHECKPOINT[1] + 1):
+        # Validate the number and locate Next on the same screen snapshot.
+        tree = ui.layout()
+        if ui.checkpoint(tree) != (number, INITIAL_CHECKPOINT[1]):
+            raise DrivingFailure(f"Unexpected simulation checkpoint instead of {number}.")
+        ui.tap("Next check", tree)
+    ui.find("Simulation complete")
+    ui.tap("Reset")
+    log("PASS all 23 in-app simulation checkpoints")
 
 
 def verify_simulation_catch_up(before, after, visible_seconds, asleep_seconds):
@@ -245,9 +149,6 @@ def verify_simulation_catch_up(before, after, visible_seconds, asleep_seconds):
 
 
 def screen_lock_simulation(emulator, ui):
-    ui.back()
-    ui.tap("Tests and diagnostics")
-    ui.tap("Driving test")
     started_at = time.monotonic()  # Includes lookup/tap overhead, giving a conservative visible-time upper bound.
     ui.tap("Run simulation")
     before = ui.checkpoint()
@@ -268,61 +169,33 @@ def screen_lock_simulation(emulator, ui):
     inspected_at = time.monotonic()
     verify_simulation_catch_up(before, after, (asleep_at - started_at) + (inspected_at - waking_at), waking_at - asleep_at)
     ui.tap("Pause")
-    require_no_service(emulator)
+    emulator.require_no_service()
     log(f"PASS first resumed snapshot included screen-lock time: checkpoint {before[0]} -> {after[0]}")
 
 
 def run(args):
-    for apk in (args.apk, args.test_apk):
-        if not apk.is_file():
-            raise DrivingFailure(f"Missing APK {apk}; build debug and debugAndroidTest APKs first.")
     emulator = Emulator(args.adb, args.serial, args.verbose)
     emulator.check_target()
-    if emulator.shell("am", "get-current-user") != "0":
-        raise DrivingFailure("Use a dedicated emulator's primary Android user (0).")
-    if APP in emulator.shell("dumpsys", "activity", "instrumentation"):
-        raise DrivingFailure("Another instrumentation run is active; wait for it to finish.")
-    require_no_service(emulator)
-    if f"package:{APP}" in emulator.shell("pm", "list", "packages", APP).splitlines():
-        require_no_pod_evidence(emulator)
-    emulator.install(args.apk)
-    emulator.install(args.test_apk)
-    require_no_pod_evidence(emulator)
-    emulator.shell("am", "force-stop", APP)
-    original_sensors = {name: sensor(emulator, name) for name in SENSORS}
-    preferences = DisplayPreferencesBackup(emulator)
     ui = ControlsUi(emulator)
-    errors = []
     try:
-        preferences.capture()
-        preferences.clear_for_test()
-        for name, value in SENSORS.items():
-            sensor(emulator, name, value)
-        with ExitStack() as stack:
-            probe, _ = start_probe(emulator, stack, errors, notification_access=False)
-            resumed_controls(emulator, probe, ui)
-            screen_lock_simulation(emulator, ui)
+        open_driving_test(emulator, ui)
+        check_manual_simulation(ui)
+        screen_lock_simulation(emulator, ui)
+        ui.back()
+        ui.find("Tests and diagnostics")
+        ui.back()
+        ui.find("Pod")
+        log("PASS Maps launcher, Pod controls, diagnostics and Back to Maps")
     finally:
-        # Probe.close runs first; terminate the app before replacing SharedPreferences files.
-        cleanup(restore_preferences, errors, emulator, preferences)
-        for name, value in original_sensors.items():
-            cleanup(sensor, errors, emulator, name, value)
-        cleanup(emulator.shell, errors, "rm", "-f", ui.path)
-    if errors:
-        raise DrivingFailure("Test cleanup failed: " + "; ".join(errors))
-    log("Controls UI checks passed; original preference files and emulator sensors restored.")
+        emulator.shell("rm", "-f", ui.path)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--serial", required=True, help="Dedicated Android emulator serial, e.g. emulator-5556.")
+    parser.add_argument("--serial", required=True, choices=[SERIAL])
     parser.add_argument("--adb", default=find_adb())
-    parser.add_argument("--apk", type=Path, default=ROOT / "app/build/outputs/apk/debug/app-debug.apk")
-    parser.add_argument("--test-apk", type=Path, default=ROOT / "app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk")
     parser.add_argument("--verbose", action="store_true")
     args = parser.parse_args()
-    if not re.fullmatch(r"emulator-\d+", args.serial):
-        parser.error("Only an explicitly selected Android emulator is supported.")
     if not args.adb:
         parser.error("Set ANDROID_HOME or pass --adb to locate Android platform-tools.")
     try:

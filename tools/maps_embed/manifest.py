@@ -101,9 +101,8 @@ def merge(host_bytes, payload_bytes):
         if name.startswith('.'): name = payload_package + name
         if not name.startswith('dev.bettertripperpod.'):
             raise ValueError('Unexpected non-Pod component: ' + name)
-        if name == 'dev.bettertripperpod.maps.MapsNotificationListener':
-            skipped.append(name + ':replaced-by-internal-source'); continue
-        # Work on a separately parsed copy so removing intent filters is index-stable.
+        if values.get('permission') == 'android.permission.BIND_NOTIFICATION_LISTENER_SERVICE':
+            raise ValueError('Pod must use the in-process Maps source')
         imported = import_chunks(payload, host, payload.chunks[start:end])
         current = imported[0]
         replacement_attrs = []
@@ -119,21 +118,12 @@ def merge(host_bytes, payload_bytes):
         if kind == 'activity':
             replacement_attrs.append(host._attribute('theme', 16974401, 'reference', ANDROID))  # SDK 36 android.R.style.Theme_Material_Light_NoActionBar
         host._replace_attrs(current, replacement_attrs)
-        # Remove only the launcher intent-filter; share review and protected services remain.
-        i = 1
-        while i < len(imported) - 1:
-            if u16(imported[i], 0) != 0x102 or tag(host, imported[i]) != 'intent-filter': i += 1; continue
-            depth, j = 1, i + 1
-            while depth:
-                if u16(imported[j], 0) == 0x102: depth += 1
-                elif u16(imported[j], 0) == 0x103: depth -= 1
-                j += 1
-            launcher = any(u16(c, 0) == 0x102 and attrs(host, c).get('name') == 'android.intent.category.LAUNCHER' for c in imported[i:j])
-            if launcher: del imported[i:j]
-            else: i = j
         # No nested OS-visible value may contain an unresolved payload resource either.
         for nested in imported:
             if u16(nested, 0) == 0x102:
+                if attrs(host, nested).get('name') in ('android.intent.category.LAUNCHER',
+                                                       'android.service.notification.NotificationListenerService'):
+                    raise ValueError('Standalone Pod entry is forbidden')
                 for attribute in host.attributes(nested):
                     if attribute[15] in (1, 2) and (u32(attribute, 16) >> 24) == 0x80:
                         raise ValueError('Nested payload resource escapes into manifest')

@@ -69,7 +69,7 @@ internal object DebugRoutePlayback {
             reason = GuidanceUnavailableReason.REROUTING,
         ),
         stage(
-            "Notification removed", "The current guidance source drops during recalculation.", 5,
+            "Guidance lost", "The current guidance source drops during recalculation.", 5,
             source = null, reason = GuidanceUnavailableReason.SOURCE_LOST,
             event = RouteFixtureEvent.REMOVE,
         ),
@@ -78,7 +78,7 @@ internal object DebugRoutePlayback {
             reason = GuidanceUnavailableReason.STALE, event = RouteFixtureEvent.DELAYED,
         ),
         guidance(
-            "Replacement notification", "The replacement source has a fresh cue for the same synthetic trip.", 6,
+            "Replacement source", "The replacement source has a fresh cue for the same synthetic trip.", 6,
             Maneuver.LEFT, "160 m", "2.9 km", source = "B", event = RouteFixtureEvent.CONTINUE,
         ),
         stage(

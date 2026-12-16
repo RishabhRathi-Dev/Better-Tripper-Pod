@@ -3,7 +3,6 @@ package dev.bettertripperpod.ble
 import android.app.Activity
 import android.app.Application
 import android.os.Bundle
-import dev.bettertripperpod.integration.PodEnvironment
 
 /** One app-open session across Maps and its Pod screens; internal navigation is not a new opening. */
 internal object PodAppVisibility : Application.ActivityLifecycleCallbacks {
@@ -25,7 +24,7 @@ internal object PodAppVisibility : Application.ActivityLifecycleCallbacks {
     }
 
     private fun owns(activity: Activity): Boolean = activity.javaClass.name.startsWith("dev.bettertripperpod.") ||
-        PodEnvironment.isEmbedded() && activity.javaClass.name == "com.google.android.maps.MapsActivity"
+        activity.javaClass.name == "com.google.android.maps.MapsActivity"
 
     override fun onActivityStarted(activity: Activity) { if (owns(activity)) session.started(activity) }
     override fun onActivityResumed(activity: Activity) = resumed(activity)

@@ -56,8 +56,10 @@ FEATURES = {
                 "sources": ["VariantTools.kt", "diagnostics/RideDiagnostics.kt", "ble/PodTransportTimeline.kt"],
                 "tests": ["RideDiagnosticEventTest", "PodTransportTimelineTest", "FakeGuidanceSinkTest"]},
     "maps_symbols_and_trip_consent": {"components": ["MapsSettingsActivity", "MapsProbeActivity", "MainActivity"],
-                "sources": ["MapsSettingsActivity.kt", "maps/CustomMapsSymbols.kt", "MapsTripOptions.kt"],
-                "tests": ["MapsSymbolMappingTest", "MapsReviewSnapshotTest", "MapsContinuationReviewTest", "MapsPostClockTest"]},
+                "sources": ["MapsSettingsActivity.kt", "maps/EmbeddedSymbolSettings.kt", "maps/EmbeddedMapsSource.kt",
+                            "EmbeddedMapsControls.kt", "MapsTripOptions.kt"],
+                "tests": ["EmbeddedSymbolSettingsTest", "EmbeddedMapsSourceTest", "MapsContinuationReviewTest",
+                          "EmbeddedMapsSymbolRecognizerTest"]},
     "share_and_route_editor": {"components": ["MainActivity"],
                 "sources": ["MainActivity.kt", "maps/SharedPlaceImport.kt", "ui/RouteEditor.kt", "maps/MapsLauncher.kt"],
                 "tests": ["SharedPlaceImportTest", "MapsLauncherTest", "RouteEditorViewModelTest", "DestinationViewModelTest"]},
@@ -322,6 +324,26 @@ def class_name(name, package):
     return package + name if name.startswith(".") else name if "." in name else package + "." + name
 
 
+def matches_activity_intent(node, action, category, mime_type=None):
+    # Android resolves one filter at a time. Combining attributes from separate
+    # filters would accept a launcher or share target that cannot actually open.
+    if node.tag not in {"activity", "activity-alias"}:
+        return False
+    for intent in node.findall("intent-filter"):
+        if not any(a.get(ANDROID + "name") == action for a in intent.findall("action")):
+            continue
+        if not any(c.get(ANDROID + "name") == category for c in intent.findall("category")):
+            continue
+        data = intent.findall("data")
+        if mime_type is None:
+            if not data:
+                return True
+        elif any(d.get(ANDROID + "mimeType") == mime_type for d in data) and not any(
+                d.get(ANDROID + "scheme") for d in data):
+            return True
+    return False
+
+
 def manifest_inventory(root, default_package=POD_PACKAGE):
     package = root.get("package", default_package)
     application = root.find("application")
@@ -335,6 +357,8 @@ def manifest_inventory(root, default_package=POD_PACKAGE):
         if name in components:
             raise ValueError("Duplicate manifest component " + name)
         components[name] = {"kind": node.tag, "attributes": dict(node.attrib),
+                            "launcher": matches_activity_intent(node, "android.intent.action.MAIN", "android.intent.category.LAUNCHER"),
+                            "text_share": matches_activity_intent(node, "android.intent.action.SEND", "android.intent.category.DEFAULT", "text/plain"),
                             "actions": sorted({item.get(ANDROID + "name") for item in node.findall("intent-filter/action")}),
                             "categories": sorted({item.get(ANDROID + "name") for item in node.findall("intent-filter/category")}),
                             "mime_types": sorted({item.get(ANDROID + "mimeType") for item in node.findall("intent-filter/data") if item.get(ANDROID + "mimeType")}),
@@ -400,16 +424,47 @@ def fgs_mask(value):
     return sum(FGS_TYPES[item] for item in set(values))
 
 
-def validate_components(inventory, source, replaced_components=(), inherited_permissions=None):
+def validate_app_entries(manifest, *, integrated):
+    # Maps also declares a projection service with MAIN/LAUNCHER. Only an
+    # activity or an activity alias creates an app icon.
+    components = manifest["components"]
+    launchers = {name for name, item in components.items() if item["launcher"]}
+    expected = {"com.google.android.maps.MapsActivity"} if integrated else set()
+    if launchers != expected:
+        raise ValueError("Missing Maps launcher or separate launcher added: " + repr(sorted(launchers)))
+    for name in launchers:
+        launcher = components[name]
+        if (launcher["kind"] != "activity" or launcher["attributes"].get(ANDROID + "exported") != "true"
+                or launcher["attributes"].get(ANDROID + "enabled", "true") != "true"
+                or manifest["application"].get(ANDROID + "enabled", "true") != "true"):
+            raise ValueError("Maps launcher must be enabled and exported")
+    for name, item in components.items():
+        attrs = item["attributes"]
+        if (attrs.get(ANDROID + "permission") == "android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
+                or "android.service.notification.NotificationListenerService" in item["actions"]):
+            raise ValueError("Maps guidance must not require a notification listener: " + name)
+        if not name.startswith(POD_PACKAGE + "."):
+            continue
+        if attrs.get(ANDROID + "process"):
+            raise ValueError("Pod component must stay in the Maps main process: " + name)
+        # Handle the source values and AAPT's compiled integer enum values.
+        if (ANDROID + "taskAffinity" in attrs
+                or attrs.get(ANDROID + "documentLaunchMode", "none") not in {"none", "0", "0x0"}
+                or attrs.get(ANDROID + "launchMode", "standard") not in {"standard", "singleTop", "0", "1", "0x0", "0x1"}):
+            raise ValueError("Pod controls must share the Maps task: " + name)
+    main = components.get(POD_PACKAGE + ".MainActivity")
+    if main is None or "android.intent.category.LAUNCHER" in main["categories"] or "android.intent.action.MAIN" in main["actions"]:
+        raise ValueError("Embedded Pod must not add a separate launcher")
+    if main["attributes"].get(ANDROID + "exported") != "true" or not main["text_share"]:
+        raise ValueError("Reviewed text/plain share import must remain reachable")
+    return sorted(launchers)
+
+
+def validate_components(inventory, source, inherited_permissions=None):
     manifest = inventory["manifest"]
     components = manifest["components"]
-    replaced = set(replaced_components)
-    if not replaced <= {POD_PACKAGE + ".maps.MapsNotificationListener"}:
-        raise ValueError("Only the notification listener can be replaced by the in-process source")
     expected = source["manifest"]["components"]
     for name, previous in expected.items():
-        if name in replaced:
-            continue
         current = components.get(name)
         if current is None or current["kind"] != previous["kind"]:
             raise ValueError("Missing or changed Pod feature component: " + name)
@@ -417,8 +472,6 @@ def validate_components(inventory, source, replaced_components=(), inherited_per
         if descriptor not in inventory["payload_classes"]:
             raise ValueError("Pod component has no payload class definition: " + name)
         attrs = current["attributes"]
-        if attrs.get(ANDROID + "process"):
-            raise ValueError("Pod component must stay in the Maps main process: " + name)
         if name != POD_PACKAGE + ".MainActivity" and attrs.get(ANDROID + "exported", "false") != previous["attributes"].get(ANDROID + "exported", "false"):
             raise ValueError("Pod component export boundary changed: " + name)
         required_permission = previous["attributes"].get(ANDROID + "permission")
@@ -432,11 +485,6 @@ def validate_components(inventory, source, replaced_components=(), inherited_per
         for value in attrs.values():
             if isinstance(value, str) and re.match(r"[@?]0x80[0-9a-fA-F]{6}$", value):
                 raise ValueError("System-visible Pod component references embedded-only resources: " + name)
-    main = components.get(POD_PACKAGE + ".MainActivity")
-    if main is None or "android.intent.category.LAUNCHER" in main["categories"] or "android.intent.action.MAIN" in main["actions"]:
-        raise ValueError("Embedded Pod must not add a separate launcher")
-    if main["attributes"].get(ANDROID + "exported") != "true" or "android.intent.action.SEND" not in main["actions"] or "text/plain" not in main["mime_types"]:
-        raise ValueError("Reviewed text/plain share import must remain reachable")
     for name, value in components.items():
         if name.startswith(POD_PACKAGE + ".") and value["kind"] == "provider":
             raise ValueError("Payload providers must not initialize in the host process")
@@ -457,6 +505,8 @@ def validate_components(inventory, source, replaced_components=(), inherited_per
 def validate_embedding(host_path, payload_path, embedded_path, contract, source=None):
     if contract.get("schema") != 1 or contract.get("mode") != "isolated-payload":
         raise ValueError("Unknown embedding architecture contract")
+    if contract.get("replaced_components"):
+        raise ValueError("All Pod feature components are required")
     host, payload, embedded = (apk_inventory(path) for path in (host_path, payload_path, embedded_path))
     if host["sha256"] != contract["host_sha256"] or payload["sha256"] != contract["payload_sha256"]:
         raise ValueError("Frozen input APK hash changed")
@@ -532,7 +582,9 @@ def validate_embedding(host_path, payload_path, embedded_path, contract, source=
         raise ValueError("Embedding introduced an unrelated broad permission")
     source = source or source_inventory()
     embedded["payload_classes"] = payload["classes"]
-    validate_components(embedded, source, contract.get("replaced_components", []), host["manifest"]["permissions"])
+    validate_app_entries(payload["manifest"], integrated=False)
+    launchers = validate_app_entries(embedded["manifest"], integrated=True)
+    validate_components(embedded, source, host["manifest"]["permissions"])
     for name, digest in source["replay_assets"].items():
         if payload["assets"].get(name) != digest:
             raise ValueError("A shipped replay fixture is absent or changed: " + name)
@@ -542,8 +594,7 @@ def validate_embedding(host_path, payload_path, embedded_path, contract, source=
             "added_root_class_count": len(added), "added_root_classes": sorted(added), "helper_dex": helper_dex,
             "overlapping_class_descriptors_isolated_in_payload": len(set(host["classes"]) & set(payload["classes"])),
             "payload_resource_packages": payload["resources"], "payload_native": payload["native"],
-            "feature_components": sorted(set(source["manifest"]["components"]) - set(contract.get("replaced_components", []))),
-            "replaced_components": sorted(contract.get("replaced_components", [])),
+            "feature_components": sorted(source["manifest"]["components"]), "launchers": launchers,
             "limits": ["Class-loader routing and resource/native resolution still require Android runtime tests.",
                        "Source adaptation, guidance correctness, BLE transport and UI behavior are not proved by packaging checks.",
                        "No emulator or physical-device acceptance is implied."]}
@@ -551,6 +602,8 @@ def validate_embedding(host_path, payload_path, embedded_path, contract, source=
 
 def validate_variant_parity(debug_apk, release_apk):
     debug, release = apk_inventory(debug_apk), apk_inventory(release_apk)
+    for variant in (debug, release):
+        validate_app_entries(variant["manifest"], integrated=True)
     if debug["manifest"]["application"].get(ANDROID + "debuggable", "false") != "true":
         raise ValueError("Debug integration must be identified as debuggable")
     if release["manifest"]["application"].get(ANDROID + "debuggable", "false") != "false":
@@ -576,6 +629,7 @@ def validate_payload_parity(debug_apk, release_apk, source=None):
                         "onHostResumed(Landroid/app/Activity;)V"}
     for name, path, item in (("debug", debug_apk, debug), ("release", release_apk, release)):
         manifest = item["manifest"]
+        validate_app_entries(manifest, integrated=False)
         if manifest["package"] != "dev.bettertripperpod.payload":
             raise ValueError("Unexpected private payload application ID")
         if {package["id"] for package in item["resources"]} != {0x80}:

@@ -1,8 +1,7 @@
 from contextlib import ExitStack
 import unittest
 
-from driving_routes import load_route
-from driving_test import ARROWS, OFFLINE_DESTINATION, DrivingFailure, candidate_frame, default_network_absent, prepare_offline_network, require_turn
+from driving_test import DrivingFailure, default_network_absent, prepare_offline_network
 
 
 class OfflineDrivingTest(unittest.TestCase):
@@ -33,17 +32,6 @@ class OfflineDrivingTest(unittest.TestCase):
             prepare_offline_network(emulator, stack, [])
         self.assertEqual(emulator.mutations, [])
 
-    def test_offline_destination_is_on_the_trace_and_distinct_from_its_online_end(self):
-        direct = load_route("direct")
-        self.assertIn(OFFLINE_DESTINATION, direct.positions)
-        self.assertNotEqual(OFFLINE_DESTINATION, direct.positions[-1])
-
-    def test_offline_turn_compares_frame_without_requiring_trip_summary(self):
-        probe = FakeProbe()
-        self.assertEqual(require_turn(
-            probe, "fixture", {"lawton"}, "right", 15, 90, generation=9, require_trip_summary=False,
-        ), 30)
-
 
 class FakeEmulator:
     def __init__(self, *, data, wifi, fail_after_wifi_disable=False):
@@ -68,24 +56,6 @@ class FakeEmulator:
                 raise OSError("Fixture platform failure after the switch changed")
             return ""
         raise AssertionError(args)
-
-
-class FakeProbe:
-    def call(self, command):
-        if command == "screen":
-            return {"foregroundMaps": True, "bannerStreets": ["lawton"], "bannerDistancesMeters": [30]}
-        if command == "snapshot":
-            return {"observations": [{
-                "timeline": "1 s · screen unlocked · navigation · active snapshot",
-                "details": ["Title · text present · 30 m (whole field)"],
-                "bitmapFingerprint": ARROWS["right"],
-            }]}
-        if command == "mirror":
-            return {
-                "phase": "GUIDING", "generation": 9, "maneuver": "RIGHT", "distanceMeters": 30,
-                "candidateFrame": candidate_frame("right", 30),
-            }
-        raise AssertionError(command)
 
 
 if __name__ == "__main__":

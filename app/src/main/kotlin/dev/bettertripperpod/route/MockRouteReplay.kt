@@ -7,6 +7,7 @@ import android.os.Process
 import android.provider.Settings
 import androidx.annotation.MainThread
 import dev.bettertripperpod.R
+import dev.bettertripperpod.maps.MapsAttachment
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
@@ -19,14 +20,21 @@ internal enum class MockRoutePhase {
     Idle, Starting, Preparing, Playing, Paused, Holding, Completed, Stopped, Failed,
 }
 
+// A replay changes the location seen by this same Maps process. It must never
+// take over a live or paused trip, or consume a watch armed before the test.
+internal fun canPrepareReplay(mapsIdle: Boolean, tripAttached: Boolean, watchingNextTrip: Boolean): Boolean =
+    mapsIdle && !tripAttached && !watchingNextTrip
+
 internal data class MockRouteReplayState(
     val phase: MockRoutePhase = MockRoutePhase.Idle,
     val mode: MockRouteMode? = null,
     val secondsRemaining: Int = 0,
     val readyToOpenMaps: Boolean = false,
+    val mapsOpened: Boolean = false,
     val providers: Set<String> = emptySet(),
     val message: String? = null,
 ) {
+    val readyToDrive: Boolean get() = readyToOpenMaps && mapsOpened
     val running: Boolean
         get() = phase in activePhases
 
@@ -52,8 +60,19 @@ internal object MockRouteReplay {
     fun developerOptionsIntent(): Intent = Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
 
     @MainThread
+    fun canPrepare(): Boolean = canPrepareReplay(
+        mapsIdle = MapsAttachment.idleCompassAllowed.value,
+        tripAttached = MapsAttachment.state.value.generation != null,
+        watchingNextTrip = MapsAttachment.watchingNextTrip.value,
+    )
+
+    @MainThread
     fun start(context: Context, mode: MockRouteMode): Boolean {
         if (state.value.running) return false
+        if (!canPrepare()) {
+            publish(MockRouteReplayState(MockRoutePhase.Failed, mode, message = context.getString(R.string.mock_route_navigation_busy)))
+            return false
+        }
         if (!hasMockAccess(context)) {
             publish(MockRouteReplayState(MockRoutePhase.Failed, mode, message = context.getString(R.string.mock_route_access_missing)))
             return false
@@ -62,7 +81,7 @@ internal object MockRouteReplay {
         val intent = MockRouteReplayService.command(context, MockRouteReplayService.START)
             .putExtra(MockRouteReplayService.MODE, mode.name)
         return try {
-            context.startForegroundService(intent)
+            checkNotNull(context.startForegroundService(intent))
             true
         } catch (_: RuntimeException) {
             publish(MockRouteReplayState(MockRoutePhase.Failed, mode, message = context.getString(R.string.mock_route_start_failed)))
@@ -70,8 +89,16 @@ internal object MockRouteReplay {
         }
     }
 
+    // Opening the route may replace the controls activity in the same Maps task.
+    // Keep this gate on the running replay, never across a new replay or process.
     @MainThread
-    fun beginDriving(context: Context): Boolean = state.value.readyToOpenMaps &&
+    fun recordMapOpened() {
+        val current = state.value
+        if (current.readyToOpenMaps) publish(current.copy(mapsOpened = true))
+    }
+
+    @MainThread
+    fun beginDriving(context: Context): Boolean = state.value.readyToDrive &&
         send(context, MockRouteReplayService.DRIVE)
 
     @MainThread

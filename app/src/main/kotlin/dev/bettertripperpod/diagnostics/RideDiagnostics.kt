@@ -120,17 +120,6 @@ internal sealed interface RideDiagnosticEvent {
             )
         }
     }
-    data class MapsSnapshot(
-        val access: Boolean, val listener: Boolean, val mapsCards: Int?, val navigationCards: Int?, val overLimit: Boolean,
-    ) : RideDiagnosticEvent
-    data class MapsCue(
-        val fresh: Boolean,
-        val reason: GuidanceUnavailableReason?,
-        val verifiedFixture: Boolean,
-        val bitmapWidth: Int?,
-        val bitmapHeight: Int?,
-        val bitmapDigest: String?,
-    ) : RideDiagnosticEvent
     data class MapsArrows(
         val main: MapsArrowDiagnostic?, val following: MapsArrowDiagnostic?, val currentCue: Maneuver?,
         val preview: Maneuver?, val previewStatus: FollowingPreviewStatus,
@@ -162,17 +151,6 @@ internal sealed interface RideDiagnosticEvent {
         is EmbeddedMapsFeed -> "Maps feed · mode=$mode · rerouting=$rerouting · requested=$requested · on route=$onRoute " +
             "· location pending=$locationPending · route present=$routePresent · complete=$completed · arrival=$arrival " +
             "· distance=$distance · extraction=$extraction"
-        is MapsSnapshot -> "Maps snapshot · access=$access · listener=$listener · cards=${mapsCards.countLabel()} " +
-            "· navigation=${navigationCards.countLabel()} · over limit=$overLimit"
-        is MapsCue -> buildString {
-            append("Maps cue · ${if (fresh) "fresh" else "old or unknown age"} · ${reason?.label() ?: "recognized"}")
-            if (verifiedFixture) append(" · verified phone fixture")
-            if (bitmapWidth != null && bitmapWidth in 1..512 && bitmapHeight != null &&
-                bitmapHeight in 1..512 && bitmapDigest?.matches(SHA256) == true
-            ) {
-                append(" · ${bitmapWidth}×${bitmapHeight} · SHA-256 $bitmapDigest")
-            }
-        }
         is MapsArrows -> "Maps arrows · main=${main?.describe() ?: "none"} → ${currentCue?.arrowLabel() ?: "unavailable"} · " +
             "following=${following?.describe() ?: "none"} → ${preview?.arrowLabel() ?: previewStatus.label()}"
         is Compass -> "Compass · ${status.label()}" + (reason?.let { " · ${it.label()}" } ?: "")
@@ -191,14 +169,9 @@ internal sealed interface RideDiagnosticEvent {
     }
 
     private fun Enum<*>.label(): String = name.lowercase().replace('_', ' ')
-    private fun Int?.countLabel(): String = this?.coerceIn(0, 5)?.toString() ?: "unavailable"
-
-    companion object {
-        private val SHA256 = Regex("[a-f0-9]{64}")
-    }
 }
 
-/** Local report shared by both variants. Disk writes run off BLE and notification callback threads. */
+/** Local report. Disk writes run off BLE and navigation callback threads. */
 internal object RideDiagnostics {
     private const val FILE_NAME = "pod-ride-diagnostics.log"
     private const val PREFERENCES_NAME = "ride-diagnostics"

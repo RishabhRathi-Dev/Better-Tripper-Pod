@@ -37,7 +37,6 @@ import dev.bettertripperpod.ble.PodCompanionPresence
 import dev.bettertripperpod.ble.PodHardwareEvidence
 import dev.bettertripperpod.ble.PodHardwareService
 import dev.bettertripperpod.maps.MapsAttachment
-import dev.bettertripperpod.maps.MapsProbe
 import dev.bettertripperpod.ui.AppScreen
 import dev.bettertripperpod.ui.AppTheme
 
@@ -45,7 +44,6 @@ class PodHardwareActivity : PodComponentActivity() {
     private var nearby by mutableStateOf(false)
     private var verified by mutableStateOf(false)
     private var notifications by mutableStateOf(false)
-    private var mapsAccess by mutableStateOf(false)
     private var foreground by mutableStateOf(false)
     private var presence by mutableStateOf(false)
     private var result by mutableStateOf<Int?>(null)
@@ -141,10 +139,10 @@ class PodHardwareActivity : PodComponentActivity() {
                     }) { Text(stringResource(R.string.pod_connection_log_title)) }
 
                     HorizontalDivider()
-                    MapsTripControls(this@PodHardwareActivity, showAction = !hardware.mirrorArmed)
+                    EmbeddedMapsTripControls(this@PodHardwareActivity, showAction = !hardware.mirrorArmed)
                     LivePodGuidanceControls(
                         this@PodHardwareActivity, hardware, bench, maps,
-                        canArm = verified && nearby && (if (MapsAttachment.isEmbedded) embeddedAvailable else mapsAccess),
+                        canArm = verified && nearby && embeddedAvailable,
                     )
 
                     HorizontalDivider()
@@ -195,7 +193,6 @@ class PodHardwareActivity : PodComponentActivity() {
         nearby = PodHardwareService.nearbyGranted(this)
         notifications = Build.VERSION.SDK_INT < 33 ||
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
-        mapsAccess = MapsProbe.hasGuidanceAccess(this)
         verified = PodHardwareEvidence.verifiedPeer(this) != null
         foreground = PodHardwareEvidence.foregroundEnabled(this)
         presence = PodHardwareEvidence.presence(this) != null

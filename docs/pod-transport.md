@@ -27,7 +27,7 @@ Dispatch server callbacks through the same transport scope as client callbacks. 
 ### First use and remembered connections
 
 - **New Pod:** Send `21 01` with zero padding and CRC. Start the firmware keepalive while awaiting the PIN displayed on the Pod. Require the verified profile's PIN length. The vendor documents a six-digit display. Encode the digits as ASCII in bytes `1..6` of `20`, preserve leading zeros, and zero-pad shorter verified formats. Each submission requires fresh user input and confirmation while parked. Clear the PIN from transient state after submission, disconnect, or timeout. Exclude it from logs and automatic retries. The reference treats submission as operational and saves the identity immediately. Keep the proposed session provisional and store the identity only after verified Pod feedback or the rider confirms a bench-established setup cue. Do not send a navigation frame to prove pairing in a provisional session. Provide a manual retry or forget option.
-- **Remembered Pod:** The reference sends `21 00`, waits about 200 ms, sends `50` with the phone's local hour and minute, waits about 150 ms, sends two `03 00` pings, and allows about 300 ms to settle. It schedules its delays from enqueueing. Use 24-hour setup time and wait for completion of each preceding queued operation in Kotlin. For bench tests, start with a 200 ms minimum between all writes, including the two pings. Apply the longer of this minimum and the phase's required gap, so the reference's 150 ms clock-to-ping gap becomes at least 200 ms in the bench sequence. If resume fails repeatedly, offer retry or re-pair in the companion.
+- **Remembered Pod:** The reference sends `21 00`, waits about 200 ms, sends `50` with the phone's local hour and minute, waits about 150 ms, sends two `03 00` pings, and allows about 300 ms to settle. It schedules its delays from enqueueing. Use 24-hour setup time and wait for completion of each preceding queued operation in Kotlin. For bench tests, start with a 200 ms minimum between all writes, including the two pings. Apply the longer of this minimum and the phase's required gap, so the reference's 150 ms clock-to-ping gap becomes at least 200 ms in the bench sequence. If resume fails repeatedly, offer retry or re-pair in Pod controls.
 
 The displayed PIN is carried in the Tripper Pod application payload. It is a separate exchange from Android Bluetooth bonding. A platform write callback and the reference's setup timers do not validate the PIN. [Upstream pairing code](https://github.com/jnsdias/wazetripper/blob/7c4235d5c4de5a1a60aa74ea6ece0c06e9ffab07/src/com/waze/wazetripper/TripperBridge.java)
 
@@ -89,7 +89,7 @@ Use one coroutine or event loop to own the GATT client, session state, and pendi
 
 ### Gate every write
 
-Expose typed operations for the supported tasks listed in [security and Pod safety](security-and-pod-safety.md). Build bytes only in the `:core` codec and keep the Android write entry point private to the transport. UI, notification parsing, and diagnostic screens submit typed requests. The app has no raw write console or generic hex override.
+Expose typed operations for the supported tasks listed in [security and Pod safety](security-and-pod-safety.md). Build bytes only in the `:core` codec and keep the Android write entry point private to the transport. UI, Maps guidance, and diagnostic screens submit typed requests. The app has no raw write console or generic hex override.
 
 Immediately before invoking the platform write API, enforce all of the following on the serialized transport context:
 
@@ -109,8 +109,7 @@ arrow may survive a pair replacement or reconnect.
 
 `PodCommand.Navigation.following` is optional. Its slot-specific typed map changes
 byte `7` only: keep/exit left uses `2B`, right uses `2C`. Missing or ineligible
-following data uses `FF`; bytes `8..9` and `11..13` remain blank. The standalone
-notification source supplies no following cue. These choices introduce neither
+following data uses `FF`. Bytes `8..9` and `11..13` remain blank. These choices introduce neither
 a second distance field nor a claimed firmware visibility threshold.
 
 Drop stale guard failures without submitting them. A profile, state, or frame invariant failure suspends the bridge and clears its queued writes. Surface the reason using a status category that excludes frame contents and PIN data.
@@ -129,7 +128,7 @@ Start a deadline for accepted submissions and clear it on the matching callback.
 
 Both inspirations resend active navigation and Compass screens about every two seconds and check once a second for a two-second gap before sending a firmware ping. When a screen ends, both let the Pod's display watchdog close the link and reconnect to the clock. Both schedule the first reconnect after about one second for status `19` and five seconds for other drops, with a search window of up to 30 minutes. The India fork also times out missing Android GATT write callbacks after 2.5 seconds. [Original bridge](https://github.com/jnsdias/wazetripper/blob/7c4235d5c4de5a1a60aa74ea6ece0c06e9ffab07/src/com/waze/wazetripper/TripperBridge.java#L75-L84) · [India fork bridge](https://github.com/Fahrudeen/wazetripper-india/blob/0f07c323ee434e4c74e1fee374e1baa117783a0b/src/com/waze/wazetripper/TripperBridge.java#L712-L823)
 
-Keep screen-refresh and firmware-keepalive schedules separate. A keepalive leaves the screen's refresh deadline unchanged. When an active screen must return to the native clock, clear the pending display frame, stop the screen refresh, and let the observed watchdog path run if required by the target profile. After a connection has reached ready, recover the same Pod with bounded scans and increasing delays up to 60 seconds. Each new GATT connection verifies the profile and returns to clock readiness until fresh eligible guidance or a new sample is available. A user Stop cancels this recovery. Revoking Notification access disarms Maps guidance and leaves the Pod connection in clock mode. A transient listener disconnect with permission still granted invalidates guidance and allows reconciliation in the same armed session. Nearby permission loss or Bluetooth off cancels transport attempts and closes the link. [Upstream watchdog observations](https://github.com/jnsdias/wazetripper/blob/7c4235d5c4de5a1a60aa74ea6ece0c06e9ffab07/docs/PROTOCOL.md#41-other-screens-and-commands)
+Keep screen-refresh and firmware-keepalive schedules separate. A keepalive leaves the screen's refresh deadline unchanged. When an active screen must return to the native clock, clear the pending display frame, stop the screen refresh, and let the observed watchdog path run if required by the target profile. After a connection has reached ready, recover the same Pod with bounded scans and increasing delays up to 60 seconds. Each new GATT connection verifies the profile and returns to clock readiness until fresh eligible guidance or a new sample is available. A user Stop cancels this recovery. Losing the native Maps source invalidates guidance. Resume only with fresh, eligible input. Nearby permission loss or Bluetooth off cancels transport attempts and closes the link. [Upstream watchdog observations](https://github.com/jnsdias/wazetripper/blob/7c4235d5c4de5a1a60aa74ea6ece0c06e9ffab07/docs/PROTOCOL.md#41-other-screens-and-commands)
 
 In the earlier parked trace, Android reported disconnect status `19` 5.305 s
 after the last display-write callback and 1.165 s after a successful keepalive
@@ -142,16 +141,17 @@ Observe the Pod itself to confirm rendering and the clock transition.
 The shared app profile allows typed navigation and the exact
 [Compass template](pod-resources.md#compass-symbols). Navigation takes
 priority. **Show Compass when idle** starts from visible Pod controls on a
-ready remembered connection and Notification access. GPS is the default for bag/pocket use and additionally needs precise Location; optional fixed-mount mode uses checked magnetic orientation with assisted alignment, explicit session confirmation, and no Location permission. The appropriate foreground-service mode can keep sampling while locked, subject to sensor delivery and freshness. Sampling requires a ready Pod and verified Maps idle state. A pending route, reroute,
-unreadable notification, or stopover suppresses Compass. Either eligible
+ready remembered connection. GPS requires precise Location. Mounted magnetic
+mode uses the saved alignment and fresh sensor data. Both require Maps to
+confirm an idle state. A pending route, reroute, unreadable guidance or
+stopover suppresses Compass. Either eligible
 screen refreshes on the normal schedule. Clock mode issues no display frames.
 
 The `50` setup write sets clock time. Native clock entry uses the idle path above. The parked bench can exercise one explicit sync on a remembered link before a screen sample. Live manual/phone-time requests use the guarded clock phase: after any screen submission, defer to the next remembered setup. These phase checks are implemented; physical behavior still needs validation.
 
-**Day**, **Night**, and **By local time** set the appearance byte of the next
-eligible navigation or Compass frame. The time option uses the phone's local
-clock with changes at 06:00 and 18:00. If the Pod is disconnected or showing
-its native clock, the setting waits until the next eligible display frame.
+[Automatic Day/Night](r17-automatic-appearance.md) follows local phone time.
+Day runs from 07:00 through 18:59. The schedule affects only eligible navigation
+and Compass frames. A change while disconnected or in clock mode sends no frame.
 The Pod controls native-clock appearance and the app palette stays independent.
 An accepted Compass sector or appearance change becomes due promptly within the normal write gap; an unchanged sector keeps its two-second refresh deadline. Navigation takes priority and withdrawn headings cannot be replayed.
 To check the physical display separately from Maps, use **Open parked display
@@ -164,28 +164,22 @@ claiming that the screen rendered it.
 
 ### Parked device test build
 
-1. Open **Tests and diagnostics → Tripper Pod bench**. Grant Nearby devices, start the
+1. In Maps, open **Pod → Tests and diagnostics → Tripper Pod bench**. Grant Nearby devices, start the
    bounded scan, and select the parked Pod. Enter only the PIN visible on the
    physical display and confirm the observed pairing cue.
 2. Run a sample and confirm the matching glyph and 167 m on the Pod. The app
-   binds that evidence to the remembered device and Android build. The parked
-   app mirrors only individually confirmed glyphs from its 32 typed maneuvers. Expanded samples require a fresh remembered setup first; initial-pairing confirmation alone is insufficient.
+   binds that evidence to the remembered device and Android build. The
+   [built-in symbols](maps-default-symbols.md) use separate rendering records.
+   Expanded samples require a fresh remembered setup.
    After first pairing, tap **Stop bench and disconnect**, then **Reconnect remembered Pod** to
    complete the remembered setup before switching to Maps.
-3. Grant Notification access and start real turn-by-turn guidance in Maps.
-   Attach to the existing navigation notification even on a long straight.
-   If inline review is offered, compare the arrow and step distance while
-   parked before confirming. **Review supported turn** remains available
-   on the attachment when a later cue needs confirmation. The **Google Maps
-   probe** can inspect a redacted snapshot when attachment stays unavailable.
-4. On a ready remembered bench link, tap **Use connected Pod for navigation**
-   directly from the bench. This opens Pod controls on the existing link.
-   **Stop bench and disconnect** closes Bluetooth and cancels recovery. For a
-   fresh separate session, open **Pod controls** and tap **Connect to Pod**.
-   Tap **Attach current Maps trip** and **Send Maps guidance to Pod**. Check the initial
-   display, callback gaps, link loss,
-   stopovers, screen lock, the native clock, and Maps audio. Stop from the
-   activity or silent session notification.
+3. On a ready remembered bench link, tap **Use connected Pod for navigation**
+   to keep the existing connection. Return to Maps and start a route there.
+4. Tap **Pod → Send current Maps trip to Pod**. For a trip attached as a
+   preview, tap **Send Maps guidance to Pod**. Compare the current arrow and
+   step distance while parked. Check link loss, stopovers, screen lock, the
+   native clock and Maps audio. Stop from the controls or silent session
+   notification. See the [phone checklist](phone-pod-checklist.md).
 5. Check the two optional connection triggers separately. The foreground path
    starts a bounded lookup. Ignition auto-connect uses Android's explicit
    association picker and starts with one direct attempt on a matching arrival. Both start in native
@@ -198,7 +192,7 @@ claiming that the screen rendered it.
 
 The separate **Pod display preview** can use Android GPS to verify a reliable
 moving bearing and a cleared display after the sample expires. Live Compass
-and night appearance use the shared app profile. Expanded typed glyphs require independent Maps-cue and Pod-rendering evidence. Remaining catalog-only glyphs stay in the fixed library.
+and night appearance use the shared app profile. Record Maps cues and physical rendering separately. Remaining catalog-only glyphs stay in the fixed library.
 The parked symbol library uses fixed typed reference frames for documented
 maneuvers, roundabout exits, lane cues, and Compass headings. The bench checks
 the exact frame on the selected link and uses the same pacing and callback
@@ -284,6 +278,9 @@ Fake transport checks cover the independent display deadline, in-flight write
 pacing across a mode change, and rejection of late callbacks. The sequence
 below checks the physical link and display.
 
+**Earlier companion tests** used a notification listener. Today's app uses
+the Maps publisher directly.
+
 On December 6, 2026, the signed debug build was installed in place on the
 CPH2401 test phone running Android 14. The installed APK matched the build by
 SHA-256. The parked reconnect and ignition checks are still pending. Record
@@ -316,11 +313,13 @@ not see the Pod after the second one. The captured log does not establish
 why those later links dropped. The phone had no saved Maps turn approval.
 Its saved baseline Pod confirmations covered Straight, Left, and Destination.
 
+### Current connection and display checks
+
 During a retry wait, **Try reconnect now** starts the scheduled remembered-Pod
 scan immediately. This is useful while the Pod is advertising after ignition.
 It keeps the current session and its same-peer and profile checks.
 
-Use the signed debug build with the bike parked. Compare what the Pod shows
+Use the signed ARM release with the bike parked. Compare what the Pod shows
 with the redacted connection log. Capture the Android build, Maps version,
 and known Pod model and firmware with the results.
 
@@ -334,7 +333,7 @@ and known Pod model and firmware with the results.
 | Same-Pod handoff | From a ready remembered bench link, tap **Use connected Pod for navigation**. Confirm no extra phone-initiated disconnect or setup, then attach, arm, and observe the fresh turn. Open the visible bench, tap **Use connected Pod for bench** and select a new sample. Verify that the old display stops refreshing at each switch. |
 | Timed appearance and idle Compass | Compare Day and Night on an eligible live screen, then verify changes at 06:00 and 18:00 phone-local time. With Maps idle, start Compass from visible controls and check reliable moving course while locked. Heading loss stops display refresh; active Maps or link loss suspends sampling. Stop, disabling Compass, or required permission loss releases the source and ends its authorization. |
 | Ignition and recovery | Turn the bike off and on while the phone is locked. Time the same-Pod recovery. Repeat separately with the Android presence opt-in and the app closed after the association is confirmed. |
-| Stop and change of Pod | Stop during a sample, during live guidance, and during a retry. Check that the companion releases the connection and stays stopped across an ignition cycle. Check that Maps continues on the phone. For another Pod, select and confirm it explicitly on the bench. |
+| Stop and change of Pod | Stop during a sample, during live guidance, and during a retry. Check that the app releases the connection and stays stopped across an ignition cycle. Check that Maps continues on the phone. For another Pod, select and confirm it explicitly on the bench. |
 
 For navigation audio, repeat a short route with Maps alone and with the Pod
 connected. Compare the phone speaker and helmet headset while locked and during
@@ -359,7 +358,7 @@ Build byte fixtures in `:core` and use a fake transport, monotonic clock, and sc
 
 In the hardware navigation fixture, 2,542 m remaining encodes as `00 19 02` in the bottom line, with `FF` for the next maneuver and `FF FF` in the reserved bytes. Also check `123456789` → CRC `29 B1`, the 999 m (`03 E7 01`) to 1,000 m (`00 0A 02`) boundary, PIN padding, and absent optional fields. Test reference saturation in isolation. The live write guard rejects out-of-range inputs. Reference assertions separate frames observed on a Pod from regression-only layouts. [Upstream packet fixtures](https://github.com/jnsdias/wazetripper/blob/7c4235d5c4de5a1a60aa74ea6ece0c06e9ffab07/src/test/com/waze/wazetripper/PacketsCheck.java)
 
-Controller tests should show that one stalled write cannot block the session indefinitely, an old callback cannot release a new operation, removing guidance invalidates queued frames, and the active screen refreshes even without new Maps notifications. Test clock mode after a Pod-initiated disconnect, user stop, and suspension after abnormal statuses. Assert zero platform writes when the peer, profile, generation, frame shape, CRC, or opcode fails validation. Exercise malformed frames, fuzz cases, late callbacks, and timing extremes only against the codec or fake BLE transport. Live bench checks use validated operations within the candidate profile.
+Controller tests should show that one stalled write cannot block the session indefinitely, an old callback cannot release a new operation, removing guidance invalidates queued frames, and the active screen refreshes even without new Maps snapshots. Test clock mode after a Pod-initiated disconnect, user stop, and suspension after abnormal statuses. Assert zero platform writes when the peer, profile, generation, frame shape, CRC, or opcode fails validation. Exercise malformed frames, fuzz cases, late callbacks, and timing extremes only against the codec or fake BLE transport. Live bench checks use validated operations within the candidate profile.
 
 The debug bench uses one write scope per connection. Its fake submission tests
 verify the 200 ms pacing floor, 2.5 s callback timeout, late and mismatched

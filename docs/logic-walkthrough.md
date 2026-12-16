@@ -1,5 +1,10 @@
 # Maps and Pod connection walkthrough
 
+> **Historical review.** This record compares the earlier notification adapter
+> with the in-process Maps source. Only the latter supplies live guidance today.
+> For current setup and permissions, see the [implementation](implementation.md)
+> and [phone checklist](phone-pod-checklist.md).
+
 Reviewed on 2026-12-06 against the shared debug/release implementation. This is a walkthrough of authorization, state, deadlines, and failure paths, backed by the named regression suites. Physical firmware behavior remains subject to the acceptance checks in [Pod transport](pod-transport.md).
 
 The following-arrow paths and named new tests below are source additions after

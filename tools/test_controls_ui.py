@@ -1,8 +1,37 @@
-"""The lock check must distinguish hidden-time catch-up from later visible progress."""
+"""Protect the single Maps entry point and hidden-time simulation check."""
 
 import unittest
+from unittest.mock import Mock, call, patch
 
-from controls_ui_test import DrivingFailure, verify_simulation_catch_up
+from controls_ui_test import DrivingFailure, run, verify_simulation_catch_up
+from driving_test import APP, LAUNCH_INTENT
+
+
+class ControlsUiNavigationTest(unittest.TestCase):
+    def test_uses_the_maps_launcher_and_pod_button_without_installing_any_packages(self):
+        with (
+            patch("controls_ui_test.Emulator") as target,
+            patch("controls_ui_test.ControlsUi") as controls,
+            patch("controls_ui_test.screen_lock_simulation"),
+            patch("controls_ui_test.log"),
+        ):
+            ui = controls.return_value
+            ui.checkpoint.side_effect = [(number, 23) for number in range(1, 24)]
+            run(Mock())
+            self.assertEqual(target.return_value.method_calls, [
+                call.check_target(),
+                call.shell("am", "start", "-W", *LAUNCH_INTENT),
+                call.shell("rm", "-f", ui.path),
+            ])
+            self.assertEqual(LAUNCH_INTENT[-1], APP)
+            self.assertEqual(ui.tap.call_args_list[:8], [
+                call("Pod"), call("Attach the next Maps trip"), call("Pod"),
+                call("Cancel next-trip attachment"), call("Open Pod controls"), call("Ride diagnostics"),
+                call("Tests and diagnostics"), call("Driving test"),
+            ])
+            self.assertEqual(ui.checkpoint.call_args_list, [call(ui.layout.return_value)] * 23)
+            self.assertEqual(ui.tap.call_args_list.count(call("Next check", ui.layout.return_value)), 23)
+            self.assertEqual(ui.method_calls[-3:], [call.find("Tests and diagnostics"), call.back(), call.find("Pod")])
 
 
 class ControlsUiTimingTest(unittest.TestCase):

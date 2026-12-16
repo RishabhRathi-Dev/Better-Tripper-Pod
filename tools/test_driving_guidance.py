@@ -1,46 +1,63 @@
+"""Exercise the native stream checks without a device or a Maps APK."""
+
+import json
+from pathlib import Path
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock
 
-from driving_test import ARROWS, DrivingFailure, candidate_frame, require_turn
-
-
-class ScreenOffGuidanceTest(unittest.TestCase):
-    def test_compares_the_exact_maps_turn_and_frame_without_reading_the_screen(self):
-        self.assertEqual(require_turn(
-            ScreenOffProbe(), "screen-off guidance", None, "left", 350, 700, generation=9,
-        ), 483)
-
-    def test_rejects_a_consistent_frame_at_a_different_valid_distance(self):
-        probe = ScreenOffProbe(mirror_distance=499)
-
-        def poll_once(description, test, *, timeout):
-            outcome = test()
-            if not outcome:
-                raise DrivingFailure(f"Timed out waiting for {description}.")
-            return outcome
-
-        with patch("driving_test.wait_for", side_effect=poll_once):
-            with self.assertRaisesRegex(DrivingFailure, "notification step=483, trip=1287"):
-                require_turn(probe, "screen-off guidance", None, "left", 350, 700, generation=9)
+from driving_test import DrivingFailure, check_guidance
 
 
-class ScreenOffProbe:
-    def __init__(self, mirror_distance=483):
-        self.mirror_distance = mirror_distance
+def sample(sequence, left, meters):
+    return {
+        "sampleElapsedMillis": sequence, "receivedNanos": sequence * 1_000_000,
+        "wire": {
+            "sequence": sequence, "sourceElapsedRealtimeNanos": sequence * 1_000_000,
+            "current": {"drawable": "ic_turn_right", "mirrored": left},
+            "nativeGuidanceVisible": True, "metersToCurrent": meters,
+        },
+        "consumer": {
+            "phase": "GUIDING", "generation": 9, "sourceSequence": sequence, "reason": None,
+            "current": "LEFT" if left else "RIGHT", "following": None,
+            "meters": meters, "deadlineMillis": sequence + 30_000,
+        },
+    }
 
-    def call(self, command):
-        if command == "snapshot":
-            return {"observations": [{
-                "timeline": "1 s · screen off · navigation · active snapshot",
-                "details": [
-                    "Title · text present · 483 m (whole field)",
-                    "Subtext · text present · 1287 m (embedded)",
-                ],
-                "bitmapFingerprint": ARROWS["left"],
-            }]}
-        if command == "mirror":
-            return {
-                "phase": "GUIDING", "generation": 9, "maneuver": "LEFT", "distanceMeters": self.mirror_distance,
-                "candidateFrame": candidate_frame("left", self.mirror_distance),
-            }
-        raise AssertionError(command)
+
+class NativeGuidanceTest(unittest.TestCase):
+    def check(self, *samples, complete=True):
+        lines = ["INSTRUMENTATION_STATUS: native_stream_sample=" + json.dumps(row) for row in samples]
+        if complete:
+            lines.append('INSTRUMENTATION_RESULT: report={"success": true}')
+        path = Mock(spec=Path)
+        path.read_text.return_value = "\n".join(lines)
+        path.read_bytes.return_value = path.read_text.return_value.encode("utf-8")
+        return check_guidance(path)
+
+    def test_matches_native_turns_and_step_distances_without_a_trip_summary(self):
+        report = self.check(sample(1, False, 52), sample(2, True, 642))
+        self.assertEqual(2, report["consumer_sequence_matched"])
+
+    def test_rejects_a_different_turn_distance_attachment_or_sequence(self):
+        for key, value in (("current", "RIGHT"), ("meters", 641), ("generation", 10), ("sourceSequence", 1)):
+            with self.subTest(field=key), self.assertRaises(DrivingFailure):
+                changed = sample(2, True, 642)
+                changed["consumer"][key] = value
+                self.check(sample(1, False, 52), changed)
+
+    def test_rejects_reversed_turns_or_incomplete_instrumentation(self):
+        with self.assertRaises(DrivingFailure):
+            self.check(sample(1, True, 642), sample(2, False, 52))
+        with self.assertRaises(DrivingFailure):
+            self.check(sample(1, False, 52), sample(2, True, 642), complete=False)
+
+    def test_keeps_checking_after_the_first_matching_pair(self):
+        for key, value in (("current", "RIGHT"), ("meters", 620), ("generation", 10)):
+            with self.subTest(field=key), self.assertRaises(DrivingFailure):
+                later = sample(3, True, 621)
+                later["consumer"][key] = value
+                self.check(sample(1, False, 52), sample(2, True, 642), later)
+
+
+if __name__ == "__main__":
+    unittest.main()

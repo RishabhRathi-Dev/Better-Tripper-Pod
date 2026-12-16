@@ -44,25 +44,24 @@ inventory; future host fixes must not inherit a stale fixed helper-class count.
 
 ## Feature acceptance inventory
 
-The source manifest currently defines ten activities and four services. These
-are implementation entry points, not fourteen independent user-facing apps.
-The notification listener may be replaced by the internal source; its useful
-review, diagnostics, attachment and freshness behavior must remain reachable.
+The Pod manifest defines ten activities and three services. The only launcher
+activity is Maps. Check that the **Pod** button and Back stay in one task, the
+Pod controls receive native guidance, and no notification listener is registered.
 
 | Capability | Existing implementation to reuse | Required embedded behavior and regression evidence |
 | --- | --- | --- |
 | Pod entry and main controls | [MainActivity](../app/src/main/kotlin/dev/bettertripperpod/MainActivity.kt), [VariantTools](../app/src/main/kotlin/dev/bettertripperpod/VariantTools.kt) | Maps Pod button opens the full controls and diagnostics tabs. Back returns to the same Maps task. All screens load in both build variants, including after configuration change/process recreation. No second launcher or companion handoff. |
 | Pairing and remembered Pod | [PodBenchActivity](../app/src/main/kotlin/dev/bettertripperpod/PodBenchActivity.kt), [PodBenchTransport](../app/src/main/kotlin/dev/bettertripperpod/ble/PodBenchTransport.kt), [PodHardwareEvidence](../app/src/main/kotlin/dev/bettertripperpod/ble/PodHardwareEvidence.kt) | Nearby permission, bounded selected-peer scan, client/server GATT, PIN display/submission, separate physical pairing confirmation, remembered identity and per-maneuver evidence remain distinct. Fake-transport rejection tests must still produce zero writes. No hardware writes during emulator development. |
-| Guidance approval and transport | [LivePodGuidanceControls](../app/src/main/kotlin/dev/bettertripperpod/LivePodGuidanceControls.kt), [PodHardwareService](../app/src/main/kotlin/dev/bettertripperpod/ble/PodHardwareService.kt), [PodBenchWriteScope](../app/src/main/kotlin/dev/bettertripperpod/ble/PodBenchWriteScope.kt) | User explicitly attaches a trip and separately enables approved Pod guidance. Internal source availability replaces Notification-access requirements without bypassing source/Pod approval, freshness or connection-generation checks. Preserve allowlisted 20-byte frames, CRC, 200 ms pacing, one in-flight write, latest desired display, 2.5 s callback watchdog and no catch-up burst. |
-| Following maneuver | Core guidance/display/codec and the compiled publisher adapter | Current and following steps are observed atomically; the secondary slot means the following maneuver. The frozen r4 checkpoint previews the following step but leaves hardware byte 7 blank (`FF`). New source adds a typed byte-7 path with a separately approved small-slot glyph, the current trip's original-age boundary and complete-command authorization immediately before submission. Unknown, stale, withdrawn or cross-session following data remains unavailable; main-slot approval never grants small-slot approval. This new source still requires build and emulator validation, followed later by selected-Pod physical rendering evidence. Bottom-line extras remain deferred. |
+| Guidance approval and transport | [LivePodGuidanceControls](../app/src/main/kotlin/dev/bettertripperpod/LivePodGuidanceControls.kt), [PodHardwareService](../app/src/main/kotlin/dev/bettertripperpod/ble/PodHardwareService.kt), [PodBenchWriteScope](../app/src/main/kotlin/dev/bettertripperpod/ble/PodBenchWriteScope.kt) | A user may attach a preview or choose **Send current Maps trip to Pod** on a verified connection. Check source availability, active trip, output approval, freshness and connection generation before each write. Preserve allowlisted 20-byte frames, CRC, 200 ms pacing, one in-flight write, latest desired display, 2.5 s callback watchdog and no catch-up burst. |
+| Following maneuver | Core guidance/display/codec and the compiled publisher adapter | Capture both maneuvers together. Check original age, approval and eligibility before writing. Invalid or missing following data blanks byte 7 (`FF`) while preserving eligible current guidance. Check both slots on the physical Pod. |
 | Route lifetime | [MapsAttachment](../app/src/main/kotlin/dev/bettertripperpod/maps/MapsAttachment.kt), core `MapsTripSession` | Direct route replacement and explicit rerouting withdrawal both clear/replace the complete pair correctly. Preserve source observation time, sequence/session barriers, stale/reordered rejection, OFF/arrival/cancellation withdrawal, source-death behavior and disarmed process restart. Unknown Maps profiles fail closed. |
 | Reconnect and auto-connect | [PodHardwareActivity](../app/src/main/kotlin/dev/bettertripperpod/PodHardwareActivity.kt), [PodCompanionPresence](../app/src/main/kotlin/dev/bettertripperpod/ble/PodCompanionPresence.kt), [PodReconnectBackoff](../app/src/main/kotlin/dev/bettertripperpod/ble/PodReconnectBackoff.kt) | Manual connection, remembered retry, foreground opt-in and permission-protected system presence remain separate. Match the saved peer/association, bound scans/backoff, clear old queues, and cancel all recovery on Stop/Forget/permission loss. Presence starts clock readiness, not navigation or sensors. |
 | Clock | `PodHardwareService`, `PodBenchTransport`, core session controller | Remembered setup syncs local 24-hour time. Manual sync and time/timezone broadcasts coalesce. Once a display was submitted on a connection, defer clock work until a safe remembered setup/native-clock path. A clock write is not a display-clear command. |
 | GPS Compass | [PodDisplayControls](../app/src/main/kotlin/dev/bettertripperpod/PodDisplayControls.kt), [PodDisplayPreferences](../app/src/main/kotlin/dev/bettertripperpod/ble/PodDisplayPreferences.kt), [ForegroundCourse](../app/src/main/kotlin/dev/bettertripperpod/route/ForegroundCourse.kt) | GPS remains the default for bag/pocket use; precise Location, reliable moving course, age/accuracy/speed gates and visible-session consent remain mandatory. Maps navigation, uncertain route state, link loss, low-quality/expired course and Stop withdraw Compass. No new background-location grant is required for Pod Compass. |
-| Optional mounted Compass | [MountedCompassControls](../app/src/main/kotlin/dev/bettertripperpod/MountedCompassControls.kt), [MountedCompassSource](../app/src/main/kotlin/dev/bettertripperpod/route/MountedCompassSource.kt), `MagneticSensorFusion` | Preserve parked secured top-edge-forward consent, stable assisted calibration, manual-calibration compatibility, selected source persistence, fresh paired sensor evidence, two-second expiry and session mount confirmation. Link loss revokes mount confirmation before reconnect; reconnect cannot restore it. |
-| Appearance | [AppearanceActivity](../app/src/main/kotlin/dev/bettertripperpod/AppearanceActivity.kt), [AppAppearance](../app/src/main/kotlin/dev/bettertripperpod/ui/AppAppearance.kt), `PodDisplayControls` | Keep System/Light/Dark and all four palettes, plus Pod Day/Night/By-local-time selection. Pod appearance must not call application-wide night mode in the shared Maps app. Switching screens refreshes current preferences. Maps keeps its own appearance and route. |
+| Optional mounted Compass | [MountedCompassControls](../app/src/main/kotlin/dev/bettertripperpod/MountedCompassControls.kt), [MountedCompassSource](../app/src/main/kotlin/dev/bettertripperpod/route/MountedCompassSource.kt), `MagneticSensorFusion` | Check the rider's selected forward edge, stable assisted calibration, reuse of saved alignment, reliable paired samples and two-second expiry. After reconnect, wait for a fresh sample. See [R19](r19-mounted-compass-lean.md). |
+| Appearance | [AppearanceActivity](../app/src/main/kotlin/dev/bettertripperpod/AppearanceActivity.kt), [AppAppearance](../app/src/main/kotlin/dev/bettertripperpod/ui/AppAppearance.kt), `PodDisplayControls` | Keep all four palettes and the automatic Day/Night schedule. Pod appearance must not call application-wide night mode in the shared Maps app. Switching screens refreshes current preferences. Maps keeps its own appearance and route. |
 | Diagnostics and previews | [RideDiagnostics](../app/src/main/kotlin/dev/bettertripperpod/diagnostics/RideDiagnostics.kt), `PodConnectionLogActivity`, `MapsProbeActivity`, `PodDisplayPreviewActivity`, `PodSessionPreviewActivity` | Preserve bounded redacted transport/ride timelines, marker/clear actions, source/profile/cue inspection and fake display/session tools. Internal-source diagnostics must expose the new publisher rather than requiring a notification listener. Logs stay private; PINs, addresses, route/destination text and raw frames stay excluded. |
-| Custom symbol review | [MapsSettingsActivity](../app/src/main/kotlin/dev/bettertripperpod/MapsSettingsActivity.kt), [CustomMapsSymbols](../app/src/main/kotlin/dev/bettertripperpod/maps/CustomMapsSymbols.kt), `MapsSymbolMapping` | Retain capture/review/save, enable/disable, remove/reset and supported typed maneuver choices. Bind internal symbol identity to the pinned source profile, mirror flag and fresh cue. Recheck offered/current identity and original age on confirmation. Never use a custom mapping to bypass unsupported profile or Pod rendering approval. |
+| Custom symbol review | [MapsSettingsActivity](../app/src/main/kotlin/dev/bettertripperpod/MapsSettingsActivity.kt), [EmbeddedSymbolSettings](../app/src/main/kotlin/dev/bettertripperpod/maps/EmbeddedSymbolSettings.kt), `EmbeddedSymbolMapping` | Retain capture/review/save, enable/disable, remove/reset and supported typed maneuver choices. Bind internal symbol identity to the pinned source profile, mirror flag and fresh cue. Recheck offered/current identity and original age on confirmation. Never use a custom mapping to bypass unsupported profile or Pod rendering approval. |
 | Next-trip watcher and stopover continuation | [MapsTripOptions](../app/src/main/kotlin/dev/bettertripperpod/MapsTripOptions.kt), `MapsAttachment` | One-shot watch remains explicit and does not enable physical output. Pause at stop withdraws display. Continuation requires user confirmation plus a fresh current-source review; route/process IDs alone are not durable trip consent. |
 | Search, share and ordered stops | [MapsLauncher](../app/src/main/kotlin/dev/bettertripperpod/maps/MapsLauncher.kt), [SharedPlaceImport](../app/src/main/kotlin/dev/bettertripperpod/maps/SharedPlaceImport.kt), [RouteEditor](../app/src/main/kotlin/dev/bettertripperpod/ui/RouteEditor.kt) | Search, coordinates, driving/two-wheeler choices and up to eight ordered intermediate stops target the current patched Maps package. Keep bounded `text/plain` share review, reject streams/URI or Intent clip payloads, preserve source/viewport distinctions and require explicit destination use. Do not launch stock Maps by hardcoded package or loop an imported share back into Pod controls. |
 | Offline preparation | [OfflinePreparation](../app/src/main/kotlin/dev/bettertripperpod/OfflinePreparation.kt), `MapsLauncher` | Preserve downloaded-area and voice checklist and coordinate-based route handoff. No network/API routing fallback is introduced. Later tests separately establish ongoing offline guidance, a fresh downloaded-area route, voice and physical Pod rendering. |
@@ -80,9 +79,9 @@ exported outside that system presence path. No Pod startup provider is imported.
 The Maps host already requests background Location and Bluetooth scanning
 without `neverForLocation`. Manifest permissions are application-wide, so an
 embedded feature cannot claim a separate OS permission sandbox. Preserve
-pre-existing Maps permission attributes and add only missing Pod permissions;
-do not change Maps scanning semantics by blindly adding the standalone Pod
-flag. Pod code must still restrict its own scanning to its selected hardware
+embedded feature cannot claim a separate OS permission sandbox. Preserve
+pre-existing Maps permission attributes and add only missing Pod permissions.
+Keep the original Maps scanning semantics when merging the Pod manifest's
 workflow and GPS sampling to eligible foreground sessions. This inheritance
 is not permission to broaden Pod behavior.
 
@@ -141,7 +140,7 @@ payload entry, reviewed host modifications, factory and root namespaces:
   "allowed_host_changes": ["AndroidManifest.xml", "classes2.dex", "classes6.dex"],
   "application_factory": "dev.bettertripperpod.host.PodComponentFactory",
   "bootstrap_class_prefixes": ["Ldev/bettertripperpod/host/", "Ldev/bettertripperpod/bridge/"],
-  "replaced_components": ["dev.bettertripperpod.maps.MapsNotificationListener"]
+  "helper_dex": "classes10.dex"
 }
 ```
 
@@ -160,21 +159,19 @@ classes in the declared new DEX. Only actual APK signature metadata is exempt
 from byte preservation; `META-INF/services/*` and other runtime metadata remain
 protected.
 
-The CI-safe payload check needs no proprietary Maps APK:
+The [source checks](../CONTRIBUTING.md) compare the two private payloads
+without a proprietary Maps APK. Follow the [assembly guide](../tools/maps_embed/README.md)
+for local builds of the installable Maps app.
 
-```powershell
-python -B tools/maps_embedding_inventory.py --payload-debug embedded/build/outputs/apk/debug/embedded-debug.apk --payload-release embedded/build/outputs/apk/release/embedded-release-unsigned.apk
-```
-
-It checks the feature component classes and filters, shared permissions, replay
+The inventory tool checks the feature component classes and filters, shared permissions, replay
 assets, resource package `0x80`, backup boundaries and exact native ABI contents
 in both payloads. It also inspects actual declared methods to ensure the public
-static `EmbeddedRuntime.install`, `onSnapshot` and `isInterested` reflection
+static `EmbeddedRuntime.install`, `onSnapshot`, `onHostResumed` and `isInterested` reflection
 entry points survive optimization. A class name or string reference alone does
 not satisfy that contract.
 
 Production changes still require the repository's full unit/lint/build checks,
-independent protocol fixtures and existing companion feature-parity tooling.
+independent protocol fixtures and Pod feature parity checks.
 Add regressions for the internal adapter's stale/OFF/session/review paths and
 the shared-process seams discovered during migration. Static presence is only
 one gate; a disabled button or unavailable core feature does not satisfy this

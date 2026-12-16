@@ -2,7 +2,6 @@ package dev.bettertripperpod.ble
 
 import dev.bettertripperpod.route.CompassFailure
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -26,24 +25,18 @@ class CompassSamplingStateTest {
 
     @Test
     fun nativeFeedLossDoesNotRevokeCompassSessionAuthorization() {
-        // Missing Maps data still blocks output in mayShowIdleCompass; retaining
-        // authorization permits its existing collector to resume after known OFF.
         for (available in listOf(true, false, false, true)) {
-            assertNull(compassSessionPermissionFailure(null, embedded = true, guidanceAccess = available))
+            assertEquals(available, idleCompassEligible(
+                tripAttached = false, mapsAvailable = available, mapsIdle = true, headingAuthorized = true,
+            ))
         }
-        assertEquals(CompassFailure.NOTIFICATION_ACCESS,
-            compassSessionPermissionFailure(null, embedded = false, guidanceAccess = false))
-        assertNull(compassSessionPermissionFailure(null, embedded = false, guidanceAccess = true))
     }
 
     @Test
-    fun sourceRecoveryCannotBypassLocationOrMountAuthorizationLoss() {
-        for (failure in listOf(CompassFailure.LOCATION_PERMISSION, CompassFailure.CALIBRATION_REQUIRED,
-            CompassFailure.MOUNT_CONFIRMATION_REQUIRED)) {
-            for (embedded in listOf(false, true)) for (available in listOf(false, true)) {
-                assertEquals(failure,
-                    compassSessionPermissionFailure(failure, embedded = embedded, guidanceAccess = available))
-            }
+    fun sourceRecoveryCannotBypassAnActiveTripOrMissingHeadingAuthorization() {
+        for (attached in listOf(false, true)) for (idle in listOf(false, true)) {
+            assertFalse(idleCompassEligible(attached, mapsAvailable = true, mapsIdle = idle, headingAuthorized = false))
+            assertEquals(!attached && idle, idleCompassEligible(attached, mapsAvailable = true, mapsIdle = idle, headingAuthorized = true))
         }
     }
 

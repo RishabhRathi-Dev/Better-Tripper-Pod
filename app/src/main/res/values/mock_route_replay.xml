@@ -5,7 +5,8 @@
     <string name="mock_route_path_failed">The bundled test route could not be loaded.</string>
     <string name="mock_route_provider_failed">Android did not accept the test location.</string>
     <string name="mock_route_location_disabled">Turn on Location to run the test route.</string>
-    <string name="mock_route_cleanup_failed">Select this app as the mock location app, then tap Stop to remove the test providers.</string>
+    <string name="mock_route_navigation_busy">End navigation, detach any active trip and cancel next-trip attachment before starting GPS replay.</string>
+    <string name="mock_route_cleanup_failed">Select this app as the mock location app, then tap Clear test providers.</string>
     <string name="mock_route_session_expired">The test route time limit was reached.</string>
     <string name="mock_route_maps_timeout">The test ended while waiting for Google Maps to open.</string>
     <string name="mock_route_notification_channel">GPS test route</string>

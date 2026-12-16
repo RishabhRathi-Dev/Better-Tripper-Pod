@@ -46,6 +46,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import dev.bettertripperpod.maps.MapsLaunchResult
+import dev.bettertripperpod.maps.MapsAttachment
 import dev.bettertripperpod.maps.MapsLauncher
 import dev.bettertripperpod.maps.MapsTravelMode
 import dev.bettertripperpod.maps.SharedPlaceImport
@@ -81,7 +82,7 @@ class MainActivity : PodComponentActivity() {
                                 if (draft.place != null) model.useSharedPlace() else {
                                     val result = draft.mapsUrl?.let { MapsLauncher.openSharedPlace(this@MainActivity, it) }
                                         ?: MapsLaunchResult.InvalidDestination
-                                    if (result == MapsLaunchResult.Opened) stopVariantGuidance()
+                                    if (result == MapsLaunchResult.Opened) MapsAttachment.stop()
                                     model.setShareLaunchResult(result)
                                 }
                             }) { Text(stringResource(if (draft.place != null) R.string.shared_place_use else R.string.shared_place_open)) }
@@ -155,20 +156,20 @@ class MainActivity : PodComponentActivity() {
 
     private fun openSearch() {
         val result = MapsLauncher.search(this, model.state.value.query)
-        if (result == MapsLaunchResult.Opened) stopVariantGuidance()
+        if (result == MapsLaunchResult.Opened) MapsAttachment.stop()
         model.setLaunchResult(result, R.string.invalid_search_query)
     }
 
     private fun startNavigation() {
         val (query, mode) = model.state.value
         val result = MapsLauncher.launch(this, query, mode)
-        if (result == MapsLaunchResult.Opened) stopVariantGuidance()
+        if (result == MapsLaunchResult.Opened) MapsAttachment.routeOpened()
         model.setLaunchResult(result, R.string.invalid_destination)
     }
 
     private fun openDirections() {
         val result = MapsLauncher.launchDirections(this, routeEditor.state.value.request())
-        if (result == MapsLaunchResult.Opened) stopVariantGuidance()
+        if (result == MapsLaunchResult.Opened) MapsAttachment.routeOpened()
         routeEditor.setLaunchResult(result)
     }
 }

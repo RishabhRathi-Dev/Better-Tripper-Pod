@@ -12,7 +12,7 @@
     <string name="route_editor_final_destination">Final destination</string>
     <string name="route_editor_travel_mode">Travel mode</string>
     <string name="route_editor_check_in_maps">Check the stop order and travel mode in Maps before riding. If Maps leaves out a stop, return here to review the full list.</string>
-    <string name="route_editor_open_maps">Open route in Google Maps</string>
+    <string name="route_editor_open_maps">Show route on map</string>
     <string name="route_editor_check_places">Enter a specific address or valid coordinates for each place. Use up to 200 characters and omit pipe characters (|).</string>
     <string name="route_editor_too_long">This route is too long to open in Maps. Shorten the address or place text and try again.</string>
 </resources>

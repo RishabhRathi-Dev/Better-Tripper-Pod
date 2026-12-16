@@ -1,11 +1,9 @@
-# Google Maps adapter for Kotlin
+# Historical Google Maps notification adapter
 
-**Architecture continuation:** the agreed target is a single patched Maps
-interface containing the current Pod features, using existing Google Play
-services if compatible. The current notification adapter and historical research
-below remain useful reference evidence; integrated rootless runtime validation
-is pending. Read the [patched Maps decision and handoff](patched-maps-handoff.md)
-before resuming implementation.
+> **Archived workflow.** The setup instructions, code examples, and emulator
+> results below describe the retired standalone app. The current app receives
+> navigation directly inside Maps. Use the [build guide](../README.md) and
+> [phone checklist](phone-pod-checklist.md) for current instructions.
 
 Google Maps performs place search, routing, localization, voice and alerts.
 The first usable mirror will show a verified current maneuver and its step

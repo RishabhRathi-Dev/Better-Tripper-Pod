@@ -14,35 +14,23 @@ import java.io.PrintWriter
 /** Only framework types cross the boundary to Maps' separate class loader. */
 internal object PodEnvironment {
     private const val HOST = "dev.bettertripperpod.host.PodHost"
-    private var embedded = false
     private var icon: Icon? = null
 
-    fun isEmbedded(): Boolean = embedded
-    fun markEmbedded() { embedded = true }
-    fun storageName(name: String): String = if (embedded) "better-tripper-pod.$name" else name
+    fun storageName(name: String): String = "better-tripper-pod.$name"
 
     fun wrap(base: Context): Context {
-        val host = try {
-            base.classLoader.loadClass(HOST)
-        } catch (_: ClassNotFoundException) {
-            return base
-        }
-        // A present but broken host is an integration error; never fall back to
-        // Maps' unrelated classes/resources and continue with an ambiguous context.
-        val wrapped = host.getMethod("wrap", Context::class.java).invoke(null, base) as Context
-        embedded = true
-        return wrapped
+        // The payload requires the host's isolated resources and class loader.
+        val host = base.classLoader.loadClass(HOST)
+        return host.getMethod("wrap", Context::class.java).invoke(null, base) as Context
     }
 
     fun notificationIcon(context: Context): Icon {
-        if (!embedded) return Icon.createWithResource(context, R.drawable.ic_launcher)
         return icon ?: Icon.createWithBitmap(
             checkNotNull(context.getDrawable(R.drawable.ic_launcher)).toBitmap(64, 64),
         ).also { icon = it }
     }
 }
 
-/** Shared by standalone and embedded variants; no build-type feature switch. */
 abstract class PodComponentActivity : ComponentActivity() {
     override fun attachBaseContext(newBase: Context) = super.attachBaseContext(PodEnvironment.wrap(newBase))
 
@@ -55,11 +43,9 @@ abstract class PodComponentActivity : ComponentActivity() {
 
     override fun dump(prefix: String, fd: FileDescriptor?, writer: PrintWriter, args: Array<out String>?) {
         super.dump(prefix, fd, writer, args)
-        if (PodEnvironment.isEmbedded()) {
-            // Android's protected dumpsys path; no command receiver or test control.
-            writer.println("${prefix}BetterTripperPod embedded=true installed=${EmbeddedMapsRuntime.installed}")
-            writer.println("$prefix${EmbeddedMapsRuntime.summary()}")
-        }
+        // Android's protected dumpsys path; no command receiver or test control.
+        writer.println("${prefix}BetterTripperPod embedded=true installed=${EmbeddedMapsRuntime.installed}")
+        writer.println("$prefix${EmbeddedMapsRuntime.summary()}")
     }
 }
 
